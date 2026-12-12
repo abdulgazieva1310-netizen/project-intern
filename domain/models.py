@@ -373,6 +373,61 @@ class CandidateFavorite(models.Model):
         ]
 
 
+class Application(models.Model):
+    class Status(models.TextChoices):
+        APPLIED = "applied", "Applied"
+        UNDER_REVIEW = "under_review", "Under Review"
+        INTERVIEW = "interview", "Interview"
+        REJECTED = "rejected", "Rejected"
+        ACCEPTED = "accepted", "Accepted"
+
+    candidate = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="applications"
+    )
+    vacancy = models.ForeignKey(
+        Vacancy, on_delete=models.PROTECT, related_name="applications"
+    )
+    cv_document = models.ForeignKey(
+        CandidateDocument, on_delete=models.PROTECT, related_name="applications"
+    )
+    status = models.CharField(
+        max_length=20, choices=Status.choices, default=Status.APPLIED
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-submitted_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("candidate", "vacancy"), name="domain_application_candidate_vacancy_uniq"
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("candidate", "submitted_at"), name="domain_app_candidate_time_idx"),
+            models.Index(fields=("vacancy", "submitted_at"), name="domain_app_vacancy_time_idx"),
+        ]
+
+
+class ApplicationStatusEvent(models.Model):
+    application = models.ForeignKey(
+        Application, on_delete=models.CASCADE, related_name="status_events"
+    )
+    previous_status = models.CharField(
+        max_length=20, choices=Application.Status.choices, blank=True
+    )
+    new_status = models.CharField(max_length=20, choices=Application.Status.choices)
+    actor = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="application_status_events"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("created_at", "pk")
+        indexes = [
+            models.Index(fields=("application", "created_at"), name="domain_app_event_time_idx"),
+        ]
+
+
 class VacancyModerationDecision(models.Model):
     """Immutable audit record for one administrator vacancy decision."""
 
