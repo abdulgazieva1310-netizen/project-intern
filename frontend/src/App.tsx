@@ -15,6 +15,7 @@ import type { Session } from "./accountApi.js";
 import CandidateProfileForm from "./CandidateProfileForm.js";
 import EmployerCompanyForm from "./EmployerCompanyForm.js";
 import AdminEmployerVerificationQueue from "./AdminEmployerVerificationQueue.js";
+import NotificationInbox from "./NotificationInbox.js";
 
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
@@ -114,6 +115,7 @@ export default function App() {
         <a className="brand" href="/" aria-label="InternRadar home">
           <span className="brand-mark">i</span> InternRadar
         </a>
+        {session.authenticated && <NotificationInbox />}
         {accountFlow !== "account" ? (
           <div className="signed-in">
             <span className="eyebrow">Account support</span>

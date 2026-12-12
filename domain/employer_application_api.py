@@ -15,6 +15,7 @@ from domain.models import (
     CandidateProfile,
     Company,
     EmployerMembership,
+    Notification,
     User,
 )
 from domain.profile_api import profile_payload
@@ -203,6 +204,11 @@ def employer_application_status(request, company_id, application_id):
             previous_status=previous_status,
             new_status=new_status,
             actor=request.user,
+        )
+        Notification.objects.create(
+            recipient=application.candidate,
+            event_type=Notification.EventType.APPLICATION_STATUS_CHANGED,
+            application=application,
         )
     return Response({
         "id": application.pk,

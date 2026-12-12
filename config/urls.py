@@ -17,6 +17,7 @@ from domain.document_api import candidate_document, candidate_documents
 from domain.application_api import candidate_application_detail, candidate_applications
 from domain.employer_application_api import employer_application_cv, employer_application_status, employer_applications
 from domain.favorite_api import candidate_favorite, candidate_favorites
+from domain.notification_api import notification_read_state, notifications
 from domain.company_api import (
     employer_companies,
     employer_company,
@@ -60,6 +61,8 @@ urlpatterns = [
     path("api/candidate/profile/", candidate_profile, name="candidate-profile"),
     path("api/candidate/applications/", candidate_applications, name="candidate-applications"),
     path("api/candidate/applications/<int:application_id>/", candidate_application_detail, name="candidate-application-detail"),
+    path("api/notifications/", notifications, name="notifications"),
+    path("api/notifications/<int:notification_id>/", notification_read_state, name="notification-read-state"),
     path("api/employer/companies/<int:company_id>/candidates/<int:user_id>/profile/", employer_candidate_profile, name="employer-candidate-profile"),
     path("api/candidate/documents/", candidate_documents, name="candidate-documents"),
     path("api/candidate/documents/<int:document_id>/", candidate_document, name="candidate-document"),

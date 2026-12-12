@@ -74,7 +74,10 @@ class NotificationModelTests(TestCase):
         )
         self.assertNotEqual(first.pk, duplicate.pk)
         self.assertEqual(
-            Notification.objects.filter(recipient=self.candidate).count(), 2
+            Notification.objects.filter(
+                recipient=self.candidate,
+                event_type=Notification.EventType.APPLICATION_SUBMITTED,
+            ).count(), 2
         )
         self.assertEqual(
             Notification.objects.filter(recipient=self.other_candidate).count(), 1
@@ -82,6 +85,29 @@ class NotificationModelTests(TestCase):
         self.assertNotIn(other_recipient, Notification.objects.filter(recipient=self.candidate))
         self.assertFalse(first.is_read)
         self.assertIsNone(first.read_at)
+
+    def test_interview_creation_update_and_cancellation_create_candidate_notifications(self):
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.candidate,
+            interview=self.interview,
+            event_type=Notification.EventType.INTERVIEW_INVITATION,
+        ).exists())
+        self.interview.start_at += timedelta(hours=1)
+        self.interview.end_at += timedelta(hours=1)
+        self.interview.save(update_fields=("start_at", "end_at"))
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.candidate,
+            interview=self.interview,
+            event_type=Notification.EventType.INTERVIEW_UPDATED,
+        ).exists())
+        self.interview.is_cancelled = True
+        self.interview.cancelled_at = timezone.now()
+        self.interview.save(update_fields=("is_cancelled", "cancelled_at"))
+        self.assertTrue(Notification.objects.filter(
+            recipient=self.candidate,
+            interview=self.interview,
+            event_type=Notification.EventType.INTERVIEW_CANCELLED,
+        ).exists())
 
     def test_read_and_unread_helpers_keep_timestamp_in_sync_with_state(self):
         notification = Notification.objects.create(

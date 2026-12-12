@@ -10,6 +10,7 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    Notification,
     Company,
     User,
     Vacancy,
@@ -91,6 +92,12 @@ class CandidateApplicationAPITests(TestCase):
         self.assertEqual(event.previous_status, "")
         self.assertEqual(event.new_status, Application.Status.APPLIED)
         self.assertEqual(event.actor, self.candidate)
+        submission_notification = Notification.objects.get(application=application)
+        self.assertEqual(submission_notification.recipient, self.candidate)
+        self.assertEqual(
+            submission_notification.event_type,
+            Notification.EventType.APPLICATION_SUBMITTED,
+        )
 
         listed = self.client.get(self.url)
         self.assertEqual(listed.status_code, 200)

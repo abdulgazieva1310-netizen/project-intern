@@ -12,6 +12,7 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    Notification,
 )
 from domain.permissions import IsCandidate
 from domain.vacancy_api import (
@@ -201,6 +202,11 @@ def candidate_applications(request):
                 previous_status="",
                 new_status=Application.Status.APPLIED,
                 actor=request.user,
+            )
+            Notification.objects.create(
+                recipient=request.user,
+                event_type=Notification.EventType.APPLICATION_SUBMITTED,
+                application=application,
             )
     except IntegrityError:
         return Response({"detail": "You have already applied to this vacancy."}, status=409)

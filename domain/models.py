@@ -1,7 +1,7 @@
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
@@ -499,6 +499,44 @@ class Interview(models.Model):
             errors["cancelled_at"] = "Only cancelled interviews may have a cancellation time."
         if errors:
             raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        if kwargs.get("raw"):
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using")
+        event_fields = (
+            "start_at", "end_at", "timezone_name", "meeting_url", "location", "notes",
+            "is_cancelled", "cancelled_at",
+        )
+        previous = None
+        if self.pk:
+            previous = type(self).objects.using(using).filter(pk=self.pk).values(*event_fields).first()
+        update_fields = kwargs.get("update_fields")
+        fields_to_check = set(event_fields) if update_fields is None else set(update_fields)
+        changed = previous is not None and any(
+            field in fields_to_check and previous[field] != getattr(self, field)
+            for field in event_fields
+        )
+        with transaction.atomic(using=using):
+            super().save(*args, **kwargs)
+            if previous is None:
+                event_type = (
+                    Notification.EventType.INTERVIEW_CANCELLED
+                    if self.is_cancelled
+                    else Notification.EventType.INTERVIEW_INVITATION
+                )
+            elif changed and self.is_cancelled and not previous["is_cancelled"]:
+                event_type = Notification.EventType.INTERVIEW_CANCELLED
+            elif changed and not self.is_cancelled:
+                event_type = Notification.EventType.INTERVIEW_UPDATED
+            else:
+                event_type = None
+            if event_type:
+                Notification.objects.using(using).create(
+                    recipient_id=self.application.candidate_id,
+                    event_type=event_type,
+                    interview_id=self.pk,
+                )
 
     def __str__(self):
         return f"Interview for application {self.application_id}"

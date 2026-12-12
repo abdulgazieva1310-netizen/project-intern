@@ -14,6 +14,7 @@ from domain.models import (
     CandidateProfile,
     Company,
     EmployerMembership,
+    Notification,
     User,
     Vacancy,
 )
@@ -216,6 +217,12 @@ class EmployerApplicationAPITests(TestCase):
             ],
         )
         self.assertTrue(all(event.actor_id == self.reviewer.pk for event in events))
+        status_notifications = Notification.objects.filter(
+            application=self.application,
+            event_type=Notification.EventType.APPLICATION_STATUS_CHANGED,
+        )
+        self.assertEqual(status_notifications.count(), 3)
+        self.assertTrue(all(item.recipient_id == self.candidate.pk for item in status_notifications))
 
     def test_rejection_is_allowed_from_applied_or_under_review_and_terminal(self):
         self.client.force_authenticate(self.reviewer)
