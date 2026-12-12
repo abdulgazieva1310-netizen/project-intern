@@ -38,6 +38,8 @@ def _company_payload(company, *, member_role=None):
             EmployerMembership.PermissionRole.OWNER,
             EmployerMembership.PermissionRole.ADMIN,
         )
+        payload["verification_status"] = company.verification_status
+        payload["approval_status"] = company.approval_status
     return payload
 
 

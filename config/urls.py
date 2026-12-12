@@ -22,6 +22,12 @@ from domain.company_api import (
     public_companies,
     public_company,
 )
+from domain.company_verification_api import (
+    admin_approve_employer,
+    admin_reject_employer,
+    admin_verification_queue,
+    employer_verification_submission,
+)
 
 
 urlpatterns = [
@@ -45,4 +51,8 @@ urlpatterns = [
     path("api/employer/companies/<int:company_id>/memberships/<int:membership_id>/", employer_company_membership, name="employer-company-membership"),
     path("api/companies/", public_companies, name="public-companies"),
     path("api/companies/<int:company_id>/", public_company, name="public-company"),
+    path("api/employer/companies/<int:company_id>/verification/", employer_verification_submission, name="employer-company-verification"),
+    path("api/admin/employer-verifications/", admin_verification_queue, name="admin-employer-verification-queue"),
+    path("api/admin/employer-verifications/<int:company_id>/approve/", admin_approve_employer, name="admin-approve-employer"),
+    path("api/admin/employer-verifications/<int:company_id>/reject/", admin_reject_employer, name="admin-reject-employer"),
 ]

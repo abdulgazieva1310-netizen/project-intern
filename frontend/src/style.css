@@ -82,5 +82,16 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 .company-locations legend { padding: 0 5px; color: #334e43; font-weight: 600; }
 .company-location { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: .65rem; }
 .company-locations button { min-height: 42px; padding: .45rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+.verification-panel { width: 100%; }
+.verification-queue { display: grid; gap: 1rem; padding: 0; list-style: none; }
+.verification-card { padding: 1rem; border: 1px solid #dce8df; border-radius: 12px; }
+.verification-card h2 { margin-top: 0; font-size: 1.2rem; }
+.verification-card dl { display: grid; grid-template-columns: minmax(110px, .7fr) 1.3fr; gap: .35rem .75rem; overflow-wrap: anywhere; }
+.verification-card dt { color: #65776f; font-weight: 600; }
+.verification-card dd { margin: 0; }
+.verification-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 1rem; margin-top: 1rem; }
+.verification-actions button { min-height: 42px; padding: .5rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+.verification-actions textarea { min-height: 75px; resize: vertical; }
 @media (max-width: 440px) { .membership-row { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 620px) { .company-location { grid-template-columns: 1fr; } }
+@media (max-width: 620px) { .verification-actions { grid-template-columns: 1fr; } }

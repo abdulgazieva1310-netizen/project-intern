@@ -14,6 +14,7 @@ import {
 import type { Session } from "./accountApi.js";
 import CandidateProfileForm from "./CandidateProfileForm.js";
 import EmployerCompanyForm from "./EmployerCompanyForm.js";
+import AdminEmployerVerificationQueue from "./AdminEmployerVerificationQueue.js";
 
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
@@ -130,6 +131,8 @@ export default function App() {
           <CandidateProfileForm onSignOut={signOut} busy={busy} />
         ) : session.authenticated && session.user?.role === "employer" ? (
           <EmployerCompanyForm onSignOut={signOut} busy={busy} />
+        ) : session.authenticated && session.user?.role === "administrator" ? (
+          <AdminEmployerVerificationQueue onSignOut={signOut} busy={busy} />
         ) : session.authenticated && session.user ? (
           <div className="signed-in" aria-live="polite">
             <span className="eyebrow">Account active</span>

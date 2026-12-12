@@ -1,4 +1,4 @@
-export type Account = { id: number; email: string; role: "candidate" | "employer" };
+export type Account = { id: number; email: string; role: "candidate" | "employer" | "administrator" };
 export type Session = { authenticated: boolean; user: Account | null };
 export type Registration = { email: string; password: string; role: "candidate" | "employer" };
 export type Credentials = { email: string; password: string };

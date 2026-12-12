@@ -173,6 +173,63 @@ class Company(models.Model):
     def __str__(self):
         return self.name
 
+    @property
+    def is_vacancy_submission_eligible(self):
+        return (
+            self.verification_status == self.VerificationStatus.VERIFIED
+            and self.approval_status == self.ApprovalStatus.APPROVED
+        )
+
+
+class EmployerVerificationSubmission(models.Model):
+    """Immutable record of the evidence submitted for one company review."""
+
+    company = models.ForeignKey(
+        Company, on_delete=models.PROTECT, related_name="verification_submissions"
+    )
+    submitted_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="company_verification_submissions"
+    )
+    email = models.EmailField(blank=True)
+    domain = models.CharField(max_length=253, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-submitted_at", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(email="", domain__gt="") | Q(email__gt="", domain="")),
+                name="domain_verification_submission_one_evidence",
+            ),
+        ]
+
+
+class EmployerVerificationDecision(models.Model):
+    class Action(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    company = models.ForeignKey(
+        Company, on_delete=models.PROTECT, related_name="verification_decisions"
+    )
+    submission = models.ForeignKey(
+        EmployerVerificationSubmission,
+        on_delete=models.PROTECT,
+        related_name="decisions",
+    )
+    action = models.CharField(max_length=10, choices=Action.choices)
+    actor = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="employer_verification_decisions"
+    )
+    decided_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=2000, blank=True)
+
+    class Meta:
+        ordering = ("-decided_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(fields=("submission",), name="domain_one_decision_per_verification_submission"),
+        ]
+
 
 class EmployerMembership(models.Model):
     class PermissionRole(models.TextChoices):

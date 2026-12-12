@@ -9,6 +9,7 @@ import {
   saveEmployerCompany,
 } from "./companyApi.js";
 import { formatApiError } from "./accountApi.js";
+import { submitCompanyVerification } from "./employerVerificationApi.js";
 
 type Company = {
   id: number;
@@ -21,10 +22,12 @@ type Company = {
   locations: { city: string; country: string }[];
   membership_role: "owner" | "admin" | "recruiter";
   can_manage: boolean;
+  verification_status: string;
+  approval_status: string;
 };
 type Membership = { id: number; email: string; role: string; is_active: boolean };
 
-const emptyCompany: Omit<Company, "id" | "membership_role" | "can_manage"> = {
+const emptyCompany: Omit<Company, "id" | "membership_role" | "can_manage" | "verification_status" | "approval_status"> = {
   name: "", description: "", website: "", size: "", headquarters_city: "",
   headquarters_country: "", locations: [],
 };
@@ -36,6 +39,8 @@ export default function EmployerCompanyForm({ onSignOut, busy }: { onSignOut: ()
   const [members, setMembers] = useState<Membership[]>([]);
   const [memberEmail, setMemberEmail] = useState("");
   const [memberRole, setMemberRole] = useState("recruiter");
+  const [verificationType, setVerificationType] = useState<"email" | "domain">("email");
+  const [verificationValue, setVerificationValue] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -103,6 +108,18 @@ export default function EmployerCompanyForm({ onSignOut, busy }: { onSignOut: ()
     } catch (reason) { setError(formatApiError(reason)); }
   }
 
+  async function submitVerification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (selectedId === null) return;
+    setError(""); setMessage(""); setSaving(true);
+    try {
+      const result = await submitCompanyVerification(selectedId, { [verificationType]: verificationValue });
+      setVerificationValue("");
+      await refreshCompanies(selectedId);
+      setMessage(`Verification evidence submitted for ${result.company_name}.`);
+    } catch (reason) { setError(formatApiError(reason)); }
+    finally { setSaving(false); }
+  }
+
   return <section className="profile-panel" aria-labelledby="company-title">
     <div className="profile-heading"><div><span className="eyebrow">Employer workspace</span><h1 id="company-title">Company profile</h1></div><button type="button" onClick={onSignOut} disabled={busy}>Sign out</button></div>
     <p className="intro">Manage your company details and the employer accounts authorized to work with it.</p>
@@ -134,6 +151,21 @@ export default function EmployerCompanyForm({ onSignOut, busy }: { onSignOut: ()
         <label htmlFor="member-role">Company role</label><select id="member-role" value={memberRole} onChange={(event) => setMemberRole(event.target.value)}><option value="recruiter">Recruiter</option><option value="admin">Admin</option><option value="owner">Owner</option></select>
         <button type="submit">Add or reactivate member</button>
       </form>
+    </section>}
+    {selected?.can_manage && <section className="membership-panel" aria-labelledby="verification-title">
+      <h2 id="verification-title">Company verification</h2>
+      <p>Verification: {selected.verification_status} · Approval: {selected.approval_status}</p>
+      {selected.verification_status === "pending" && <p role="status">Evidence is waiting for administrator review.</p>}
+      {selected.verification_status === "verified" && selected.approval_status === "approved" && <p role="status">Your company is approved to submit vacancies for moderation.</p>}
+      {selected.verification_status !== "pending" && !(selected.verification_status === "verified" && selected.approval_status === "approved") && <form onSubmit={submitVerification}>
+        <label htmlFor="verification-type">Evidence type</label>
+        <select id="verification-type" value={verificationType} onChange={(event) => setVerificationType(event.target.value as "email" | "domain")}>
+          <option value="email">Company email address</option><option value="domain">Company domain</option>
+        </select>
+        <label htmlFor="verification-value">{verificationType === "email" ? "Company email address" : "Company domain"}</label>
+        <input id="verification-value" type={verificationType === "email" ? "email" : "text"} value={verificationValue} onChange={(event) => setVerificationValue(event.target.value)} required placeholder={verificationType === "email" ? "recruiting@example.com" : "example.com"} />
+        <button type="submit" disabled={saving}>{saving ? "Submitting…" : selected.verification_status === "rejected" ? "Submit corrected evidence" : "Submit evidence"}</button>
+      </form>}
     </section>}
   </section>;
 }

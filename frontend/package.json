@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --test accountApi.test.mjs companyApi.test.mjs profileForm.browser.test.mjs",
+    "test": "node --test accountApi.test.mjs companyApi.test.mjs employerVerificationApi.test.mjs profileForm.browser.test.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },
