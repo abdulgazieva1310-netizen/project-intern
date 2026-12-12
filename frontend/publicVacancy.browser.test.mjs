@@ -124,14 +124,19 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
       const favoriteMatch = url.pathname.match(/^\\/api\\/candidate\\/favorites\\/(\\d+)\\/$/);
       if (favoriteMatch && options.method === "DELETE") { window.__favoriteIds.delete(Number(favoriteMatch[1])); return new Response(null,{status:204}); }
       if (url.pathname === "/api/candidate/documents/") return json(window.__documents);
-      if (url.pathname === "/api/candidate/applications/") {
+      if (url.pathname.startsWith("/api/candidate/applications/")) {
         if (options.method === "POST") {
           const body = JSON.parse(options.body);
           const cv = window.__documents.find(document => document.id === body.cv_document_id);
-          const application = {id:window.__applications.length+1,status:"applied",submitted_at:"2026-12-13T00:00:00Z",vacancy:{...item(body.vacancy_id,"Platform role " + body.vacancy_id),company:{id:20,name:"Northstar Systems"}},cv_document:{id:cv.id,filename:cv.filename,content_type:cv.content_type,size:cv.size},portfolio_links:body.portfolio_links,supporting_documents:window.__documents.filter(document=>body.supporting_document_ids.includes(document.id))};
+          const application = {id:window.__applications.length+1,status:"applied",submitted_at:"2026-12-13T00:00:00Z",vacancy:{...item(body.vacancy_id,"Platform role " + body.vacancy_id),company:{id:20,name:"Northstar Systems"}},cv_document:{id:cv.id,filename:cv.filename,content_type:cv.content_type,size:cv.size},portfolio_links:body.portfolio_links,supporting_documents:window.__documents.filter(document=>body.supporting_document_ids.includes(document.id)),status_history:[{previous_status:"",new_status:"applied",created_at:"2026-12-13T00:00:00Z"}]};
           window.__applications.push(application); return json(application,201);
         }
-        return json({count:window.__applications.length,results:window.__applications});
+        const applicationDetail = url.pathname.match(/^\\/api\\/candidate\\/applications\\/(\\d+)\\/$/);
+        if (applicationDetail) return window.__applications.find(application=>application.id===Number(applicationDetail[1])) ? json(window.__applications.find(application=>application.id===Number(applicationDetail[1]))) : json({detail:"Not found."},404);
+        const page = Number(url.searchParams.get("page") || 1);
+        const result = window.__applications[0];
+        const results = page === 1 ? window.__applications : result ? [{...result,id:22,vacancy:{...result.vacancy,id:22,title:"Earlier platform role"}}] : [];
+        return json({count:21,page,page_size:20,next:page === 1 ? 2 : null,previous:page === 2 ? 1 : null,results});
       }
       if (url.pathname === "/api/vacancies/") {
         const q = url.searchParams.get("q") || "";
@@ -196,6 +201,12 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     await waitFor("document.querySelector('.application-form [role=status]')?.textContent.includes('Application submitted')");
     await evaluate("history.pushState({}, '', '/applications/'); window.dispatchEvent(new PopStateEvent('popstate'))");
     await waitFor("document.querySelector('#candidate-applications-title') && document.querySelector('.public-vacancy-card')?.textContent.includes('Status: applied')");
+    await evaluate("document.querySelector('.public-pagination button:last-child').click()");
+    await waitFor("document.querySelector('.public-pagination span')?.textContent.includes('2') && document.querySelector('.public-vacancy-card')?.textContent.includes('Earlier platform role')");
+    await evaluate("document.querySelector('.public-pagination button:first-child').click()");
+    await waitFor("document.querySelector('.public-pagination span')?.textContent.includes('1') && document.querySelector('.public-vacancy-card')?.textContent.includes('Platform role 2')");
+    await evaluate("history.pushState({}, '', '/applications/1/'); window.dispatchEvent(new PopStateEvent('popstate'))");
+    await waitFor("document.querySelector('#candidate-application-detail-title')?.textContent === 'Platform role 2' && document.querySelector('.application-status-history li')?.textContent.includes('applied')");
     await evaluate("history.pushState({}, '', '/vacancies/2/?q=platform&page=2'); window.dispatchEvent(new PopStateEvent('popstate'))");
     await waitFor("document.querySelector('#vacancy-detail-title')?.textContent === 'Platform role 2'");
     assert.match(await evaluate("document.body.innerText"), /About the role/);

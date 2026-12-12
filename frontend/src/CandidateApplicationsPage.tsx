@@ -6,15 +6,24 @@ export default function CandidateApplicationsPage() {
   const [items, setItems] = useState<CandidateApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pageData, setPageData] = useState({ count: 0, page: 1, next: null as number | null, previous: null as number | null });
 
   useEffect(() => {
     let active = true;
-    loadCandidateApplications()
-      .then((page) => { if (active) setItems(page.results); })
+    setLoading(true);
+    setError("");
+    loadCandidateApplications(pageNumber)
+      .then((result) => {
+        if (active) {
+          setItems(result.results);
+          setPageData({ count: result.count, page: result.page, next: result.next, previous: result.previous });
+        }
+      })
       .catch((reason: unknown) => { if (active) setError(formatApplicationError(reason)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [pageNumber]);
 
   return <section className="public-browser" aria-labelledby="candidate-applications-title">
     <header className="public-heading"><div><span className="eyebrow">Candidate account</span><h1 id="candidate-applications-title">My applications</h1></div></header>
@@ -26,8 +35,14 @@ export default function CandidateApplicationsPage() {
           <p>Status: <strong>{application.status.replaceAll("_", " ")}</strong></p>
           <p>Submitted {new Date(application.submitted_at).toLocaleString()}</p>
           <p>CV: {application.cv_document.filename}</p>
+          <a href={`/applications/${application.id}/`}>View status history</a>
         </article>
       </li>)}
     </ul>}
+    {!loading && !error && pageData.count > 0 && <nav className="public-pagination" aria-label="Application result pages">
+      <button type="button" disabled={pageData.previous == null} onClick={() => pageData.previous && setPageNumber(pageData.previous)}>Previous</button>
+      <span>Page {pageData.page}</span>
+      <button type="button" disabled={pageData.next == null} onClick={() => pageData.next && setPageNumber(pageData.next)}>Next</button>
+    </nav>}
   </section>;
 }

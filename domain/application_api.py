@@ -14,7 +14,13 @@ from domain.models import (
     CandidateDocument,
 )
 from domain.permissions import IsCandidate
-from domain.vacancy_api import _public_list_payload, _public_visibility_queryset
+from domain.vacancy_api import (
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    _page_integer,
+    _public_list_payload,
+    _public_visibility_queryset,
+)
 
 
 ALLOWED_FIELDS = {
@@ -47,6 +53,19 @@ def _application_payload(application):
             for document in application.supporting_documents.all()
         ],
     }
+
+
+def _application_detail_payload(application):
+    payload = _application_payload(application)
+    payload["status_history"] = [
+        {
+            "previous_status": event.previous_status,
+            "new_status": event.new_status,
+            "created_at": event.created_at,
+        }
+        for event in application.status_events.order_by("created_at", "pk")
+    ]
+    return payload
 
 
 def _positive_id(value):
@@ -121,11 +140,32 @@ def _validate_application_payload(data):
 @permission_classes([IsAuthenticated, IsCandidate])
 def candidate_applications(request):
     if request.method == "GET":
+        page, page_error = _page_integer(request.query_params, "page", 1)
+        page_size, size_error = _page_integer(
+            request.query_params, "page_size", DEFAULT_PAGE_SIZE, maximum=MAX_PAGE_SIZE
+        )
+        errors = {}
+        if page_error:
+            errors["page"] = page_error
+        if size_error:
+            errors["page_size"] = size_error
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
         applications = Application.objects.filter(candidate=request.user).select_related(
             "vacancy__company", "cv_document"
         ).prefetch_related("supporting_documents")
-        rows = [_application_payload(application) for application in applications]
-        return Response({"count": len(rows), "results": rows})
+        applications = applications.order_by("-submitted_at", "-pk")
+        count = applications.count()
+        start = (page - 1) * page_size
+        rows = list(applications[start:start + page_size]) if start < count else []
+        return Response({
+            "count": count,
+            "page": page,
+            "page_size": page_size,
+            "next": page + 1 if start + page_size < count else None,
+            "previous": page - 1 if page > 1 else None,
+            "results": [_application_payload(application) for application in rows],
+        })
 
     payload, errors = _validate_application_payload(request.data)
     if errors:
@@ -167,3 +207,16 @@ def candidate_applications(request):
         "vacancy__company", "cv_document"
     ).prefetch_related("supporting_documents").get(pk=application.pk)
     return Response(_application_payload(application), status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, IsCandidate])
+def candidate_application_detail(request, application_id):
+    application = Application.objects.filter(
+        candidate=request.user, pk=application_id
+    ).select_related("vacancy__company", "cv_document").prefetch_related(
+        "supporting_documents"
+    ).first()
+    if application is None:
+        return Response({"detail": "Not found."}, status=404)
+    return Response(_application_detail_payload(application))

@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import type { ReactNode } from "react";
 import { currentSession } from "./accountApi.js";
 import CandidateApplicationForm from "./CandidateApplicationForm.js";
+import CandidateApplicationDetailPage from "./CandidateApplicationDetailPage.js";
 import CandidateApplicationsPage from "./CandidateApplicationsPage.js";
 import {
   addCandidateFavorite,
@@ -39,6 +40,8 @@ const EMPTY_FILTERS: Filters = {
 function routeFromUrl(url: URL) {
   const vacancy = url.pathname.match(/^\/vacancies\/(\d+)\/?$/);
   if (vacancy) return { kind: "detail" as const, id: Number(vacancy[1]) };
+  const application = url.pathname.match(/^\/applications\/(\d+)\/?$/);
+  if (application) return { kind: "application-detail" as const, id: Number(application[1]) };
   if (url.pathname === "/applications" || url.pathname === "/applications/") return { kind: "applications" as const };
   const company = url.pathname.match(/^\/companies\/(\d+)\/?$/);
   if (company) return { kind: "company" as const, id: Number(company[1]) };
@@ -224,6 +227,11 @@ export default function PublicVacancyBrowser() {
       setDetail(null);
       setCompany(null);
       setLoading(false);
+    } else if (route.kind === "application-detail") {
+      setPage(null);
+      setDetail(null);
+      setCompany(null);
+      setLoading(false);
     } else {
       setPage(null);
       setDetail(null);
@@ -375,6 +383,10 @@ export default function PublicVacancyBrowser() {
 
   if (route.kind === "applications") return <PublicFrame candidateSignedIn={candidateSignedIn}>
     {!sessionReady ? <p className="public-state" role="status">Checking your account…</p> : candidateSignedIn ? <CandidateApplicationsPage /> : <section className="public-empty"><h1>Candidate sign-in required</h1><p>Sign in with a candidate account to view your applications.</p><a href="/">Sign in</a></section>}
+  </PublicFrame>;
+
+  if (route.kind === "application-detail") return <PublicFrame candidateSignedIn={candidateSignedIn}>
+    {!sessionReady ? <p className="public-state" role="status">Checking your account…</p> : candidateSignedIn ? <CandidateApplicationDetailPage applicationId={route.id} /> : <section className="public-empty"><h1>Candidate sign-in required</h1><p>Sign in with a candidate account to view this application.</p><a href="/">Sign in</a></section>}
   </PublicFrame>;
 
   if (route.kind === "company") return <PublicFrame candidateSignedIn={candidateSignedIn}>

@@ -17,9 +17,16 @@ export type CandidateApplication = {
   portfolio_links: string[];
   supporting_documents: Array<Pick<CandidateDocument, "id" | "filename" | "content_type" | "size">>;
 };
+export type CandidateApplicationDetail = CandidateApplication & {
+  status_history: Array<{ previous_status: string; new_status: string; created_at: string }>;
+};
 export function loadCandidateDocuments(): Promise<CandidateDocument[]>;
 export function uploadCandidateDocument(file: File): Promise<CandidateDocument>;
-export function loadCandidateApplications(): Promise<{ count: number; results: CandidateApplication[] }>;
+export function loadCandidateApplications(page?: number, pageSize?: number): Promise<{
+  count: number; page: number; page_size: number; next: number | null; previous: number | null;
+  results: CandidateApplication[];
+}>;
+export function loadCandidateApplication(applicationId: number): Promise<CandidateApplicationDetail>;
 export function submitCandidateApplication(payload: {
   vacancy_id: number;
   cv_document_id: number;

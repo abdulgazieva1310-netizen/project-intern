@@ -29,8 +29,13 @@ export async function uploadCandidateDocument(file) {
   }).then(readResponse);
 }
 
-export async function loadCandidateApplications() {
-  return fetch("/api/candidate/applications/", { credentials: "same-origin" }).then(readResponse);
+export async function loadCandidateApplications(page = 1, pageSize = 20) {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
+  return fetch(`/api/candidate/applications/?${query}`, { credentials: "same-origin" }).then(readResponse);
+}
+
+export async function loadCandidateApplication(applicationId) {
+  return fetch(`/api/candidate/applications/${applicationId}/`, { credentials: "same-origin" }).then(readResponse);
 }
 
 export async function submitCandidateApplication(payload) {

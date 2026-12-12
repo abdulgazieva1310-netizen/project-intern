@@ -109,6 +109,78 @@ class CandidateApplicationAPITests(TestCase):
         self.assertIn("already applied", duplicate.data["detail"])
         self.assertEqual(Application.objects.count(), 1)
 
+    def test_candidate_application_list_is_paginated_and_validates_bounds(self):
+        vacancies = [self.vacancy]
+        vacancies.extend(self.make_vacancy(f"Role {index}") for index in range(21))
+        for vacancy in vacancies:
+            Application.objects.create(
+                candidate=self.candidate, vacancy=vacancy, cv_document=self.cv
+            )
+        first = self.client.get(self.url, {"page_size": 20})
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual((first.data["count"], first.data["page"], first.data["page_size"]), (22, 1, 20))
+        self.assertEqual(first.data["next"], 2)
+        second = self.client.get(self.url, {"page": 2, "page_size": 20})
+        self.assertEqual(len(second.data["results"]), 2)
+        self.assertEqual(second.data["previous"], 1)
+        beyond = self.client.get(self.url, {"page": "9" * 100, "page_size": 20})
+        self.assertEqual(beyond.status_code, 200)
+        self.assertEqual(beyond.data["results"], [])
+        for field, value in (("page", "0"), ("page", "nope"), ("page_size", "101")):
+            with self.subTest(field=field, value=value):
+                response = self.client.get(self.url, {field: value})
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data)
+
+    def test_detail_history_is_ordered_and_expired_vacancy_remains_in_application_history(self):
+        submitted = self.client.post(self.url, self.payload(), format="json")
+        self.assertEqual(submitted.status_code, 201)
+        application = Application.objects.get(pk=submitted.data["id"])
+        for previous, new in (
+            (Application.Status.APPLIED, Application.Status.UNDER_REVIEW),
+            (Application.Status.UNDER_REVIEW, Application.Status.INTERVIEW),
+        ):
+            application.status = new
+            application.save(update_fields=["status"])
+            ApplicationStatusEvent.objects.create(
+                application=application,
+                previous_status=previous,
+                new_status=new,
+                actor=self.employer,
+            )
+        self.vacancy.status = Vacancy.Status.EXPIRED
+        self.vacancy.save(update_fields=["status"])
+
+        response = self.client.get(reverse("candidate-application-detail", args=[application.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["status"], Application.Status.INTERVIEW)
+        self.assertEqual(response.data["vacancy"]["title"], self.vacancy.title)
+        history = response.data["status_history"]
+        self.assertEqual([event["new_status"] for event in history], [
+            Application.Status.APPLIED,
+            Application.Status.UNDER_REVIEW,
+            Application.Status.INTERVIEW,
+        ])
+        self.assertEqual(history[-1]["new_status"], response.data["status"])
+        self.assertEqual(
+            [event["created_at"] for event in history],
+            sorted(event["created_at"] for event in history),
+        )
+
+    def test_other_candidate_cannot_read_application_or_download_its_cv(self):
+        submitted = self.client.post(self.url, self.payload(), format="json")
+        self.assertEqual(submitted.status_code, 201)
+        other = APIClient()
+        other.force_authenticate(self.other_candidate)
+        self.assertEqual(other.get(self.url).data["count"], 0)
+        self.assertEqual(
+            other.get(reverse("candidate-application-detail", args=[submitted.data["id"]])).status_code,
+            404,
+        )
+        with patch("domain.document_api.open_object") as open_object:
+            self.assertEqual(other.get(reverse("candidate-document", args=[self.cv.pk])).status_code, 404)
+        open_object.assert_not_called()
+
     def test_pending_rejected_closed_expired_past_deadline_and_unapproved_are_rejected(self):
         unavailable = [
             self.make_vacancy(f"{status}-role", status=status)
