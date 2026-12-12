@@ -353,3 +353,32 @@ class Vacancy(models.Model):
             models.Index(fields=("city",), name="domain_vac_city_idx"),
             models.Index(fields=("application_deadline",), name="domain_vac_deadline_idx"),
         ]
+
+
+class VacancyModerationDecision(models.Model):
+    """Immutable audit record for one administrator vacancy decision."""
+
+    class Action(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    vacancy = models.ForeignKey(
+        Vacancy, on_delete=models.PROTECT, related_name="moderation_decisions"
+    )
+    action = models.CharField(max_length=10, choices=Action.choices)
+    actor = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="vacancy_moderation_decisions"
+    )
+    decided_at = models.DateTimeField(auto_now_add=True)
+    reason = models.CharField(max_length=2000, blank=True)
+
+    class Meta:
+        ordering = ("-decided_at", "-pk")
+
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Vacancy moderation decisions are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Vacancy moderation decisions are immutable.")

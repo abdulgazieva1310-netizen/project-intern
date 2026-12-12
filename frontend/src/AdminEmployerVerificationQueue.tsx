@@ -7,6 +7,7 @@ import {
   rejectEmployerVerification,
 } from "./employerVerificationApi.js";
 import type { VerificationSubmission } from "./employerVerificationApi.js";
+import AdminVacancyModerationQueue from "./AdminVacancyModerationQueue.js";
 
 interface Props {
   onSignOut: () => void;
@@ -86,6 +87,7 @@ export function AdminEmployerVerificationQueueView({
           ))}
         </ul>
       )}
+      <AdminVacancyModerationQueue />
     </div>
   );
 }

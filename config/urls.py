@@ -34,6 +34,12 @@ from domain.vacancy_api import (
     public_vacancies,
     submit_employer_vacancy,
 )
+from domain.vacancy_moderation_api import (
+    admin_approve_vacancy,
+    admin_reject_vacancy,
+    admin_vacancy_detail,
+    admin_vacancy_queue,
+)
 
 
 urlpatterns = [
@@ -65,4 +71,8 @@ urlpatterns = [
     path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/", employer_vacancy, name="employer-vacancy"),
     path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/submit/", submit_employer_vacancy, name="submit-employer-vacancy"),
     path("api/vacancies/", public_vacancies, name="public-vacancies"),
+    path("api/admin/vacancies/pending/", admin_vacancy_queue, name="admin-vacancy-queue"),
+    path("api/admin/vacancies/<int:vacancy_id>/", admin_vacancy_detail, name="admin-vacancy-detail"),
+    path("api/admin/vacancies/<int:vacancy_id>/approve/", admin_approve_vacancy, name="admin-approve-vacancy"),
+    path("api/admin/vacancies/<int:vacancy_id>/reject/", admin_reject_vacancy, name="admin-reject-vacancy"),
 ]

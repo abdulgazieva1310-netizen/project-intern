@@ -16,6 +16,7 @@ export type Vacancy = {
   english_requirement: string;
   position_count: number;
   status: string;
+  moderation_reason: string;
 };
 export type VacancyInput = Omit<Vacancy, "id" | "status">;
 export function loadEmployerVacancies(companyId: number): Promise<Vacancy[]>;

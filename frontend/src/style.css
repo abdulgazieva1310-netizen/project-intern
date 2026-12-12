@@ -108,3 +108,18 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 @media (max-width: 440px) { .membership-row { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 620px) { .company-location { grid-template-columns: 1fr; } }
 @media (max-width: 620px) { .verification-actions { grid-template-columns: 1fr; } }
+.moderation-panel { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #dce8df; }
+.moderation-panel h2 { margin: 0 0 .75rem; font-size: 1.35rem; }
+.moderation-queue { display: grid; gap: .5rem; padding: 0; list-style: none; }
+.moderation-select { width: 100%; padding: .7rem .8rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; text-align: left; cursor: pointer; }
+.moderation-detail { margin-top: 1rem; padding: 1rem; border: 1px solid #dce8df; border-radius: 12px; }
+.moderation-detail h3 { margin: 0; font-size: 1.2rem; }
+.moderation-detail dl { display: grid; grid-template-columns: minmax(125px, .65fr) 1.35fr; gap: .4rem .75rem; overflow-wrap: anywhere; }
+.moderation-detail dt { color: #65776f; font-weight: 600; }
+.moderation-detail dd { margin: 0; white-space: pre-wrap; }
+.moderation-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: .75rem; margin-top: 1rem; }
+.moderation-actions label, .moderation-actions textarea { grid-column: 1 / -1; }
+.moderation-actions textarea { min-height: 75px; resize: vertical; }
+.moderation-actions button { min-height: 42px; padding: .5rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+.moderation-feedback { padding: .7rem .8rem; border-radius: 9px; background: #fff7e8; color: #77511b; overflow-wrap: anywhere; }
+@media (max-width: 620px) { .moderation-detail dl { grid-template-columns: 1fr; gap: .15rem; } .moderation-detail dd { margin-bottom: .5rem; } }

@@ -13,7 +13,13 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from domain.models import Company, EmployerMembership, User, Vacancy
+from domain.models import (
+    Company,
+    EmployerMembership,
+    User,
+    Vacancy,
+    VacancyModerationDecision,
+)
 
 
 EDITABLE_FIELDS = {
@@ -43,7 +49,16 @@ PUBLIC_FIELDS = (
 
 def _vacancy_payload(vacancy, *, public=False):
     fields = PUBLIC_FIELDS if public else ("id", *PUBLIC_FIELDS[2:], "status", "created_at", "updated_at")
-    return {field: getattr(vacancy, field) for field in fields}
+    payload = {field: getattr(vacancy, field) for field in fields}
+    if not public:
+        latest_decision = vacancy.moderation_decisions.first()
+        payload["moderation_reason"] = (
+            latest_decision.reason
+            if latest_decision is not None
+            and latest_decision.action == VacancyModerationDecision.Action.REJECTED
+            else ""
+        )
+    return payload
 
 
 def _parse_money(value):

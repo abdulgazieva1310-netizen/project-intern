@@ -200,6 +200,7 @@ export default function EmployerVacancyForm({ companyId, eligible }: { companyId
     </div>}
     {vacancies.length === 0 && <p>No vacancies yet.</p>}
     {selected && <p className="role-chip" aria-live="polite">Current moderation status: {selected.status.replaceAll("_", " ")}</p>}
+    {selected?.moderation_reason && <p className="moderation-feedback" role="status">Administrator feedback: {selected.moderation_reason}</p>}
     {eligible && <form className="vacancy-form" onSubmit={saveDraft} noValidate>
       <div className="vacancy-grid">
         {textInput("title", "Title", "text", true)}
