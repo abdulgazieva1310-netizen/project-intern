@@ -14,4 +14,5 @@ export type EmployerApplicationPage = {
 };
 export function loadEmployerApplications(companyId: number, filters?: { status?: string; vacancyId?: string; page?: number }): Promise<EmployerApplicationPage>;
 export function downloadEmployerApplicationCv(companyId: number, applicationId: number): Promise<Blob>;
+export function updateEmployerApplicationStatus(companyId: number, applicationId: number, status: string): Promise<{ id: number; status: string }>;
 export function formatEmployerApplicationError(error: unknown): string;

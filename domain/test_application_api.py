@@ -161,6 +161,9 @@ class CandidateApplicationAPITests(TestCase):
             Application.Status.UNDER_REVIEW,
             Application.Status.INTERVIEW,
         ])
+        self.assertEqual([event["actor_id"] for event in history], [
+            self.candidate.pk, self.employer.pk, self.employer.pk,
+        ])
         self.assertEqual(history[-1]["new_status"], response.data["status"])
         self.assertEqual(
             [event["created_at"] for event in history],

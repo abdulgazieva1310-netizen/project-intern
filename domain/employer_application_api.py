@@ -1,6 +1,7 @@
 """Employer applicant listings and application-scoped CV downloads."""
 
 from django.core.exceptions import ImproperlyConfigured
+from django.db import transaction
 from django.http import StreamingHttpResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -10,6 +11,7 @@ from domain.document_api import _stream_content
 from domain.document_storage import ObjectStorageError, open_object
 from domain.models import (
     Application,
+    ApplicationStatusEvent,
     CandidateProfile,
     Company,
     EmployerMembership,
@@ -17,6 +19,18 @@ from domain.models import (
 )
 from domain.profile_api import profile_payload
 from domain.vacancy_api import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, _page_integer
+
+
+# Forward-only review flow. Rejected and accepted applications are terminal.
+STATUS_TRANSITIONS = {
+    Application.Status.APPLIED: {Application.Status.UNDER_REVIEW, Application.Status.REJECTED},
+    Application.Status.UNDER_REVIEW: {
+        Application.Status.INTERVIEW, Application.Status.REJECTED, Application.Status.ACCEPTED,
+    },
+    Application.Status.INTERVIEW: {Application.Status.REJECTED, Application.Status.ACCEPTED},
+    Application.Status.REJECTED: set(),
+    Application.Status.ACCEPTED: set(),
+}
 
 
 def _membership_error(request, company_id):
@@ -149,3 +163,54 @@ def employer_application_cv(request, company_id, application_id):
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Length"] = str(application.cv_document.size)
     return response
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def employer_application_status(request, company_id, application_id):
+    error = _membership_error(request, company_id)
+    if error:
+        return error
+    if not isinstance(request.data, dict) or set(request.data) != {"status"}:
+        return Response({"status": ["Provide only the new status."]}, status=400)
+    new_status = request.data.get("status")
+    valid_statuses = {value for value, _label in Application.Status.choices}
+    if not isinstance(new_status, str) or new_status not in valid_statuses:
+        return Response({"status": ["Select a valid application status."]}, status=400)
+
+    with transaction.atomic():
+        # Recheck membership inside the write transaction and serialize changes
+        # to this application so concurrent reviewers cannot fork its history.
+        membership = EmployerMembership.objects.select_for_update().filter(
+            company_id=company_id, user=request.user, is_active=True
+        ).first()
+        if membership is None:
+            return Response({"detail": "You do not have permission to perform this action."}, status=403)
+        application = Application.objects.select_for_update().filter(
+            pk=application_id, vacancy__company_id=company_id
+        ).first()
+        if application is None:
+            return Response({"detail": "Not found."}, status=404)
+        if new_status not in STATUS_TRANSITIONS[application.status]:
+            return Response({
+                "status": [f"Cannot change an application from {application.status} to {new_status}."]
+            }, status=400)
+        previous_status = application.status
+        application.status = new_status
+        application.save(update_fields=["status"])
+        event = ApplicationStatusEvent.objects.create(
+            application=application,
+            previous_status=previous_status,
+            new_status=new_status,
+            actor=request.user,
+        )
+    return Response({
+        "id": application.pk,
+        "status": application.status,
+        "status_event": {
+            "previous_status": event.previous_status,
+            "new_status": event.new_status,
+            "actor_id": event.actor_id,
+            "created_at": event.created_at,
+        },
+    })

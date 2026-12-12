@@ -61,6 +61,7 @@ def _application_detail_payload(application):
         {
             "previous_status": event.previous_status,
             "new_status": event.new_status,
+            "actor_id": event.actor_id,
             "created_at": event.created_at,
         }
         for event in application.status_events.order_by("created_at", "pk")

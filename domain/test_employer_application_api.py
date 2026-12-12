@@ -1,6 +1,7 @@
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
+from django.core.exceptions import ValidationError
 from django.http import StreamingHttpResponse
 from django.test import TestCase
 from django.urls import reverse
@@ -90,6 +91,11 @@ class EmployerApplicationAPITests(TestCase):
 
     def cv_url(self, application=None):
         return reverse("employer-application-cv", args=[
+            self.company.pk, (application or self.application).pk,
+        ])
+
+    def status_url(self, application=None):
+        return reverse("employer-application-status", args=[
             self.company.pk, (application or self.application).pk,
         ])
 
@@ -183,3 +189,96 @@ class EmployerApplicationAPITests(TestCase):
         self.assertEqual(self.client.get(self.list_url).status_code, 401)
         self.assertEqual(self.client.get(self.cv_url()).status_code, 401)
         open_object.assert_not_called()
+
+    def test_status_transitions_record_actor_previous_status_and_timestamp(self):
+        self.client.force_authenticate(self.reviewer)
+        for new_status in (
+            Application.Status.UNDER_REVIEW,
+            Application.Status.INTERVIEW,
+            Application.Status.ACCEPTED,
+        ):
+            response = self.client.post(self.status_url(), {"status": new_status}, format="json")
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["status"], new_status)
+            event = response.data["status_event"]
+            self.assertEqual(event["actor_id"], self.reviewer.pk)
+            self.assertEqual(event["new_status"], new_status)
+            self.assertTrue(event["created_at"])
+        self.application.refresh_from_db()
+        events = list(self.application.status_events.order_by("created_at", "pk"))
+        self.assertEqual(self.application.status, Application.Status.ACCEPTED)
+        self.assertEqual(
+            [(event.previous_status, event.new_status) for event in events],
+            [
+                (Application.Status.APPLIED, Application.Status.UNDER_REVIEW),
+                (Application.Status.UNDER_REVIEW, Application.Status.INTERVIEW),
+                (Application.Status.INTERVIEW, Application.Status.ACCEPTED),
+            ],
+        )
+        self.assertTrue(all(event.actor_id == self.reviewer.pk for event in events))
+
+    def test_rejection_is_allowed_from_applied_or_under_review_and_terminal(self):
+        self.client.force_authenticate(self.reviewer)
+        rejected = self.client.post(
+            self.status_url(), {"status": Application.Status.REJECTED}, format="json"
+        )
+        self.assertEqual(rejected.status_code, 200)
+        retry = self.client.post(
+            self.status_url(), {"status": Application.Status.UNDER_REVIEW}, format="json"
+        )
+        self.assertEqual(retry.status_code, 400)
+        self.assertEqual(self.application.status_events.count(), 1)
+
+        other_vacancy = self.make_vacancy(self.company, "Second company role")
+        other_application = self.make_application(other_vacancy, self.cv)
+        moved_to_review = self.client.post(
+            self.status_url(other_application),
+            {"status": Application.Status.UNDER_REVIEW}, format="json",
+        )
+        self.assertEqual(moved_to_review.status_code, 200)
+        rejected_from_review = self.client.post(
+            self.status_url(other_application),
+            {"status": Application.Status.REJECTED}, format="json",
+        )
+        self.assertEqual(rejected_from_review.status_code, 200)
+
+    def test_invalid_and_repeated_transitions_do_not_change_application_or_history(self):
+        self.client.force_authenticate(self.reviewer)
+        for status_value in ("not-a-status", Application.Status.INTERVIEW, Application.Status.APPLIED, []):
+            response = self.client.post(
+                self.status_url(), {"status": status_value}, format="json"
+            )
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.application.status, Application.Status.APPLIED)
+        self.assertEqual(self.application.status_events.count(), 0)
+
+    def test_only_active_company_members_can_change_a_company_application(self):
+        url = self.status_url()
+        for user in (self.inactive_reviewer, self.unrelated_reviewer, self.candidate, self.admin):
+            self.client.force_authenticate(user)
+            self.assertEqual(
+                self.client.post(url, {"status": Application.Status.UNDER_REVIEW}, format="json").status_code,
+                403,
+            )
+        self.client.force_authenticate(None)
+        self.assertEqual(
+            self.client.post(url, {"status": Application.Status.UNDER_REVIEW}, format="json").status_code,
+            401,
+        )
+        self.assertEqual(self.application.status, Application.Status.APPLIED)
+        self.assertEqual(self.application.status_events.count(), 0)
+
+    def test_application_status_events_cannot_be_updated_or_deleted(self):
+        from domain.models import ApplicationStatusEvent
+
+        event = ApplicationStatusEvent.objects.create(
+            application=self.application,
+            previous_status="",
+            new_status=Application.Status.APPLIED,
+            actor=self.candidate,
+        )
+        event.new_status = Application.Status.REJECTED
+        with self.assertRaises(ValidationError):
+            event.save()
+        with self.assertRaises(ValidationError):
+            event.delete()

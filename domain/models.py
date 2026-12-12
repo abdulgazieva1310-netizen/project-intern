@@ -431,6 +431,14 @@ class ApplicationStatusEvent(models.Model):
             models.Index(fields=("application", "created_at"), name="domain_app_event_time_idx"),
         ]
 
+    def save(self, *args, **kwargs):
+        if self.pk and type(self).objects.filter(pk=self.pk).exists():
+            raise ValidationError("Application status events are immutable.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Application status events are immutable.")
+
 
 class VacancyModerationDecision(models.Model):
     """Immutable audit record for one administrator vacancy decision."""

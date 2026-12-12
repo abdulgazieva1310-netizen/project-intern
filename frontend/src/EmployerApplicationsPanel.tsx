@@ -3,10 +3,21 @@ import {
   downloadEmployerApplicationCv,
   formatEmployerApplicationError,
   loadEmployerApplications,
+  updateEmployerApplicationStatus,
 } from "./employerApplicationApi.js";
 import type { EmployerApplication, EmployerApplicationPage } from "./employerApplicationApi.js";
 
 const EMPTY_PAGE: EmployerApplicationPage = { count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] };
+const NEXT_STATUSES: Record<string, string[]> = {
+  applied: ["under_review", "rejected"],
+  under_review: ["interview", "rejected", "accepted"],
+  interview: ["rejected", "accepted"],
+  rejected: [],
+  accepted: [],
+};
+const STATUS_LABELS: Record<string, string> = {
+  under_review: "Under review", interview: "Interview", rejected: "Rejected", accepted: "Accepted",
+};
 
 function visibleValue(value: unknown): string {
   if (Array.isArray(value)) return value.map((item) => (
@@ -24,6 +35,8 @@ export default function EmployerApplicationsPanel({ companyId }: { companyId: nu
   const [vacancyId, setVacancyId] = useState("");
   const [activePage, setActivePage] = useState(1);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -34,7 +47,7 @@ export default function EmployerApplicationsPanel({ companyId }: { companyId: nu
       .catch((reason: unknown) => { if (active) setError(formatEmployerApplicationError(reason)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [companyId, statusFilter, vacancyId, activePage]);
+  }, [companyId, statusFilter, vacancyId, activePage, refresh]);
 
   async function download(application: EmployerApplication) {
     setDownloadingId(application.id);
@@ -53,6 +66,19 @@ export default function EmployerApplicationsPanel({ companyId }: { companyId: nu
       setError(formatEmployerApplicationError(reason));
     } finally {
       setDownloadingId(null);
+    }
+  }
+
+  async function updateStatus(application: EmployerApplication, status: string) {
+    setUpdatingId(application.id);
+    setError("");
+    try {
+      await updateEmployerApplicationStatus(companyId, application.id, status);
+      setRefresh((value) => value + 1);
+    } catch (reason) {
+      setError(formatEmployerApplicationError(reason));
+    } finally {
+      setUpdatingId(null);
     }
   }
 
@@ -86,6 +112,11 @@ export default function EmployerApplicationsPanel({ companyId }: { companyId: nu
           {application.portfolio_links.length > 0 && <p>Portfolio: {application.portfolio_links.map((link) => <a key={link} href={link} rel="noreferrer">{link}</a>)}</p>}
           <p>CV: {application.cv_document.filename} · {Math.ceil(application.cv_document.size / 1024)} KB</p>
           <button type="button" disabled={downloadingId === application.id} onClick={() => void download(application)}>{downloadingId === application.id ? "Downloading…" : "Download attached CV"}</button>
+          {NEXT_STATUSES[application.status]?.length > 0 && <div className="application-status-actions" aria-label={`Update status for application ${application.id}`}>
+            {NEXT_STATUSES[application.status].map((status) => <button key={status} type="button" disabled={updatingId === application.id} onClick={() => void updateStatus(application, status)}>
+              {updatingId === application.id ? "Updating…" : `Mark ${STATUS_LABELS[status]}`}
+            </button>)}
+          </div>}
         </article>
       </li>)}
     </ul>}

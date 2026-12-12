@@ -34,6 +34,22 @@ export async function downloadEmployerApplicationCv(companyId, applicationId) {
   return response.blob();
 }
 
+export async function updateEmployerApplicationStatus(companyId, applicationId, status) {
+  const csrfResponse = await fetch("/api/auth/csrf/", { credentials: "same-origin" });
+  const csrfBody = await csrfResponse.json();
+  if (!csrfResponse.ok) throw Object.assign(new Error("CSRF request failed."), { status: csrfResponse.status, body: csrfBody });
+  const response = await fetch(
+    `/api/employer/companies/${companyId}/applications/${applicationId}/status/`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrfBody.csrfToken },
+      body: JSON.stringify({ status }),
+    },
+  );
+  return readResponse(response);
+}
+
 export function formatEmployerApplicationError(error) {
   const body = error?.body;
   if (body && typeof body === "object") {
