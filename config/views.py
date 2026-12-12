@@ -99,6 +99,8 @@ def auth_register(request):
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def auth_signin(request):
+    if not isinstance(request.data, dict):
+        return Response({"detail": "Expected a JSON object."}, status=400)
     email = request.data.get("email")
     password = request.data.get("password")
     if not isinstance(email, str) or not isinstance(password, str):
@@ -114,6 +116,7 @@ def auth_signin(request):
 
 @require_csrf
 @api_view(["POST"])
+@permission_classes([AllowAny])
 def auth_logout(request):
     logout(request)
     return Response({"authenticated": False})

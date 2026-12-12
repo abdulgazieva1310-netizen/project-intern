@@ -1,45 +1,13 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-
-type Account = { id: number; email: string; role: "candidate" | "employer" };
-type Session = { authenticated: boolean; user: Account | null };
-type ApiError = Record<string, string[] | string>;
-
-async function readResponse<T>(response: Response): Promise<T> {
-  const body = await response.json();
-  if (!response.ok) {
-    throw body as ApiError;
-  }
-  return body as T;
-}
-
-async function postAccount(path: string, payload: Record<string, string> = {}) {
-  const csrf = await readResponse<{ csrfToken: string }>(
-    await fetch("/api/auth/csrf/", { credentials: "same-origin" }),
-  );
-  return readResponse<{ user?: Account; authenticated?: boolean }>(
-    await fetch(path, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": csrf.csrfToken,
-      },
-      body: JSON.stringify(payload),
-    }),
-  );
-}
-
-function errorText(error: unknown) {
-  if (typeof error !== "object" || error === null) return "Something went wrong. Please try again.";
-  return Object.entries(error as ApiError)
-    .flatMap(([field, messages]) =>
-      (Array.isArray(messages) ? messages : [messages]).map((message) =>
-        field === "detail" ? message : `${field}: ${message}`,
-      ),
-    )
-    .join(" ");
-}
+import {
+  currentSession,
+  formatApiError,
+  registerAccount,
+  signInAccount,
+  signOutAccount,
+} from "./accountApi.js";
+import type { Session } from "./accountApi.js";
 
 export default function App() {
   const [session, setSession] = useState<Session>({ authenticated: false, user: null });
@@ -51,12 +19,11 @@ export default function App() {
   const [busy, setBusy] = useState(false);
 
   async function refreshSession() {
-    const response = await fetch("/api/auth/me/", { credentials: "same-origin" });
-    setSession(await readResponse<Session>(response));
+    setSession(await currentSession());
   }
 
   useEffect(() => {
-    refreshSession().catch((reason: unknown) => setError(errorText(reason)));
+    refreshSession().catch((reason: unknown) => setError(formatApiError(reason)));
   }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -64,15 +31,13 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      const path = mode === "register" ? "/api/auth/register/" : "/api/auth/sign-in/";
-      const payload: Record<string, string> = mode === "register"
-        ? { email, password, role }
-        : { email, password };
-      await postAccount(path, payload);
-      await refreshSession();
+      const nextSession = mode === "register"
+        ? await registerAccount({ email, password, role })
+        : await signInAccount({ email, password });
+      setSession(nextSession);
       setPassword("");
     } catch (reason) {
-      setError(errorText(reason));
+      setError(formatApiError(reason));
     } finally {
       setBusy(false);
     }
@@ -82,10 +47,9 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      await postAccount("/api/auth/sign-out/");
-      await refreshSession();
+      setSession(await signOutAccount());
     } catch (reason) {
-      setError(errorText(reason));
+      setError(formatApiError(reason));
     } finally {
       setBusy(false);
     }

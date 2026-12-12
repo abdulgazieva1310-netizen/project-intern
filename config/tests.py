@@ -79,6 +79,15 @@ class AccountApiTests(TestCase):
             HTTP_X_CSRFTOKEN=self.csrf_token,
         )
 
+    def post_raw_json(self, url, body):
+        self.csrf_token = self.client.get("/api/auth/csrf/").json()["csrfToken"]
+        return self.client.post(
+            url,
+            body,
+            content_type="application/json",
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+        )
+
     def test_registration_defaults_to_candidate_and_starts_session(self):
         response = self.post(
             "/api/auth/register/",
@@ -94,6 +103,16 @@ class AccountApiTests(TestCase):
             self.client.get("/api/auth/me/").json()["user"]["email"],
             "candidate@example.com",
         )
+
+    def test_registration_stores_a_password_hash(self):
+        response = self.post(
+            "/api/auth/register/",
+            {"email": "hashed@example.com", "password": "A-unique-password-947!"},
+        )
+        self.assertEqual(response.status_code, 201)
+        user = get_user_model().objects.get(email="hashed@example.com")
+        self.assertNotEqual(user.password, "A-unique-password-947!")
+        self.assertTrue(user.check_password("A-unique-password-947!"))
 
     def test_employer_registration_is_supported(self):
         response = self.post(
@@ -171,6 +190,11 @@ class AccountApiTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"detail": "Invalid email or password."})
 
+    def test_signin_rejects_non_object_json(self):
+        response = self.post_raw_json("/api/auth/sign-in/", '["email", "password"]')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"detail": "Expected a JSON object."})
+
     def test_csrf_is_required_for_register_signin_and_signout(self):
         self.client.cookies.pop("csrftoken", None)
         for url in (
@@ -191,3 +215,8 @@ class AccountApiTests(TestCase):
         self.client.cookies.pop("csrftoken", None)
         response = self.client.post("/api/auth/sign-out/", {}, format="json")
         self.assertEqual(response.status_code, 403)
+
+    def test_signed_out_logout_is_idempotent_with_valid_csrf(self):
+        response = self.post("/api/auth/sign-out/", {})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"authenticated": False})
