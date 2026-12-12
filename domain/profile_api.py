@@ -1,6 +1,7 @@
 """Candidate profile API views and validation."""
 
 from datetime import date
+from urllib.parse import urlsplit
 
 from django.db import transaction
 from rest_framework import serializers, status
@@ -104,9 +105,12 @@ def validate_profile_payload(data, *, partial):
                     except serializers.ValidationError as exc:
                         problems[key] = str(exc.detail[key])
             if collection == "links" and not problems:
-                from urllib.parse import urlsplit
-                parsed = urlsplit(item["url"])
-                if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                try:
+                    parsed = urlsplit(item["url"])
+                    valid_url = parsed.scheme in ("http", "https") and bool(parsed.netloc)
+                except ValueError:
+                    valid_url = False
+                if not valid_url:
                     problems["url"] = "Enter an absolute HTTP(S) URL."
             item_errors.append(problems or None)
         if any(item_errors):

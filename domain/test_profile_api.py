@@ -55,6 +55,20 @@ class CandidateProfileApiTests(TestCase):
         self.assertIn("links", response.json())
         self.assertEqual(CandidateProfile.objects.get(user=self.candidate).headline, "Saved")
 
+    def test_malformed_absolute_url_returns_field_error_without_partial_save(self):
+        self.client.force_authenticate(self.candidate)
+        profile = CandidateProfile.objects.create(user=self.candidate, headline="Saved")
+        response = self.client.patch("/api/candidate/profile/", {
+            "headline": "Would be overwritten",
+            "links": [{"label": "Broken", "url": "http://[::1"}],
+        }, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("links", response.json())
+        self.assertIn("url", str(response.json()["links"]))
+        profile.refresh_from_db()
+        self.assertEqual(profile.headline, "Saved")
+        self.assertEqual(profile.links, [])
+
     def test_wrong_role_anonymous_and_unverified_access_are_rejected(self):
         self.assertEqual(self.client.get("/api/candidate/profile/").status_code, 401)
         for user in (self.employer, self.admin):
