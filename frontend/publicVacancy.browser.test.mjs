@@ -110,11 +110,19 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     });
     await command("Page.enable");
     await command("Runtime.enable");
-    const mockApi = `window.__mockFlag = true; window.fetch = async (input) => { try {
+    const mockApi = `window.__mockFlag = true; window.__favoriteIds = new Set(); window.fetch = async (input, options = {}) => { try {
       const url = new URL(typeof input === "string" ? input : input.url, location.href);
       const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers:{"Content-Type":"application/json"}});
       const item = (id, title) => ({id,title,opportunity_type:"junior",experience_required:false,salary_min:"1000.00",salary_max:"2000.00",salary_currency:"USD",city:"Almaty",country:"Kazakhstan",work_format:"hybrid",employment_type:"full_time",application_deadline:null,english_requirement:"intermediate",position_count:1,company:{id:20,name:"Northstar Systems"}});
       const company = {id:20,name:"Northstar Systems",description:"A public company profile.",website:"https://northstar.example",size:"11-50",headquarters_city:"Almaty",headquarters_country:"Kazakhstan",locations:[{city:"Astana",country:"Kazakhstan"}]};
+      if (url.pathname === "/api/auth/me/") return json({authenticated:true,user:{id:7,email:"candidate@example.com",role:"candidate"}});
+      if (url.pathname === "/api/auth/csrf/") return json({csrfToken:"browser-csrf"});
+      if (url.pathname === "/api/candidate/favorites/") {
+        if (options.method === "POST") { const body = JSON.parse(options.body); window.__favoriteIds.add(body.vacancy_id); return json({created_at:"2026-12-13T00:00:00Z",vacancy:item(body.vacancy_id,"Platform role " + body.vacancy_id)},201); }
+        return json({count:window.__favoriteIds.size,results:[...window.__favoriteIds].map(id=>({created_at:"2026-12-13T00:00:00Z",vacancy:item(id,"Platform role " + id)}))});
+      }
+      const favoriteMatch = url.pathname.match(/^\\/api\\/candidate\\/favorites\\/(\\d+)\\/$/);
+      if (favoriteMatch && options.method === "DELETE") { window.__favoriteIds.delete(Number(favoriteMatch[1])); return new Response(null,{status:204}); }
       if (url.pathname === "/api/vacancies/") {
         const q = url.searchParams.get("q") || "";
         if (q.length > 100) return json({q:["Ensure this value has no more than 100 characters."]},400);
@@ -149,6 +157,9 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
       throw new Error(`Timed out waiting for browser condition: ${expression}; page=${diagnostic}`);
     }
     await waitFor("document.querySelector('#public-vacancies-title') && document.querySelector('.public-vacancy-card')");
+    await waitFor("document.querySelector('.public-favorite-button')?.textContent.includes('Save vacancy')");
+    await evaluate("document.querySelector('.public-favorite-button').click()");
+    await waitFor("document.querySelector('.public-favorite-button')?.textContent.includes('Saved')");
     await evaluate(`(() => {
       const input = document.querySelector('#public-q');
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -160,9 +171,12 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     await waitFor("location.search.includes('page=2') && document.querySelector('.public-vacancy-card a')?.textContent === 'Platform role 2'");
     await evaluate("document.querySelector('.public-vacancy-card a').click()");
     await waitFor("location.pathname === '/vacancies/2/' && document.querySelector('#vacancy-detail-title')?.textContent === 'Platform role 2'");
+    await waitFor("document.querySelector('.public-detail .public-favorite-button')?.textContent.includes('Save vacancy')");
+    await evaluate("document.querySelector('.public-detail .public-favorite-button').click()");
+    await waitFor("document.querySelector('.public-detail .public-favorite-button')?.textContent.includes('Saved')");
     assert.match(await evaluate("document.body.innerText"), /About the role/);
     await evaluate("document.querySelector('.public-detail .public-back').click()");
-    await waitFor("location.pathname === '/vacancies/' && location.search.includes('q=platform') && location.search.includes('page=2') && document.querySelector('#public-q')?.value === 'platform'");
+    await waitFor("location.pathname === '/vacancies/' && location.search.includes('q=platform') && location.search.includes('page=2') && document.querySelector('#public-q')?.value === 'platform' && document.querySelector('.public-vacancy-card .public-favorite-button')?.textContent.includes('Saved')");
 
     await evaluate("document.querySelector('.public-vacancy-card a').click()");
     await waitFor("location.pathname === '/vacancies/2/'");

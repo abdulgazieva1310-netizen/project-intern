@@ -355,6 +355,24 @@ class Vacancy(models.Model):
         ]
 
 
+class CandidateFavorite(models.Model):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="favorite_vacancies"
+    )
+    vacancy = models.ForeignKey(
+        Vacancy, on_delete=models.CASCADE, related_name="favorites"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "vacancy"), name="domain_favorite_user_vacancy_uniq"
+            ),
+        ]
+
+
 class VacancyModerationDecision(models.Model):
     """Immutable audit record for one administrator vacancy decision."""
 

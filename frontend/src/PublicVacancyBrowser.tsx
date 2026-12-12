@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { ReactNode } from "react";
+import { currentSession } from "./accountApi.js";
+import {
+  addCandidateFavorite,
+  formatFavoriteError,
+  loadCandidateFavorites,
+  removeCandidateFavorite,
+} from "./favoriteApi.js";
 import {
   formatPublicVacancyError,
   loadPublicCompany,
@@ -84,6 +91,62 @@ export default function PublicVacancyBrowser() {
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [candidateSignedIn, setCandidateSignedIn] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => new Set());
+  const [favoriteBusyIds, setFavoriteBusyIds] = useState<Set<number>>(() => new Set());
+  const [favoriteError, setFavoriteError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    currentSession().then(async (session) => {
+      if (!active || session.user?.role !== "candidate") return;
+      setCandidateSignedIn(true);
+      const saved = await loadCandidateFavorites();
+      if (active) setFavoriteIds(new Set(saved.results.map((item) => item.vacancy.id)));
+    }).catch(() => {
+      // Public browsing remains available if the optional session lookup fails.
+    });
+    return () => { active = false; };
+  }, []);
+
+  async function toggleFavorite(vacancyId: number) {
+    setFavoriteError("");
+    setFavoriteBusyIds((ids) => new Set(ids).add(vacancyId));
+    try {
+      if (favoriteIds.has(vacancyId)) {
+        await removeCandidateFavorite(vacancyId);
+        setFavoriteIds((ids) => {
+          const next = new Set(ids);
+          next.delete(vacancyId);
+          return next;
+        });
+      } else {
+        await addCandidateFavorite(vacancyId);
+        setFavoriteIds((ids) => new Set(ids).add(vacancyId));
+      }
+    } catch (reason) {
+      setFavoriteError(formatFavoriteError(reason));
+    } finally {
+      setFavoriteBusyIds((ids) => {
+        const next = new Set(ids);
+        next.delete(vacancyId);
+        return next;
+      });
+    }
+  }
+
+  function favoriteControl(vacancyId: number, title: string) {
+    if (!candidateSignedIn) return <a className="public-favorite-signin" href="/">Sign in as a candidate to save this vacancy</a>;
+    const isFavorite = favoriteIds.has(vacancyId);
+    return <button
+      className="public-favorite-button"
+      type="button"
+      disabled={favoriteBusyIds.has(vacancyId)}
+      aria-pressed={isFavorite}
+      aria-label={`${isFavorite ? "Remove" : "Save"} ${title} ${isFavorite ? "from" : "to"} favorites`}
+      onClick={() => toggleFavorite(vacancyId)}
+    >{favoriteBusyIds.has(vacancyId) ? "Saving…" : isFavorite ? "♥ Saved" : "♡ Save vacancy"}</button>;
+  }
 
   function navigate(path: string, state: Record<string, unknown> = {}) {
     window.history.pushState(state, "", path);
@@ -250,6 +313,7 @@ export default function PublicVacancyBrowser() {
         </div>
         <div className="public-filter-actions"><button className="primary-button" type="submit">Search vacancies</button><button type="button" onClick={clearFilters}>Clear filters</button></div>
       </form>
+      {favoriteError && <p className="form-error" role="alert">{favoriteError}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       {loading ? <p className="public-state" role="status">Loading vacancies…</p> : page && (
         <>
@@ -262,6 +326,7 @@ export default function PublicVacancyBrowser() {
                 <p>{[vacancy.city, vacancy.country].filter(Boolean).join(", ") || "Location not specified"} · {vacancy.work_format.replaceAll("_", " ")}</p>
                 <p>{vacancy.opportunity_type} · {vacancy.employment_type.replaceAll("_", " ")}{vacancy.experience_required ? " · Experience required" : " · Entry level"}</p>
                 <p className="public-salary">{price(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency)}</p>
+                {favoriteControl(vacancy.id, vacancy.title)}
               </article>
             </li>)}
           </ul>}
@@ -278,10 +343,12 @@ export default function PublicVacancyBrowser() {
   if (route.kind === "detail") return <PublicFrame>
     <section className="public-detail" aria-labelledby="vacancy-detail-title">
       <button type="button" className="public-back" onClick={backToList}>← Back to vacancies</button>
+      {favoriteError && <p className="form-error" role="alert">{favoriteError}</p>}
       {loading ? <p role="status">Loading vacancy…</p> : notFound ? <div className="public-empty"><h1 id="vacancy-detail-title">Vacancy not found</h1><p>{error}</p><button type="button" onClick={backToList}>Back to results</button></div> : error ? <p role="alert">{error}</p> : detail && <>
         <span className="eyebrow">{detail.opportunity_type}</span>
         <h1 id="vacancy-detail-title">{detail.title}</h1>
         <p className="public-company-name"><a href={`/companies/${detail.company.id}/`} onClick={(event) => { event.preventDefault(); openCompany(detail.company.id); }}>{detail.company.name}</a></p>
+        {favoriteControl(detail.id, detail.title)}
         <div className="public-detail-meta"><span>{[detail.city, detail.country].filter(Boolean).join(", ") || "Location not specified"}</span><span>{detail.work_format.replaceAll("_", " ")}</span><span>{detail.employment_type.replaceAll("_", " ")}</span></div>
         <p className="public-salary">{price(detail.salary_min, detail.salary_max, detail.salary_currency)}</p>
         <dl className="public-detail-facts"><dt>Experience</dt><dd>{detail.experience_required ? "Required" : "Not required"}</dd><dt>English</dt><dd>{detail.english_requirement}</dd><dt>Positions</dt><dd>{detail.position_count}</dd><dt>Application deadline</dt><dd>{detail.application_deadline ?? "Not specified"}</dd></dl>
