@@ -1,11 +1,22 @@
 """Asynchronous transactional email delivery through Resend."""
 
+import logging
+from datetime import timedelta
+
 from celery import shared_task
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from config.emailing import EmailProviderError, send_with_resend
-from domain.models import EmailDelivery
+from config.emailing import (
+    EmailProviderError,
+    queue_vacancy_reminder_email,
+    send_with_resend,
+)
+from domain.models import EmailDelivery, Vacancy
+
+
+logger = logging.getLogger(__name__)
 
 
 @shared_task(bind=True, name="domain.send_email_delivery", max_retries=5)
@@ -41,3 +52,45 @@ def send_email_delivery(self, delivery_id, subject, body):
     delivery.sent_at = timezone.now()
     delivery.save(update_fields=("status", "provider_message_id", "last_error_code", "sent_at"))
     return delivery.pk
+
+
+@shared_task(name="domain.expire_vacancies")
+def expire_vacancies(today=None):
+    as_of = today or timezone.localdate()
+    try:
+        with transaction.atomic():
+            return Vacancy.objects.filter(
+                status=Vacancy.Status.APPROVED,
+                application_deadline__lt=as_of,
+            ).update(status=Vacancy.Status.EXPIRED, updated_at=timezone.now())
+    except Exception:
+        logger.exception("Vacancy expiry task failed")
+        raise
+
+
+@shared_task(name="domain.queue_vacancy_deadline_reminders")
+def queue_vacancy_deadline_reminders(today=None):
+    as_of = today or timezone.localdate()
+    queued = 0
+    try:
+        for days in settings.VACANCY_REMINDER_DAYS:
+            deadline = as_of + timedelta(days=days)
+            vacancies = Vacancy.objects.filter(
+                status=Vacancy.Status.APPROVED,
+                application_deadline=deadline,
+            ).select_related("created_by")
+            for vacancy in vacancies.iterator():
+                queue_vacancy_reminder_email(
+                    recipient=vacancy.created_by.email,
+                    event_key=f"vacancy:{vacancy.pk}:deadline:{deadline.isoformat()}:window:{days}",
+                    subject=f"Application deadline in {days} day(s)",
+                    body=(
+                        f"The application deadline for {vacancy.title} is "
+                        f"{deadline.isoformat()}. Review your vacancy in InternRadar."
+                    ),
+                )
+                queued += 1
+        return queued
+    except Exception:
+        logger.exception("Vacancy deadline reminder task failed")
+        raise

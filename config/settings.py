@@ -2,6 +2,8 @@
 
 import os
 
+from celery.schedules import crontab
+
 SECRET_KEY = "development-only-internradar-secret-key"
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
@@ -52,8 +54,27 @@ CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_UR
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 EMAIL_PROVIDER_BACKEND = "resend"
 DEFAULT_FROM_EMAIL = os.environ.get(
-    "DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"
+    "RESEND_FROM_EMAIL",
+    os.environ.get("DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"),
 )
+VACANCY_REMINDER_DAYS = tuple(sorted({
+    int(value.strip()) for value in os.environ.get("VACANCY_REMINDER_DAYS", "7,3,1").split(",")
+    if value.strip()
+}, reverse=True))
+if not VACANCY_REMINDER_DAYS or any(days <= 0 for days in VACANCY_REMINDER_DAYS):
+    raise ValueError("VACANCY_REMINDER_DAYS must contain positive day counts.")
+CELERY_ENABLE_UTC = True
+CELERY_TIMEZONE = "UTC"
+CELERY_BEAT_SCHEDULE = {
+    "expire-past-deadline-vacancies-hourly": {
+        "task": "domain.expire_vacancies",
+        "schedule": crontab(minute=0),
+    },
+    "queue-vacancy-deadline-reminders-daily": {
+        "task": "domain.queue_vacancy_deadline_reminders",
+        "schedule": crontab(hour=9, minute=0),
+    },
+}
 PUBLIC_APP_URL = os.environ.get("PUBLIC_APP_URL", "http://localhost:5173")
 CV_MAX_FILE_SIZE = int(os.environ.get("CV_MAX_FILE_SIZE", str(10 * 1024 * 1024)))
 S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")

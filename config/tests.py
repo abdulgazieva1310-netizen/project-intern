@@ -50,8 +50,12 @@ class LocalConfigurationTests(SimpleTestCase):
     def test_celery_application_uses_django_broker_configuration(self):
         self.assertEqual(celery_app.conf.broker_url, settings.CELERY_BROKER_URL)
         self.assertEqual(celery_app.main, "internradar")
+        self.assertIn("expire-past-deadline-vacancies-hourly", settings.CELERY_BEAT_SCHEDULE)
+        self.assertIn("queue-vacancy-deadline-reminders-daily", settings.CELERY_BEAT_SCHEDULE)
         celery_app.autodiscover_tasks(force=True)
         self.assertIn("domain.send_email_delivery", celery_app.tasks)
+        self.assertIn("domain.expire_vacancies", celery_app.tasks)
+        self.assertIn("domain.queue_vacancy_deadline_reminders", celery_app.tasks)
 
     def test_placeholder_sample_has_no_real_provider_credentials(self):
         from scripts.check_local_config import REQUIRED_KEYS, ROOT, read_sample
