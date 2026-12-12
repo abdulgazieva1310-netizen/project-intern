@@ -15,10 +15,10 @@ from rest_framework import status
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
+from django.http import StreamingHttpResponse
 from rest_framework.response import Response
-from django.http import HttpResponse
 
-from domain.document_storage import ObjectStorageError, delete_object, get_object, put_object
+from domain.document_storage import ObjectStorageError, delete_object, open_object, put_object
 from domain.models import CandidateDocument, User
 from domain.permissions import IsCandidate
 
@@ -93,6 +93,17 @@ def _document_payload(document):
     }
 
 
+def _stream_content(source, chunk_size=64 * 1024):
+    try:
+        while True:
+            chunk = source.read(chunk_size)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        source.close()
+
+
 @api_view(["GET", "POST"])
 @parser_classes([MultiPartParser])
 @permission_classes([IsAuthenticated, IsCandidate])
@@ -147,13 +158,16 @@ def candidate_document(request, document_id):
         return Response({"detail": "Not found."}, status=404)
     if request.method == "GET":
         try:
-            content = get_object(document.object_key)
+            content = open_object(document.object_key)
         except (ObjectStorageError, ImproperlyConfigured):
             return Response({"detail": "Document storage is unavailable."}, status=503)
-        response = HttpResponse(content, content_type=document.content_type)
+        response = StreamingHttpResponse(
+            _stream_content(content), content_type=document.content_type
+        )
         response["Content-Disposition"] = f'attachment; filename="{document.filename}"'
         response["Cache-Control"] = "private, no-store"
         response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Length"] = str(document.size)
         return response
 
     try:

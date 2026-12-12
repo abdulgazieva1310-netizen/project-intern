@@ -2,12 +2,14 @@ from io import BytesIO
 from unittest.mock import MagicMock, patch
 import zipfile
 
+from django.http import StreamingHttpResponse
 from django.test import TestCase, override_settings
 from django.db.models.deletion import ProtectedError
 from django.urls import reverse
 from rest_framework.test import APIClient
 
 from domain.models import CandidateDocument, User
+from domain.document_storage import ObjectStorageError
 
 
 def pdf_bytes(padding=b""):
@@ -167,9 +169,12 @@ class CandidateDocumentAPITests(TestCase):
         with self.assertRaises(ImproperlyConfigured):
             put_object("candidate-documents/opaque-key", PDF)
 
-    @patch("domain.document_api.get_object", return_value=PDF)
+    @patch("domain.document_api.open_object")
     @patch("domain.document_api.put_object")
-    def test_list_and_download_are_owner_only_and_hide_storage_keys(self, _put, get_object):
+    def test_list_and_download_are_owner_only_and_stream_without_exposing_storage_keys(self, _put, open_object):
+        source = MagicMock()
+        source.read.side_effect = (PDF[:7], PDF[7:], b"")
+        open_object.return_value = source
         self.client.post(reverse("candidate-documents"), {"file": upload("resume.pdf", PDF)}, format="multipart")
         document = CandidateDocument.objects.get()
         listing = self.client.get(reverse("candidate-documents"))
@@ -181,9 +186,38 @@ class CandidateDocumentAPITests(TestCase):
         self.client.force_authenticate(self.candidate)
         response = self.client.get(reverse("candidate-document", args=[document.pk]))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.content, PDF)
+        self.assertIsInstance(response, StreamingHttpResponse)
+        self.assertEqual(b"".join(response.streaming_content), PDF)
         self.assertEqual(response["Cache-Control"], "private, no-store")
-        get_object.assert_called_once_with(document.object_key)
+        open_object.assert_called_once_with(document.object_key)
+        self.assertEqual(source.read.call_count, 3)
+        source.close.assert_called_once_with()
+
+    @patch("domain.document_api.open_object")
+    @patch("domain.document_api.put_object")
+    def test_closing_download_response_closes_upstream_storage_stream(self, _put, open_object):
+        source = MagicMock()
+        source.read.return_value = b"first chunk"
+        open_object.return_value = source
+        self.client.post(reverse("candidate-documents"), {"file": upload("resume.pdf", PDF)}, format="multipart")
+        document = CandidateDocument.objects.get()
+
+        response = self.client.get(reverse("candidate-document", args=[document.pk]))
+        stream = iter(response.streaming_content)
+        self.assertEqual(next(stream), b"first chunk")
+        response.close()
+        source.close.assert_called_once_with()
+
+    @patch("domain.document_api.open_object", side_effect=ObjectStorageError("offline"))
+    @patch("domain.document_api.put_object")
+    def test_download_connection_failure_returns_storage_unavailable(self, _put, _open_object):
+        self.client.post(reverse("candidate-documents"), {"file": upload("resume.pdf", PDF)}, format="multipart")
+        document = CandidateDocument.objects.get()
+
+        response = self.client.get(reverse("candidate-document", args=[document.pk]))
+
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.streaming)
 
     @patch("domain.document_api.delete_object")
     @patch("domain.document_api.put_object")

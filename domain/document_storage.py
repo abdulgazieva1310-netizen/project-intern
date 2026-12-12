@@ -27,7 +27,7 @@ def _sign(key, value):
     return hmac.new(key, value.encode("utf-8"), hashlib.sha256).digest()
 
 
-def _storage_request(method, key, body=b""):
+def _storage_request(method, key, body=b"", stream=False):
     if not all((settings.S3_ENDPOINT_URL, settings.S3_BUCKET,
                 settings.S3_ACCESS_KEY_ID, settings.S3_SECRET_ACCESS_KEY)):
         raise ImproperlyConfigured("S3-compatible storage is not fully configured.")
@@ -67,7 +67,13 @@ def _storage_request(method, key, body=b""):
         request.add_header(name, value)
     request.add_header("Authorization", authorization)
     try:
-        with urlopen(request, timeout=20) as response:
+        response = urlopen(request, timeout=20)
+    except (HTTPError, URLError, OSError) as error:
+        raise ObjectStorageError(f"Private object storage {method} failed.") from error
+    if stream:
+        return response
+    try:
+        with response:
             return response.read()
     except (HTTPError, URLError, OSError) as error:
         raise ObjectStorageError(f"Private object storage {method} failed.") from error
@@ -77,8 +83,9 @@ def put_object(key, content):
     _storage_request("PUT", key, content)
 
 
-def get_object(key):
-    return _storage_request("GET", key)
+def open_object(key):
+    """Open a private object response for bounded, incremental reads."""
+    return _storage_request("GET", key, stream=True)
 
 
 def delete_object(key):
