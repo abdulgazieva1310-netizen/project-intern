@@ -1,8 +1,7 @@
 """Company profile and company-scoped employer membership endpoints."""
 
-from urllib.parse import urlsplit
-
 from django.core.exceptions import ValidationError
+from django.core.validators import URLValidator
 from django.db import transaction
 from rest_framework import serializers, status
 from rest_framework.decorators import api_view, permission_classes
@@ -75,11 +74,8 @@ def _validate_company(data, *, partial=False):
             errors["website"] = ["Expected a URL string."]
         elif value:
             try:
-                parsed = urlsplit(value)
-                if parsed.scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
-                    raise ValueError
-                parsed.port
-            except ValueError:
+                URLValidator(schemes=("http", "https"))(value)
+            except ValidationError:
                 errors["website"] = ["Enter a valid absolute HTTP(S) URL."]
     if "size" in data:
         valid_sizes = {choice for choice, _label in Company.Size.choices}

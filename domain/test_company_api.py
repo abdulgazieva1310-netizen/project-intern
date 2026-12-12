@@ -58,6 +58,13 @@ class CompanyAPITests(TestCase):
             self.assertIn(field, invalid.data)
         self.assertFalse(Company.objects.filter(name="").exists())
 
+        malformed_url = self.client.post(reverse("employer-companies"), {
+            "name": "Malformed URL Company", "website": "https://exa mple.com",
+        }, format="json")
+        self.assertEqual(malformed_url.status_code, 400)
+        self.assertIn("website", malformed_url.data)
+        self.assertFalse(Company.objects.filter(name="Malformed URL Company").exists())
+
     def test_company_management_read_requires_active_membership_and_updates_are_manager_only(self):
         url = reverse("employer-company", args=[self.company.pk])
         self.client.force_authenticate(self.other)
@@ -84,6 +91,15 @@ class CompanyAPITests(TestCase):
         self.assertEqual(invalid.status_code, 400)
         self.assertIn("website", invalid.data)
         self.assertIn("locations", invalid.data)
+        malformed_url = self.client.patch(url, {"website": "https://exa mple.com"}, format="json")
+        self.assertEqual(malformed_url.status_code, 400)
+        self.assertIn("website", malformed_url.data)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.website, "https://updated.example")
+        http_url = self.client.patch(url, {"website": "http://example.org"}, format="json")
+        self.assertEqual(http_url.status_code, 200, http_url.data)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.website, "http://example.org")
 
     def test_membership_management_enforces_roles_and_last_active_owner(self):
         url = reverse("employer-company-memberships", args=[self.company.pk])
