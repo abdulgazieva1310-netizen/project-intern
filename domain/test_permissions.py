@@ -1,7 +1,7 @@
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from domain.models import CandidateProfile, Company, EmployerMembership, User
+from domain.models import CandidateProfile, Company, EmployerMembership, User, Vacancy
 
 
 @override_settings(ROOT_URLCONF="domain.access_test_urls")
@@ -91,3 +91,30 @@ class RoleAccessPermissionTests(TestCase):
         self.authenticate_as(self.admin)
         self.assertEqual(self.client.get("/administrator/").status_code, 200)
         self.assertEqual(self.client.get(f"/profiles/{self.profile.pk}/").status_code, 403)
+
+    def test_private_company_record_requires_active_employer_membership(self):
+        vacancy = Vacancy.objects.create(
+            company=self.company,
+            created_by=self.employer,
+            title="Private vacancy",
+            description="For authorization regression coverage.",
+            opportunity_type=Vacancy.OpportunityType.INTERNSHIP,
+            work_format=Vacancy.WorkFormat.REMOTE,
+            employment_type=Vacancy.EmploymentType.FULL_TIME,
+        )
+        url = f"/private-vacancies/{vacancy.pk}/"
+        membership = EmployerMembership.objects.create(
+            user=self.employer,
+            company=self.company,
+            role=EmployerMembership.PermissionRole.RECRUITER,
+        )
+
+        self.authenticate_as(self.employer)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+        membership.is_active = False
+        membership.save(update_fields=("is_active",))
+        self.assertEqual(self.client.get(url).status_code, 403)
+
+        self.authenticate_as(self.admin)
+        self.assertEqual(self.client.get(url).status_code, 403)

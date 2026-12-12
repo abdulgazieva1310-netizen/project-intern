@@ -4,8 +4,14 @@ from django.urls import path
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from domain.models import CandidateProfile
-from domain.permissions import IsAdministrator, IsCandidate, IsCandidateOwner, IsCompanyMember
+from domain.models import CandidateProfile, Vacancy
+from domain.permissions import (
+    IsAdministrator,
+    IsCandidate,
+    IsCandidateOwner,
+    IsCompanyMember,
+    IsPrivateRecordOwner,
+)
 
 
 class CandidateEndpoint(APIView):
@@ -38,9 +44,19 @@ class CandidateProfileEndpoint(APIView):
         return Response({"allowed": True})
 
 
+class CompanyPrivateRecordEndpoint(APIView):
+    permission_classes = [IsPrivateRecordOwner]
+
+    def get(self, request, vacancy_id):
+        vacancy = Vacancy.objects.get(pk=vacancy_id)
+        self.check_object_permissions(request, vacancy)
+        return Response({"allowed": True})
+
+
 urlpatterns = [
     path("candidate/", CandidateEndpoint.as_view()),
     path("administrator/", AdministratorEndpoint.as_view()),
     path("companies/<int:company_id>/", CompanyEndpoint.as_view()),
     path("profiles/<int:profile_id>/", CandidateProfileEndpoint.as_view()),
+    path("private-vacancies/<int:vacancy_id>/", CompanyPrivateRecordEndpoint.as_view()),
 ]
