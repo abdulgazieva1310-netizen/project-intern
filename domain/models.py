@@ -1,0 +1,260 @@
+from django.contrib.auth.base_user import BaseUserManager
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
+from django.db import models
+from django.db.models import F, Q
+from django.db.models.functions import Lower
+
+
+def validate_json_list(value):
+    if not isinstance(value, list):
+        raise ValidationError("This field must contain a JSON list.")
+
+
+class UserManager(BaseUserManager):
+    use_in_migrations = True
+
+    def get_by_natural_key(self, username):
+        return self.get(email__iexact=username)
+
+    def create_user(self, email, password=None, role=None, **extra_fields):
+        if not email:
+            raise ValueError("An email address is required.")
+        if role is None:
+            raise ValueError("A primary role is required.")
+        user = self.model(email=email.casefold(), role=role, **extra_fields)
+        user.set_password(password)
+        user.save(using=self._db)
+        return user
+
+    def create_superuser(self, email, password=None, **extra_fields):
+        extra_fields.setdefault("is_staff", True)
+        extra_fields.setdefault("is_superuser", True)
+        extra_fields.setdefault("role", User.Role.ADMINISTRATOR)
+        if extra_fields.get("is_staff") is not True:
+            raise ValueError("A superuser must have is_staff=True.")
+        if extra_fields.get("is_superuser") is not True:
+            raise ValueError("A superuser must have is_superuser=True.")
+        return self.create_user(email, password, **extra_fields)
+
+
+class User(AbstractUser):
+    class Role(models.TextChoices):
+        CANDIDATE = "candidate", "Candidate"
+        EMPLOYER = "employer", "Employer"
+        ADMINISTRATOR = "administrator", "Administrator"
+
+    username = None
+    email = models.EmailField("email address", unique=True)
+    role = models.CharField(max_length=20, choices=Role.choices)
+
+    USERNAME_FIELD = "email"
+    REQUIRED_FIELDS = []
+
+    objects = UserManager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(Lower("email"), name="domain_user_email_ci_uniq"),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.email = self.email.casefold()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.email
+
+
+class CandidateProfile(models.Model):
+    user = models.OneToOneField(
+        User, on_delete=models.CASCADE, related_name="candidate_profile"
+    )
+    first_name = models.CharField(max_length=150, blank=True)
+    last_name = models.CharField(max_length=150, blank=True)
+    headline = models.CharField(max_length=200, blank=True)
+    biography = models.TextField(blank=True)
+    city = models.CharField(max_length=120, blank=True)
+    country = models.CharField(max_length=120, blank=True)
+    skills = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    education = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    experience = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    links = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    visible_to_employers = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Candidate profile: {self.user.email}"
+
+
+class Company(models.Model):
+    class VerificationStatus(models.TextChoices):
+        UNVERIFIED = "unverified", "Unverified"
+        PENDING = "pending", "Pending"
+        VERIFIED = "verified", "Verified"
+        REJECTED = "rejected", "Rejected"
+
+    class ApprovalStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+
+    class Size(models.TextChoices):
+        SMALL_1_10 = "1-10", "1–10"
+        SMALL_11_50 = "11-50", "11–50"
+        MEDIUM_51_200 = "51-200", "51–200"
+        LARGE_201_500 = "201-500", "201–500"
+        LARGE_501_1000 = "501-1000", "501–1,000"
+        ENTERPRISE = "1001+", "1,001+"
+
+    name = models.CharField(max_length=200)
+    description = models.TextField(blank=True)
+    industry = models.CharField(max_length=120, blank=True)
+    website = models.URLField(blank=True)
+    social_links = models.JSONField(
+        default=list, blank=True, validators=[validate_json_list]
+    )
+    size = models.CharField(max_length=20, choices=Size.choices, blank=True)
+    headquarters_city = models.CharField(max_length=120, blank=True)
+    headquarters_country = models.CharField(max_length=120, blank=True)
+    benefits = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    verification_status = models.CharField(
+        max_length=20,
+        choices=VerificationStatus.choices,
+        default=VerificationStatus.UNVERIFIED,
+    )
+    approval_status = models.CharField(
+        max_length=20,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+
+class EmployerMembership(models.Model):
+    class PermissionRole(models.TextChoices):
+        OWNER = "owner", "Owner"
+        ADMIN = "admin", "Admin"
+        RECRUITER = "recruiter", "Recruiter"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="employer_memberships"
+    )
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name="memberships"
+    )
+    role = models.CharField(max_length=20, choices=PermissionRole.choices)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "company"), name="domain_membership_user_company_uniq"
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.user_id and self.user.role != User.Role.EMPLOYER:
+            raise ValidationError({"user": "Only employer-role users can join a company."})
+
+
+class Vacancy(models.Model):
+    class OpportunityType(models.TextChoices):
+        INTERNSHIP = "internship", "Internship"
+        TRAINEE = "trainee", "Trainee"
+        JUNIOR = "junior", "Junior"
+
+    class WorkFormat(models.TextChoices):
+        REMOTE = "remote", "Remote"
+        HYBRID = "hybrid", "Hybrid"
+        ONSITE = "on_site", "On-site"
+
+    class EmploymentType(models.TextChoices):
+        FULL_TIME = "full_time", "Full-time"
+        PART_TIME = "part_time", "Part-time"
+
+    class EnglishRequirement(models.TextChoices):
+        NONE = "none", "Not required"
+        BASIC = "basic", "Basic"
+        INTERMEDIATE = "intermediate", "Intermediate"
+        ADVANCED = "advanced", "Advanced"
+        FLUENT = "fluent", "Fluent"
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PENDING_REVIEW = "pending_review", "Pending review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CLOSED = "closed", "Closed"
+        EXPIRED = "expired", "Expired"
+
+    company = models.ForeignKey(
+        Company, on_delete=models.PROTECT, related_name="vacancies"
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="created_vacancies"
+    )
+    title = models.CharField(max_length=200)
+    description = models.TextField()
+    opportunity_type = models.CharField(max_length=20, choices=OpportunityType.choices)
+    required_skills = models.JSONField(
+        default=list, blank=True, validators=[validate_json_list]
+    )
+    experience_required = models.BooleanField(default=False)
+    salary_min = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    salary_max = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    salary_currency = models.CharField(max_length=3, blank=True)
+    city = models.CharField(max_length=120, blank=True)
+    country = models.CharField(max_length=120, blank=True)
+    work_format = models.CharField(max_length=20, choices=WorkFormat.choices)
+    employment_type = models.CharField(max_length=20, choices=EmploymentType.choices)
+    application_deadline = models.DateField(null=True, blank=True)
+    english_requirement = models.CharField(
+        max_length=20,
+        choices=EnglishRequirement.choices,
+        default=EnglishRequirement.NONE,
+    )
+    position_count = models.PositiveIntegerField(default=1)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(salary_min__isnull=True) | Q(salary_min__gte=0),
+                name="domain_vacancy_salary_min_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=Q(salary_max__isnull=True) | Q(salary_max__gte=0),
+                name="domain_vacancy_salary_max_nonnegative",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(salary_min__isnull=True)
+                    | Q(salary_max__isnull=True)
+                    | Q(salary_min__lte=F("salary_max"))
+                ),
+                name="domain_vacancy_salary_ordered",
+            ),
+            models.CheckConstraint(
+                condition=Q(position_count__gt=0),
+                name="domain_vacancy_position_count_positive",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("status",), name="domain_vac_status_idx"),
+            models.Index(fields=("opportunity_type",), name="domain_vac_opp_type_idx"),
+            models.Index(fields=("work_format",), name="domain_vac_work_format_idx"),
+            models.Index(fields=("employment_type",), name="domain_vac_emp_type_idx"),
+            models.Index(fields=("country",), name="domain_vac_country_idx"),
+            models.Index(fields=("city",), name="domain_vac_city_idx"),
+            models.Index(fields=("application_deadline",), name="domain_vac_deadline_idx"),
+        ]

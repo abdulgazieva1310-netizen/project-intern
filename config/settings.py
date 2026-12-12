@@ -7,8 +7,13 @@ DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 
 INSTALLED_APPS = [
+    "django.contrib.contenttypes",
+    "django.contrib.auth",
     "rest_framework",
+    "domain.apps.DomainConfig",
 ]
+
+AUTH_USER_MODEL = "domain.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
