@@ -12,6 +12,7 @@ import {
   verifyEmail,
 } from "./accountApi.js";
 import type { Session } from "./accountApi.js";
+import CandidateProfileForm from "./CandidateProfileForm.js";
 
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
@@ -124,6 +125,8 @@ export default function App() {
             </form>
             <button type="button" onClick={() => { setAccountFlow("account"); setFlowMessage(""); setError(""); }}>Back to sign in</button>
           </div>
+        ) : session.authenticated && session.user?.role === "candidate" ? (
+          <CandidateProfileForm onSignOut={signOut} busy={busy} />
         ) : session.authenticated && session.user ? (
           <div className="signed-in" aria-live="polite">
             <span className="eyebrow">Account active</span>

@@ -12,3 +12,6 @@ export function requestVerification(email: string): Promise<{ detail: string }>;
 export function verifyEmail(token: string): Promise<{ detail: string }>;
 export function requestPasswordReset(email: string): Promise<{ detail: string }>;
 export function resetPassword(token: string, password: string): Promise<{ detail: string }>;
+export type CandidateProfile = Record<string, unknown>;
+export function loadCandidateProfile(): Promise<CandidateProfile>;
+export function saveCandidateProfile(profile: Partial<CandidateProfile>): Promise<CandidateProfile>;

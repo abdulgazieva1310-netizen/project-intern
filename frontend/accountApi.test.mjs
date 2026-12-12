@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { formatApiError, registerAccount } from "./src/accountApi.js";
+import { formatApiError, loadCandidateProfile, registerAccount, saveCandidateProfile } from "./src/accountApi.js";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -60,4 +60,31 @@ test("registration client flow returns readable field validation errors", async 
     formatApiError({ detail: "Invalid email or password." }),
     "Invalid email or password.",
   );
+});
+
+test("candidate profile loads and saves partial updates with CSRF", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, options });
+    if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "profile-csrf" });
+    if (options.method === "PATCH") return jsonResponse({ headline: "Developer", city: "Astana" });
+    return jsonResponse({ headline: "", city: "", skills: [], visible_to_employers: false });
+  };
+  assert.deepEqual((await loadCandidateProfile()).skills, []);
+  const saved = await saveCandidateProfile({ city: "Astana" });
+  assert.equal(saved.city, "Astana");
+  assert.equal(requests[0].options.credentials, "same-origin");
+  assert.equal(requests.at(-1).options.method, "PATCH");
+  assert.equal(requests.at(-1).options.headers["X-CSRFToken"], "profile-csrf");
+  assert.deepEqual(JSON.parse(requests.at(-1).options.body), { city: "Astana" });
+});
+
+test("candidate profile save exposes server validation errors", async () => {
+  globalThis.fetch = async (url) => url === "/api/auth/csrf/"
+    ? jsonResponse({ csrfToken: "profile-csrf" })
+    : jsonResponse({ skills: ["Provide a list of non-empty strings."] }, 400);
+  await assert.rejects(saveCandidateProfile({ skills: [""] }), (error) => {
+    assert.equal(formatApiError(error), "skills: Provide a list of non-empty strings.");
+    return true;
+  });
 });

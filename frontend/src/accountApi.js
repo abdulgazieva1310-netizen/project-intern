@@ -58,6 +58,24 @@ export async function resetPassword(token, password) {
   return postAccount("/api/auth/password-reset/confirm/", { token, password });
 }
 
+async function profileRequest(path, options = {}) {
+  const response = await fetch(path, { credentials: "same-origin", ...options });
+  return readResponse(response);
+}
+
+export function loadCandidateProfile() {
+  return profileRequest("/api/candidate/profile/");
+}
+
+export async function saveCandidateProfile(profile) {
+  const csrf = await readResponse(await fetch("/api/auth/csrf/", { credentials: "same-origin" }));
+  return profileRequest("/api/candidate/profile/", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf.csrfToken },
+    body: JSON.stringify(profile),
+  });
+}
+
 export function formatApiError(error) {
   if (typeof error !== "object" || error === null) {
     return "Something went wrong. Please try again.";

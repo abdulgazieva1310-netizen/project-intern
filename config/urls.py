@@ -12,6 +12,7 @@ from config.views import (
     auth_verify_email,
     health,
 )
+from domain.profile_api import candidate_profile, employer_candidate_profile
 
 
 urlpatterns = [
@@ -25,4 +26,6 @@ urlpatterns = [
     path("api/auth/password-reset/confirm/", auth_reset_password, name="auth-password-reset-confirm"),
     path("api/auth/sign-out/", auth_logout, name="auth-sign-out"),
     path("api/auth/me/", auth_me, name="auth-me"),
+    path("api/candidate/profile/", candidate_profile, name="candidate-profile"),
+    path("api/employer/companies/<int:company_id>/candidates/<int:user_id>/profile/", employer_candidate_profile, name="employer-candidate-profile"),
 ]

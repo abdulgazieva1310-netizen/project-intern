@@ -100,6 +100,9 @@ class CandidateProfile(models.Model):
     experience = models.JSONField(default=list, blank=True, validators=[validate_json_list])
     links = models.JSONField(default=list, blank=True, validators=[validate_json_list])
     visible_to_employers = models.BooleanField(default=False)
+    employer_visible_sections = models.JSONField(
+        default=list, blank=True, validators=[validate_json_list]
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
