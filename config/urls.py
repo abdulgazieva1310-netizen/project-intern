@@ -13,6 +13,7 @@ from config.views import (
     health,
 )
 from domain.profile_api import candidate_profile, employer_candidate_profile
+from domain.document_api import candidate_document, candidate_documents
 
 
 urlpatterns = [
@@ -28,4 +29,6 @@ urlpatterns = [
     path("api/auth/me/", auth_me, name="auth-me"),
     path("api/candidate/profile/", candidate_profile, name="candidate-profile"),
     path("api/employer/companies/<int:company_id>/candidates/<int:user_id>/profile/", employer_candidate_profile, name="employer-candidate-profile"),
+    path("api/candidate/documents/", candidate_documents, name="candidate-documents"),
+    path("api/candidate/documents/<int:document_id>/", candidate_document, name="candidate-document"),
 ]

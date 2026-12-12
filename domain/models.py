@@ -110,6 +110,21 @@ class CandidateProfile(models.Model):
         return f"Candidate profile: {self.user.email}"
 
 
+class CandidateDocument(models.Model):
+    """Metadata for a candidate-owned private document stored outside the DB."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="documents")
+    object_key = models.CharField(max_length=512, unique=True)
+    filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=128)
+    size = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+
+
 class Company(models.Model):
     class VerificationStatus(models.TextChoices):
         UNVERIFIED = "unverified", "Unverified"
