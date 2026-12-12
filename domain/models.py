@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def validate_json_list(value):
@@ -438,6 +439,123 @@ class ApplicationStatusEvent(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError("Application status events are immutable.")
+
+
+class Interview(models.Model):
+    class ResponseStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+
+    application = models.ForeignKey(
+        Application, on_delete=models.PROTECT, related_name="interviews"
+    )
+    created_by = models.ForeignKey(
+        User, on_delete=models.PROTECT, related_name="interviews_created"
+    )
+    start_at = models.DateTimeField()
+    end_at = models.DateTimeField()
+    timezone_name = models.CharField(max_length=64)
+    response_status = models.CharField(
+        max_length=10, choices=ResponseStatus.choices, default=ResponseStatus.PENDING
+    )
+    meeting_url = models.URLField(blank=True)
+    location = models.CharField(max_length=500, blank=True)
+    notes = models.TextField(blank=True)
+    is_cancelled = models.BooleanField(default=False)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("start_at", "pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(end_at__gt=F("start_at")), name="domain_interview_end_after_start"
+            ),
+        ]
+        indexes = [models.Index(fields=("application", "start_at"), name="domain_interview_app_start_idx")]
+
+    def clean(self):
+        super().clean()
+        errors = {}
+        if self.start_at and not timezone.is_aware(self.start_at):
+            errors["start_at"] = "Interview start must be timezone-aware."
+        if self.end_at and not timezone.is_aware(self.end_at):
+            errors["end_at"] = "Interview end must be timezone-aware."
+        if (
+            self.start_at and self.end_at
+            and timezone.is_aware(self.start_at) and timezone.is_aware(self.end_at)
+            and self.end_at <= self.start_at
+        ):
+            errors["end_at"] = "Interview end must be after start."
+        try:
+            ZoneInfo(self.timezone_name)
+        except (ZoneInfoNotFoundError, TypeError):
+            errors["timezone_name"] = "Enter a valid IANA timezone name."
+        if self.is_cancelled and self.cancelled_at is None:
+            errors["cancelled_at"] = "A cancelled interview must record when it was cancelled."
+        if not self.is_cancelled and self.cancelled_at is not None:
+            errors["cancelled_at"] = "Only cancelled interviews may have a cancellation time."
+        if errors:
+            raise ValidationError(errors)
+
+    def __str__(self):
+        return f"Interview for application {self.application_id}"
+
+
+class CalendarConnection(models.Model):
+    class Provider(models.TextChoices):
+        GOOGLE = "google", "Google Calendar"
+        MICROSOFT = "microsoft", "Microsoft Outlook"
+
+    class State(models.TextChoices):
+        ACTIVE = "active", "Active"
+        REVOKED = "revoked", "Revoked"
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="calendar_connections"
+    )
+    provider = models.CharField(max_length=12, choices=Provider.choices)
+    provider_account_id = models.CharField(max_length=255)
+    state = models.CharField(max_length=10, choices=State.choices, default=State.ACTIVE)
+    # This binary field is reserved for encrypted ciphertext. OAuth secrets must
+    # be encrypted before persistence; plaintext credential fields are omitted.
+    encrypted_credentials = models.BinaryField(blank=True, default=bytes)
+    connected_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "provider", "provider_account_id"),
+                name="domain_calendar_user_provider_account_uniq",
+            ),
+        ]
+
+
+class CalendarEventLink(models.Model):
+    connection = models.ForeignKey(
+        CalendarConnection, on_delete=models.CASCADE, related_name="event_links"
+    )
+    interview = models.ForeignKey(
+        Interview, on_delete=models.CASCADE, related_name="calendar_event_links"
+    )
+    provider_event_id = models.CharField(max_length=512)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("connection", "provider_event_id"),
+                name="domain_calendar_provider_event_uniq",
+            ),
+            models.UniqueConstraint(
+                fields=("connection", "interview"),
+                name="domain_calendar_interview_connection_uniq",
+            ),
+        ]
 
 
 class VacancyModerationDecision(models.Model):
