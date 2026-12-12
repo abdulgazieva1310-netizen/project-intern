@@ -1,4 +1,6 @@
-"""Minimal Django settings for local development and the API smoke test."""
+"""Django settings for local development and the API smoke test."""
+
+import os
 
 SECRET_KEY = "development-only-internradar-secret-key"
 DEBUG = True
@@ -19,12 +21,25 @@ TEMPLATES = []
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": ":memory:",
-    }
-}
+def database_config(environ=os.environ):
+    """Build the database config from environment, defaulting to test-friendly SQLite."""
+    engine = environ.get("DB_ENGINE", "django.db.backends.sqlite3")
+    if engine == "django.db.backends.postgresql":
+        return {
+            "ENGINE": engine,
+            "NAME": environ.get("DB_NAME", "internradar"),
+            "USER": environ.get("DB_USER", "internradar"),
+            "PASSWORD": environ.get("DB_PASSWORD", ""),
+            "HOST": environ.get("DB_HOST", "localhost"),
+            "PORT": environ.get("DB_PORT", "5432"),
+        }
+    return {"ENGINE": engine, "NAME": environ.get("DB_NAME", ":memory:")}
+
+
+DATABASES = {"default": database_config()}
+
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
 
 LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"

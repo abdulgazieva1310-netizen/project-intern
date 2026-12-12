@@ -4,8 +4,10 @@ version = "0.1.0"
 description = "InternRadar Django REST API"
 requires-python = ">=3.10"
 dependencies = [
+    "celery[redis]>=5.7.0",
     "django>=5.2.20",
     "djangorestframework>=3.18.3",
+    "psycopg[binary]>=3.3.10",
 ]
 
 [tool.uv]
