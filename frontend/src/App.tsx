@@ -150,6 +150,7 @@ export default function App() {
             <p className="intro">
               Create an account to connect with internships, trainee programs, and junior roles.
             </p>
+            <p><a href="/vacancies/">Browse public vacancies</a></p>
             <div className="mode-switch" role="group" aria-label="Account action">
               <button
                 type="button"

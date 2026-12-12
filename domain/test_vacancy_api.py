@@ -325,7 +325,8 @@ class EmployerVacancyAPITests(TestCase):
         )
         response = APIClient().get(reverse("public-vacancies"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual([item["id"] for item in response.data], [approved.pk])
-        self.assertNotIn("status", response.data[0])
-        self.assertNotIn("created_by_id", response.data[0])
-        self.assertIn("company_id", response.data[0])
+        public_rows = response.data["results"]
+        self.assertEqual([item["id"] for item in public_rows], [approved.pk])
+        self.assertNotIn("status", public_rows[0])
+        self.assertNotIn("created_by_id", public_rows[0])
+        self.assertIn("company", public_rows[0])

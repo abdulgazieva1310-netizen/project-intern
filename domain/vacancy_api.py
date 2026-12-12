@@ -45,6 +45,115 @@ PUBLIC_FIELDS = (
     "salary_currency", "city", "country", "work_format", "employment_type",
     "application_deadline", "english_requirement", "position_count",
 )
+PUBLIC_LIST_FIELDS = (
+    "id", "title", "opportunity_type", "experience_required", "salary_min",
+    "salary_max", "salary_currency", "city", "country", "work_format",
+    "employment_type", "application_deadline", "english_requirement",
+    "position_count",
+)
+PUBLIC_COMPANY_PROFILE_FIELDS = (
+    "id", "name", "description", "website", "size", "headquarters_city",
+    "headquarters_country", "locations",
+)
+PUBLIC_FILTER_CHOICES = {
+    "work_format": {value for value, _label in Vacancy.WorkFormat.choices},
+    "opportunity_type": {value for value, _label in Vacancy.OpportunityType.choices},
+}
+DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = 100
+
+
+def _public_visibility_queryset():
+    today = timezone.localdate()
+    return Vacancy.objects.filter(
+        status=Vacancy.Status.APPROVED,
+        company__verification_status=Company.VerificationStatus.VERIFIED,
+        company__approval_status=Company.ApprovalStatus.APPROVED,
+    ).filter(
+        Q(application_deadline__isnull=True) | Q(application_deadline__gte=today)
+    ).select_related("company")
+
+
+def _public_company_summary(company):
+    return {"id": company.pk, "name": company.name}
+
+
+def _public_list_payload(vacancy):
+    payload = {field: getattr(vacancy, field) for field in PUBLIC_LIST_FIELDS}
+    payload["company"] = _public_company_summary(vacancy.company)
+    return payload
+
+
+def _public_detail_payload(vacancy):
+    payload = {field: getattr(vacancy, field) for field in PUBLIC_FIELDS}
+    payload["company"] = {
+        field: getattr(vacancy.company, field)
+        for field in PUBLIC_COMPANY_PROFILE_FIELDS
+    }
+    return payload
+
+
+def _page_integer(query, key, default, *, minimum=1, maximum=None):
+    raw = query.get(key)
+    if raw is None or raw == "":
+        return default, None
+    try:
+        number = int(raw)
+    except (TypeError, ValueError):
+        return None, ["Enter a whole number."]
+    if number < minimum or (maximum is not None and number > maximum):
+        if maximum is None:
+            return None, [f"Ensure this value is at least {minimum}."]
+        return None, [f"Ensure this value is between {minimum} and {maximum}."]
+    return number, None
+
+
+def _public_vacancy_filters(query):
+    errors = {}
+    parsed = {}
+    text_limits = {"q": 100, "country": 120, "city": 120}
+    for field, limit in text_limits.items():
+        value = (query.get(field) or "").strip()
+        if len(value) > limit:
+            errors[field] = [f"Ensure this value has no more than {limit} characters."]
+        elif value:
+            parsed[field] = value
+
+    for field, choices in PUBLIC_FILTER_CHOICES.items():
+        value = (query.get(field) or "").strip()
+        if value and value not in choices:
+            errors[field] = ["Select a valid choice."]
+        elif value:
+            parsed[field] = value
+
+    experience = (query.get("experience_required") or "").strip().lower()
+    if experience and experience not in ("true", "false"):
+        errors["experience_required"] = ["Enter either true or false."]
+    elif experience:
+        parsed["experience_required"] = experience == "true"
+
+    return parsed, errors
+
+
+def _filter_public_vacancies(rows, filters):
+    if "q" in filters:
+        value = filters["q"]
+        rows = rows.filter(
+            Q(title__icontains=value)
+            | Q(description__icontains=value)
+            | Q(company__name__icontains=value)
+        )
+    if "country" in filters:
+        rows = rows.filter(country__icontains=filters["country"])
+    if "city" in filters:
+        rows = rows.filter(city__icontains=filters["city"])
+    if "work_format" in filters:
+        rows = rows.filter(work_format=filters["work_format"])
+    if "opportunity_type" in filters:
+        rows = rows.filter(opportunity_type=filters["opportunity_type"])
+    if "experience_required" in filters:
+        rows = rows.filter(experience_required=filters["experience_required"])
+    return rows
 
 
 def _vacancy_payload(vacancy, *, public=False):
@@ -397,12 +506,40 @@ def submit_employer_vacancy(request, company_id, vacancy_id):
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def public_vacancies(request):
-    today = timezone.localdate()
-    rows = Vacancy.objects.filter(
-        status=Vacancy.Status.APPROVED,
-        company__verification_status=Company.VerificationStatus.VERIFIED,
-        company__approval_status=Company.ApprovalStatus.APPROVED,
-    ).filter(
-        Q(application_deadline__isnull=True) | Q(application_deadline__gte=today)
-    ).select_related("company").order_by("-created_at", "-pk")
-    return Response([_vacancy_payload(row, public=True) for row in rows])
+    page, page_error = _page_integer(request.query_params, "page", 1)
+    page_size, size_error = _page_integer(
+        request.query_params, "page_size", DEFAULT_PAGE_SIZE, maximum=MAX_PAGE_SIZE
+    )
+    errors = {}
+    if page_error:
+        errors["page"] = page_error
+    if size_error:
+        errors["page_size"] = size_error
+    filters, filter_errors = _public_vacancy_filters(request.query_params)
+    errors.update(filter_errors)
+    if errors:
+        return Response(errors, status=400)
+
+    rows = _filter_public_vacancies(
+        _public_visibility_queryset(), filters
+    ).order_by("-created_at", "-pk")
+    count = rows.count()
+    start = (page - 1) * page_size
+    results = list(rows[start:start + page_size]) if start < count else []
+    return Response({
+        "count": count,
+        "page": page,
+        "page_size": page_size,
+        "next": page + 1 if start + page_size < count else None,
+        "previous": page - 1 if page > 1 else None,
+        "results": [_public_list_payload(row) for row in results],
+    })
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def public_vacancy_detail(request, vacancy_id):
+    vacancy = _public_visibility_queryset().filter(pk=vacancy_id).first()
+    if vacancy is None:
+        return Response({"detail": "Not found."}, status=404)
+    return Response(_public_detail_payload(vacancy))

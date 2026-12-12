@@ -90,7 +90,8 @@ class VacancyModerationAPITests(TestCase):
             "moderation_history": [],
         }.items():
             self.assertEqual(detail.data[field], expected)
-        self.assertNotIn("moderation_reason", self.client.get(reverse("public-vacancies")).data[0] if self.client.get(reverse("public-vacancies")).data else {})
+        public_rows = self.client.get(reverse("public-vacancies")).data["results"]
+        self.assertNotIn("moderation_reason", public_rows[0] if public_rows else {})
         self.assertNotEqual(draft.pk, approved.pk)
 
     def test_admin_can_approve_and_history_is_immutable(self):
@@ -127,7 +128,7 @@ class VacancyModerationAPITests(TestCase):
         employer_detail = self.client.get(reverse("employer-vacancy", args=[self.company.pk, self.vacancy.pk]))
         self.assertEqual(employer_detail.status_code, 200)
         self.assertEqual(employer_detail.data["moderation_reason"], "Missing salary details.")
-        public_rows = APIClient().get(reverse("public-vacancies")).data
+        public_rows = APIClient().get(reverse("public-vacancies")).data["results"]
         self.assertEqual(public_rows, [])
         self.assertFalse(any("moderation_reason" in item for item in public_rows))
 
@@ -222,9 +223,10 @@ class VacancyModerationAPITests(TestCase):
 
         response = APIClient().get(reverse("public-vacancies"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual([row["id"] for row in response.data], [eligible.pk])
-        self.assertNotIn("moderation_reason", response.data[0])
-        self.assertNotIn("moderation_history", response.data[0])
-        self.assertNotIn(past.pk, [row["id"] for row in response.data])
-        self.assertNotIn(unverified.pk, [row["id"] for row in response.data])
-        self.assertNotIn(unapproved.pk, [row["id"] for row in response.data])
+        public_rows = response.data["results"]
+        self.assertEqual([row["id"] for row in public_rows], [eligible.pk])
+        self.assertNotIn("moderation_reason", public_rows[0])
+        self.assertNotIn("moderation_history", public_rows[0])
+        self.assertNotIn(past.pk, [row["id"] for row in public_rows])
+        self.assertNotIn(unverified.pk, [row["id"] for row in public_rows])
+        self.assertNotIn(unapproved.pk, [row["id"] for row in public_rows])
