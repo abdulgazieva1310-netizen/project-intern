@@ -15,6 +15,7 @@ from config.views import (
 from domain.profile_api import candidate_profile, employer_candidate_profile
 from domain.document_api import candidate_document, candidate_documents
 from domain.application_api import candidate_application_detail, candidate_applications
+from domain.employer_application_api import employer_application_cv, employer_applications
 from domain.favorite_api import candidate_favorite, candidate_favorites
 from domain.company_api import (
     employer_companies,
@@ -68,6 +69,8 @@ urlpatterns = [
     path("api/employer/companies/<int:company_id>/", employer_company, name="employer-company"),
     path("api/employer/companies/<int:company_id>/memberships/", employer_company_memberships, name="employer-company-memberships"),
     path("api/employer/companies/<int:company_id>/memberships/<int:membership_id>/", employer_company_membership, name="employer-company-membership"),
+    path("api/employer/companies/<int:company_id>/applications/", employer_applications, name="employer-applications"),
+    path("api/employer/companies/<int:company_id>/applications/<int:application_id>/cv/", employer_application_cv, name="employer-application-cv"),
     path("api/companies/", public_companies, name="public-companies"),
     path("api/companies/<int:company_id>/", public_company, name="public-company"),
     path("api/employer/companies/<int:company_id>/verification/", employer_verification_submission, name="employer-company-verification"),

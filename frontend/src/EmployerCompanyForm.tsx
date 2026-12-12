@@ -11,6 +11,7 @@ import {
 import { formatApiError } from "./accountApi.js";
 import { submitCompanyVerification } from "./employerVerificationApi.js";
 import EmployerVacancyForm from "./EmployerVacancyForm.js";
+import EmployerApplicationsPanel from "./EmployerApplicationsPanel.js";
 
 type Company = {
   id: number;
@@ -172,5 +173,6 @@ export default function EmployerCompanyForm({ onSignOut, busy }: { onSignOut: ()
       companyId={selectedId}
       eligible={selected.verification_status === "verified" && selected.approval_status === "approved"}
     />}
+    {selected && selectedId !== null && <EmployerApplicationsPanel companyId={selectedId} />}
   </section>;
 }
