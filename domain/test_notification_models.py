@@ -8,6 +8,7 @@ from domain.models import (
     Application,
     CandidateDocument,
     Company,
+    EmailDelivery,
     Interview,
     Notification,
     User,
@@ -92,6 +93,10 @@ class NotificationModelTests(TestCase):
             interview=self.interview,
             event_type=Notification.EventType.INTERVIEW_INVITATION,
         ).exists())
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.INTERVIEW_INVITATION,
+            recipient_email=self.candidate.email,
+        ).exists())
         self.interview.start_at += timedelta(hours=1)
         self.interview.end_at += timedelta(hours=1)
         self.interview.save(update_fields=("start_at", "end_at"))
@@ -100,6 +105,10 @@ class NotificationModelTests(TestCase):
             interview=self.interview,
             event_type=Notification.EventType.INTERVIEW_UPDATED,
         ).exists())
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.INTERVIEW_UPDATED,
+            recipient_email=self.candidate.email,
+        ).exists())
         self.interview.is_cancelled = True
         self.interview.cancelled_at = timezone.now()
         self.interview.save(update_fields=("is_cancelled", "cancelled_at"))
@@ -107,6 +116,10 @@ class NotificationModelTests(TestCase):
             recipient=self.candidate,
             interview=self.interview,
             event_type=Notification.EventType.INTERVIEW_CANCELLED,
+        ).exists())
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.INTERVIEW_CANCELLED,
+            recipient_email=self.candidate.email,
         ).exists())
 
     def test_read_and_unread_helpers_keep_timestamp_in_sync_with_state(self):

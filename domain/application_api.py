@@ -2,6 +2,7 @@
 
 from urllib.parse import urlsplit
 
+from config.emailing import queue_transactional_email
 from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -12,6 +13,7 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    EmailDelivery,
     Notification,
 )
 from domain.permissions import IsCandidate
@@ -197,7 +199,7 @@ def candidate_applications(request):
                 portfolio_links=payload["portfolio_links"],
             )
             application.supporting_documents.set(supporting_documents)
-            ApplicationStatusEvent.objects.create(
+            initial_event = ApplicationStatusEvent.objects.create(
                 application=application,
                 previous_status="",
                 new_status=Application.Status.APPLIED,
@@ -207,6 +209,13 @@ def candidate_applications(request):
                 recipient=request.user,
                 event_type=Notification.EventType.APPLICATION_SUBMITTED,
                 application=application,
+            )
+            queue_transactional_email(
+                recipient=request.user.email,
+                event_type=EmailDelivery.EventType.APPLICATION_SUBMITTED,
+                event_key=initial_event.pk,
+                subject="Application submitted",
+                body=f"Your application for {vacancy.title} has been submitted.",
             )
     except IntegrityError:
         return Response({"detail": "You have already applied to this vacancy."}, status=409)

@@ -3,6 +3,7 @@
 from django.core.exceptions import ImproperlyConfigured
 from django.db import transaction
 from django.http import StreamingHttpResponse
+from config.emailing import queue_transactional_email
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -15,6 +16,7 @@ from domain.models import (
     CandidateProfile,
     Company,
     EmployerMembership,
+    EmailDelivery,
     Notification,
     User,
 )
@@ -209,6 +211,13 @@ def employer_application_status(request, company_id, application_id):
             recipient=application.candidate,
             event_type=Notification.EventType.APPLICATION_STATUS_CHANGED,
             application=application,
+        )
+        queue_transactional_email(
+            recipient=application.candidate.email,
+            event_type=EmailDelivery.EventType.APPLICATION_STATUS_CHANGED,
+            event_key=event.pk,
+            subject="Application status updated",
+            body=f"Your application for {application.vacancy.title} is now {new_status.replace('_', ' ')}.",
         )
     return Response({
         "id": application.pk,

@@ -10,8 +10,8 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from config.emailing import send_account_email
-from domain.models import AccountActionToken
+from config.emailing import queue_account_email
+from domain.models import AccountActionToken, EmailDelivery
 
 
 # Verification links expire after 24 hours; password-reset links expire after 1 hour.
@@ -37,7 +37,7 @@ def issue_account_token(user, purpose):
     return raw_token
 
 
-def _send_link(user, purpose, raw_token):
+def _send_link(user, purpose, raw_token, *, event_key):
     if purpose == AccountActionToken.Purpose.VERIFY_EMAIL:
         subject = "Verify your InternRadar email"
         action = "verify-email"
@@ -49,15 +49,24 @@ def _send_link(user, purpose, raw_token):
     base_url = getattr(settings, "PUBLIC_APP_URL", "http://localhost:5173/").rstrip("/")
     link = f"{base_url}/?flow={action}&token={raw_token}"
     duration = "24 hours" if purpose == AccountActionToken.Purpose.VERIFY_EMAIL else "1 hour"
-    send_account_email(
+    event_type = (
+        EmailDelivery.EventType.ACCOUNT_VERIFICATION
+        if purpose == AccountActionToken.Purpose.VERIFY_EMAIL
+        else EmailDelivery.EventType.ACCOUNT_RECOVERY
+    )
+    queue_account_email(
         recipient=user.email,
+        event_type=event_type,
+        event_key=event_key,
         subject=subject,
         body=f"{instruction} using this one-time link. It expires in {duration}:\n\n{link}\n",
     )
 
 
 def send_account_link(user, purpose):
-    _send_link(user, purpose, issue_account_token(user, purpose))
+    raw_token = issue_account_token(user, purpose)
+    record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
+    _send_link(user, purpose, raw_token, event_key=record.pk)
 
 
 def consume_verification_token(raw_token):

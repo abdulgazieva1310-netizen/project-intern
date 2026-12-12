@@ -49,6 +49,11 @@ DATABASES = {"default": database_config()}
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+EMAIL_PROVIDER_BACKEND = "resend"
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"
+)
 PUBLIC_APP_URL = os.environ.get("PUBLIC_APP_URL", "http://localhost:5173")
 CV_MAX_FILE_SIZE = int(os.environ.get("CV_MAX_FILE_SIZE", str(10 * 1024 * 1024)))
 S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")

@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
 from config.settings import database_config
+from domain.models import EmailDelivery
 
 
 class HealthEndpointTests(SimpleTestCase):
@@ -49,6 +50,8 @@ class LocalConfigurationTests(SimpleTestCase):
     def test_celery_application_uses_django_broker_configuration(self):
         self.assertEqual(celery_app.conf.broker_url, settings.CELERY_BROKER_URL)
         self.assertEqual(celery_app.main, "internradar")
+        celery_app.autodiscover_tasks(force=True)
+        self.assertIn("domain.send_email_delivery", celery_app.tasks)
 
     def test_placeholder_sample_has_no_real_provider_credentials(self):
         from scripts.check_local_config import REQUIRED_KEYS, ROOT, read_sample
@@ -66,7 +69,11 @@ class LocalConfigurationTests(SimpleTestCase):
             self.assertIn("replace-with-", values[key])
 
 
-@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    EMAIL_PROVIDER_BACKEND="django-test",
+    CELERY_TASK_ALWAYS_EAGER=True,
+)
 class AccountApiTests(TestCase):
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)
@@ -75,21 +82,23 @@ class AccountApiTests(TestCase):
 
     def post(self, url, payload):
         self.csrf_token = self.client.get("/api/auth/csrf/").json()["csrfToken"]
-        return self.client.post(
-            url,
-            payload,
-            format="json",
-            HTTP_X_CSRFTOKEN=self.csrf_token,
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                url,
+                payload,
+                format="json",
+                HTTP_X_CSRFTOKEN=self.csrf_token,
+            )
 
     def post_raw_json(self, url, body):
         self.csrf_token = self.client.get("/api/auth/csrf/").json()["csrfToken"]
-        return self.client.post(
-            url,
-            body,
-            content_type="application/json",
-            HTTP_X_CSRFTOKEN=self.csrf_token,
-        )
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(
+                url,
+                body,
+                content_type="application/json",
+                HTTP_X_CSRFTOKEN=self.csrf_token,
+            )
 
     def test_registration_defaults_to_candidate_and_requires_email_verification(self):
         response = self.post(
@@ -104,6 +113,11 @@ class AccountApiTests(TestCase):
         self.assertFalse(user.email_verified)
         self.assertFalse(self.client.get("/api/auth/me/").json()["authenticated"])
         self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+            recipient_email=user.email,
+            status=EmailDelivery.Status.SENT,
+        ).exists())
         self.assertIn("verify-email", mail.outbox[0].body)
 
     def test_registration_stores_a_password_hash(self):
@@ -304,6 +318,11 @@ class AccountApiTests(TestCase):
         known = self.post("/api/auth/password-reset/request/", {"email": user.email})
         self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
         self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.ACCOUNT_RECOVERY,
+            recipient_email=user.email,
+            status=EmailDelivery.Status.SENT,
+        ).exists())
         token = self._token_from_last_email()
         invalid = self.post("/api/auth/password-reset/confirm/", {"token": token, "password": "123"})
         self.assertEqual(invalid.status_code, 400)

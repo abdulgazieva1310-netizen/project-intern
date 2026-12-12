@@ -10,6 +10,7 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    EmailDelivery,
     Notification,
     Company,
     User,
@@ -98,6 +99,11 @@ class CandidateApplicationAPITests(TestCase):
             submission_notification.event_type,
             Notification.EventType.APPLICATION_SUBMITTED,
         )
+        self.assertTrue(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.APPLICATION_SUBMITTED,
+            event_key=str(event.pk),
+            recipient_email=self.candidate.email,
+        ).exists())
 
         listed = self.client.get(self.url)
         self.assertEqual(listed.status_code, 200)

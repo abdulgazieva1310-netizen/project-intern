@@ -8,16 +8,19 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from config.emailing import EmailProviderError
 from domain.models import (
     Application,
     CandidateDocument,
     CandidateProfile,
     Company,
+    EmailDelivery,
     EmployerMembership,
     Notification,
     User,
     Vacancy,
 )
+from domain.tasks import send_email_delivery
 
 
 class EmployerApplicationAPITests(TestCase):
@@ -223,6 +226,10 @@ class EmployerApplicationAPITests(TestCase):
         )
         self.assertEqual(status_notifications.count(), 3)
         self.assertTrue(all(item.recipient_id == self.candidate.pk for item in status_notifications))
+        self.assertEqual(EmailDelivery.objects.filter(
+            event_type=EmailDelivery.EventType.APPLICATION_STATUS_CHANGED,
+            recipient_email=self.candidate.email,
+        ).count(), 3)
 
     def test_rejection_is_allowed_from_applied_or_under_review_and_terminal(self):
         self.client.force_authenticate(self.reviewer)
@@ -289,3 +296,23 @@ class EmployerApplicationAPITests(TestCase):
             event.save()
         with self.assertRaises(ValidationError):
             event.delete()
+
+    def test_permanent_email_failure_does_not_undo_application_status_change(self):
+        self.client.force_authenticate(self.reviewer)
+        response = self.client.post(
+            self.status_url(), {"status": Application.Status.UNDER_REVIEW}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        delivery = EmailDelivery.objects.get(
+            event_type=EmailDelivery.EventType.APPLICATION_STATUS_CHANGED,
+            recipient_email=self.candidate.email,
+        )
+        with patch(
+            "domain.tasks.send_with_resend",
+            side_effect=EmailProviderError("resend_http_400", transient=False),
+        ):
+            send_email_delivery.run(delivery.pk, "Status updated", "Your application changed.")
+        self.application.refresh_from_db()
+        delivery.refresh_from_db()
+        self.assertEqual(self.application.status, Application.Status.UNDER_REVIEW)
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)

@@ -1,3 +1,5 @@
+import uuid
+
 from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
@@ -532,10 +534,29 @@ class Interview(models.Model):
             else:
                 event_type = None
             if event_type:
-                Notification.objects.using(using).create(
+                notification = Notification.objects.using(using).create(
                     recipient_id=self.application.candidate_id,
                     event_type=event_type,
                     interview_id=self.pk,
+                )
+                from config.emailing import queue_transactional_email
+
+                email_event_types = {
+                    Notification.EventType.INTERVIEW_INVITATION: EmailDelivery.EventType.INTERVIEW_INVITATION,
+                    Notification.EventType.INTERVIEW_UPDATED: EmailDelivery.EventType.INTERVIEW_UPDATED,
+                    Notification.EventType.INTERVIEW_CANCELLED: EmailDelivery.EventType.INTERVIEW_CANCELLED,
+                }
+                email_event_type = email_event_types[event_type]
+                title = self.application.vacancy.title
+                queue_transactional_email(
+                    recipient=self.application.candidate.email,
+                    event_type=email_event_type,
+                    event_key=notification.pk,
+                    subject=dict(EmailDelivery.EventType.choices)[email_event_type],
+                    body=(
+                        f"{dict(EmailDelivery.EventType.choices)[email_event_type]} for {title}. "
+                        f"Scheduled start: {self.start_at.isoformat()} ({self.timezone_name})."
+                    ),
                 )
 
     def __str__(self):
@@ -669,6 +690,48 @@ class Notification(models.Model):
         self.is_read = False
         self.read_at = None
         self.save(update_fields=("is_read", "read_at"))
+
+
+class EmailDelivery(models.Model):
+    class EventType(models.TextChoices):
+        ACCOUNT_VERIFICATION = "account_verification", "Account verification"
+        ACCOUNT_RECOVERY = "account_recovery", "Account recovery"
+        APPLICATION_SUBMITTED = "application_submitted", "Application submitted"
+        APPLICATION_STATUS_CHANGED = "application_status_changed", "Application status changed"
+        INTERVIEW_INVITATION = "interview_invitation", "Interview invitation"
+        INTERVIEW_UPDATED = "interview_updated", "Interview updated"
+        INTERVIEW_CANCELLED = "interview_cancelled", "Interview cancelled"
+        VACANCY_REMINDER = "vacancy_reminder", "Vacancy reminder"
+        JOB_ALERT = "job_alert", "Job alert"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RETRYING = "retrying", "Retrying"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+
+    recipient_email = models.EmailField()
+    event_type = models.CharField(max_length=40, choices=EventType.choices)
+    event_key = models.CharField(max_length=255)
+    idempotency_key = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    provider_message_id = models.CharField(max_length=255, blank=True)
+    last_error_code = models.CharField(max_length=80, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("recipient_email", "event_type", "event_key"),
+                name="domain_email_delivery_event_recipient_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=("status", "created_at"), name="domain_email_state_time_idx"),
+        ]
 
 
 class VacancyModerationDecision(models.Model):
