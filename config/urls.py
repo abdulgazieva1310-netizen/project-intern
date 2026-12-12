@@ -14,6 +14,14 @@ from config.views import (
 )
 from domain.profile_api import candidate_profile, employer_candidate_profile
 from domain.document_api import candidate_document, candidate_documents
+from domain.company_api import (
+    employer_companies,
+    employer_company,
+    employer_company_membership,
+    employer_company_memberships,
+    public_companies,
+    public_company,
+)
 
 
 urlpatterns = [
@@ -31,4 +39,10 @@ urlpatterns = [
     path("api/employer/companies/<int:company_id>/candidates/<int:user_id>/profile/", employer_candidate_profile, name="employer-candidate-profile"),
     path("api/candidate/documents/", candidate_documents, name="candidate-documents"),
     path("api/candidate/documents/<int:document_id>/", candidate_document, name="candidate-document"),
+    path("api/employer/companies/", employer_companies, name="employer-companies"),
+    path("api/employer/companies/<int:company_id>/", employer_company, name="employer-company"),
+    path("api/employer/companies/<int:company_id>/memberships/", employer_company_memberships, name="employer-company-memberships"),
+    path("api/employer/companies/<int:company_id>/memberships/<int:membership_id>/", employer_company_membership, name="employer-company-membership"),
+    path("api/companies/", public_companies, name="public-companies"),
+    path("api/companies/<int:company_id>/", public_company, name="public-company"),
 ]

@@ -72,3 +72,15 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 .profile-panel legend { padding: 0 5px; color: #334e43; font-weight: 600; }
 .profile-panel .checkbox-label { display: flex; align-items: center; gap: .55rem; }
 .profile-panel .checkbox-label input { width: 18px; min-height: 18px; }
+.membership-panel { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #dce8df; }
+.membership-panel h2 { margin: 0 0 1rem; font-size: 1.35rem; }
+.membership-panel ul { display: grid; gap: .65rem; padding-left: 0; list-style: none; }
+.membership-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .65rem .75rem; border: 1px solid #e1eae3; border-radius: 9px; overflow-wrap: anywhere; }
+.membership-row button, .membership-panel form button { padding: .5rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+.membership-panel form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #edf1ed; }
+.company-locations { display: grid; gap: .8rem; border: 1px solid #d5e0d8; border-radius: 9px; padding: 12px; }
+.company-locations legend { padding: 0 5px; color: #334e43; font-weight: 600; }
+.company-location { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: .65rem; }
+.company-locations button { min-height: 42px; padding: .45rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+@media (max-width: 440px) { .membership-row { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 620px) { .company-location { grid-template-columns: 1fr; } }

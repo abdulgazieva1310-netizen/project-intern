@@ -155,6 +155,7 @@ class Company(models.Model):
     size = models.CharField(max_length=20, choices=Size.choices, blank=True)
     headquarters_city = models.CharField(max_length=120, blank=True)
     headquarters_country = models.CharField(max_length=120, blank=True)
+    locations = models.JSONField(default=list, blank=True, validators=[validate_json_list])
     benefits = models.JSONField(default=list, blank=True, validators=[validate_json_list])
     verification_status = models.CharField(
         max_length=20,

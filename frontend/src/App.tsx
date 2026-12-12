@@ -13,6 +13,7 @@ import {
 } from "./accountApi.js";
 import type { Session } from "./accountApi.js";
 import CandidateProfileForm from "./CandidateProfileForm.js";
+import EmployerCompanyForm from "./EmployerCompanyForm.js";
 
 export default function App() {
   const initialParams = new URLSearchParams(window.location.search);
@@ -127,6 +128,8 @@ export default function App() {
           </div>
         ) : session.authenticated && session.user?.role === "candidate" ? (
           <CandidateProfileForm onSignOut={signOut} busy={busy} />
+        ) : session.authenticated && session.user?.role === "employer" ? (
+          <EmployerCompanyForm onSignOut={signOut} busy={busy} />
         ) : session.authenticated && session.user ? (
           <div className="signed-in" aria-live="polite">
             <span className="eyebrow">Account active</span>
