@@ -72,6 +72,10 @@ def _validate_company(data, *, partial=False):
         value = data["website"]
         if not isinstance(value, str):
             errors["website"] = ["Expected a URL string."]
+        elif len(value) > Company._meta.get_field("website").max_length:
+            errors["website"] = [
+                f"Ensure this field has no more than {Company._meta.get_field('website').max_length} characters."
+            ]
         elif value:
             try:
                 URLValidator(schemes=("http", "https"))(value)

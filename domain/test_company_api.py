@@ -65,6 +65,36 @@ class CompanyAPITests(TestCase):
         self.assertIn("website", malformed_url.data)
         self.assertFalse(Company.objects.filter(name="Malformed URL Company").exists())
 
+    def test_website_length_boundary_is_consistent_on_create_and_update(self):
+        self.client.force_authenticate(self.owner)
+        prefix = "https://example.com/"
+        website_200 = prefix + "a" * (200 - len(prefix))
+        website_201 = prefix + "a" * (201 - len(prefix))
+
+        created = self.client.post(reverse("employer-companies"), {
+            "name": "Boundary Website Company", "website": website_200,
+        }, format="json")
+        self.assertEqual(created.status_code, 201, created.data)
+        self.assertEqual(len(created.data["website"]), 200)
+
+        url = reverse("employer-company", args=[self.company.pk])
+        updated = self.client.patch(url, {"website": website_200}, format="json")
+        self.assertEqual(updated.status_code, 200, updated.data)
+        self.assertEqual(len(updated.data["website"]), 200)
+
+        rejected_create = self.client.post(reverse("employer-companies"), {
+            "name": "Overlong Website Company", "website": website_201,
+        }, format="json")
+        self.assertEqual(rejected_create.status_code, 400)
+        self.assertIn("website", rejected_create.data)
+        self.assertFalse(Company.objects.filter(name="Overlong Website Company").exists())
+
+        rejected_update = self.client.patch(url, {"website": website_201}, format="json")
+        self.assertEqual(rejected_update.status_code, 400)
+        self.assertIn("website", rejected_update.data)
+        self.company.refresh_from_db()
+        self.assertEqual(self.company.website, website_200)
+
     def test_company_management_read_requires_active_membership_and_updates_are_manager_only(self):
         url = reverse("employer-company", args=[self.company.pk])
         self.client.force_authenticate(self.other)
