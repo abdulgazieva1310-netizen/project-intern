@@ -8,6 +8,7 @@ import "./style.css";
 const path = window.location.pathname;
 const isPublicBrowsePath = /^\/vacancies\/?$/.test(path)
   || /^\/vacancies\/\d+\/?$/.test(path)
+  || /^\/applications\/?$/.test(path)
   || /^\/companies\/\d+\/?$/.test(path);
 
 createRoot(document.getElementById("root")!).render(

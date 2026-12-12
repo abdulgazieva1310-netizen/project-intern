@@ -393,6 +393,10 @@ class Application(models.Model):
     status = models.CharField(
         max_length=20, choices=Status.choices, default=Status.APPLIED
     )
+    portfolio_links = models.JSONField(default=list, blank=True, validators=[validate_json_list])
+    supporting_documents = models.ManyToManyField(
+        CandidateDocument, blank=True, related_name="supporting_applications"
+    )
     submitted_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { ReactNode } from "react";
 import { currentSession } from "./accountApi.js";
+import CandidateApplicationForm from "./CandidateApplicationForm.js";
+import CandidateApplicationsPage from "./CandidateApplicationsPage.js";
 import {
   addCandidateFavorite,
   formatFavoriteError,
@@ -37,6 +39,7 @@ const EMPTY_FILTERS: Filters = {
 function routeFromUrl(url: URL) {
   const vacancy = url.pathname.match(/^\/vacancies\/(\d+)\/?$/);
   if (vacancy) return { kind: "detail" as const, id: Number(vacancy[1]) };
+  if (url.pathname === "/applications" || url.pathname === "/applications/") return { kind: "applications" as const };
   const company = url.pathname.match(/^\/companies\/(\d+)\/?$/);
   if (company) return { kind: "company" as const, id: Number(company[1]) };
   if (url.pathname === "/vacancies" || url.pathname === "/vacancies/") return { kind: "list" as const };
@@ -69,11 +72,11 @@ function price(minimum: string | null, maximum: string | null, currency: string)
   return currency ? `${range} ${currency}` : range;
 }
 
-function PublicFrame({ children }: { children: ReactNode }) {
+function PublicFrame({ children, candidateSignedIn = false }: { children: ReactNode; candidateSignedIn?: boolean }) {
   return <main className="public-shell">
     <div className="public-topbar">
       <a className="brand" href="/"> <span className="brand-mark">i</span> InternRadar</a>
-      <a className="public-signin" href="/">Sign in or create account</a>
+      <div className="public-topbar-links">{candidateSignedIn && <a className="public-signin" href="/applications/">My applications</a>}<a className="public-signin" href="/">Sign in or create account</a></div>
     </div>
     {children}
   </main>;
@@ -92,6 +95,7 @@ export default function PublicVacancyBrowser() {
   const [notFound, setNotFound] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [candidateSignedIn, setCandidateSignedIn] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => new Set());
   const [favoriteBusyIds, setFavoriteBusyIds] = useState<Set<number>>(() => new Set());
   const [favoriteError, setFavoriteError] = useState("");
@@ -99,12 +103,16 @@ export default function PublicVacancyBrowser() {
   useEffect(() => {
     let active = true;
     currentSession().then(async (session) => {
-      if (!active || session.user?.role !== "candidate") return;
-      setCandidateSignedIn(true);
+      if (!active) return;
+      const isCandidate = session.authenticated && session.user?.role === "candidate";
+      setCandidateSignedIn(isCandidate);
+      setSessionReady(true);
+      if (!isCandidate) return;
       const saved = await loadCandidateFavorites();
       if (active) setFavoriteIds(new Set(saved.results.map((item) => item.vacancy.id)));
     }).catch(() => {
       // Public browsing remains available if the optional session lookup fails.
+      if (active) setSessionReady(true);
     });
     return () => { active = false; };
   }, []);
@@ -211,6 +219,11 @@ export default function PublicVacancyBrowser() {
           setError(visibleError(reason));
         })
         .finally(() => { if (active) setLoading(false); });
+    } else if (route.kind === "applications") {
+      setPage(null);
+      setDetail(null);
+      setCompany(null);
+      setLoading(false);
     } else {
       setPage(null);
       setDetail(null);
@@ -266,7 +279,7 @@ export default function PublicVacancyBrowser() {
 
   const fieldError = (field: keyof Filters) => fieldErrors[field];
 
-  if (route.kind === "list") return <PublicFrame>
+  if (route.kind === "list") return <PublicFrame candidateSignedIn={candidateSignedIn}>
     <section className="public-browser" aria-labelledby="public-vacancies-title">
       <header className="public-heading">
         <div><span className="eyebrow">Opportunities</span><h1 id="public-vacancies-title">Find your next IT role.</h1></div>
@@ -340,7 +353,7 @@ export default function PublicVacancyBrowser() {
     </section>
   </PublicFrame>;
 
-  if (route.kind === "detail") return <PublicFrame>
+  if (route.kind === "detail") return <PublicFrame candidateSignedIn={candidateSignedIn}>
     <section className="public-detail" aria-labelledby="vacancy-detail-title">
       <button type="button" className="public-back" onClick={backToList}>← Back to vacancies</button>
       {favoriteError && <p className="form-error" role="alert">{favoriteError}</p>}
@@ -355,11 +368,16 @@ export default function PublicVacancyBrowser() {
         <section className="public-description"><h2>About the role</h2><p>{detail.description}</p></section>
         <section className="public-description"><h2>Required skills</h2>{detail.required_skills.length ? <ul>{detail.required_skills.map((skill) => <li key={skill}>{skill}</li>)}</ul> : <p>No specific skills listed.</p>}</section>
         <section className="public-company-card"><h2>About {detail.company.name}</h2><p>{detail.company.description || "Company profile"}</p>{detail.company.website && <a href={detail.company.website} rel="noreferrer">Company website</a>}<button type="button" onClick={() => openCompany(detail.company.id)}>View company profile</button></section>
+        {candidateSignedIn ? <CandidateApplicationForm vacancyId={detail.id} vacancyTitle={detail.title} /> : <p className="application-signin"><a href="/">Sign in as a candidate to apply</a></p>}
       </>}
     </section>
   </PublicFrame>;
 
-  if (route.kind === "company") return <PublicFrame>
+  if (route.kind === "applications") return <PublicFrame candidateSignedIn={candidateSignedIn}>
+    {!sessionReady ? <p className="public-state" role="status">Checking your account…</p> : candidateSignedIn ? <CandidateApplicationsPage /> : <section className="public-empty"><h1>Candidate sign-in required</h1><p>Sign in with a candidate account to view your applications.</p><a href="/">Sign in</a></section>}
+  </PublicFrame>;
+
+  if (route.kind === "company") return <PublicFrame candidateSignedIn={candidateSignedIn}>
     <section className="public-detail" aria-labelledby="public-company-title">
       <button type="button" className="public-back" onClick={backToList}>← Back</button>
       {loading ? <p role="status">Loading company…</p> : notFound ? <div className="public-empty"><h1 id="public-company-title">Company not found</h1><p>{error}</p></div> : error ? <p role="alert">{error}</p> : company && <>

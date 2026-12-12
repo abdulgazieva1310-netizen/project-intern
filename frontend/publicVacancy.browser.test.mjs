@@ -110,7 +110,7 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     });
     await command("Page.enable");
     await command("Runtime.enable");
-    const mockApi = `window.__mockFlag = true; window.__favoriteIds = new Set(); window.fetch = async (input, options = {}) => { try {
+    const mockApi = `window.__mockFlag = true; window.__favoriteIds = new Set(); window.__documents = [{id:31,filename:"resume.pdf",content_type:"application/pdf",size:100,created_at:"2026-12-13",updated_at:"2026-12-13"},{id:32,filename:"certificate.docx",content_type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",size:200,created_at:"2026-12-13",updated_at:"2026-12-13"}]; window.__applications = []; window.fetch = async (input, options = {}) => { try {
       const url = new URL(typeof input === "string" ? input : input.url, location.href);
       const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers:{"Content-Type":"application/json"}});
       const item = (id, title) => ({id,title,opportunity_type:"junior",experience_required:false,salary_min:"1000.00",salary_max:"2000.00",salary_currency:"USD",city:"Almaty",country:"Kazakhstan",work_format:"hybrid",employment_type:"full_time",application_deadline:null,english_requirement:"intermediate",position_count:1,company:{id:20,name:"Northstar Systems"}});
@@ -123,6 +123,16 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
       }
       const favoriteMatch = url.pathname.match(/^\\/api\\/candidate\\/favorites\\/(\\d+)\\/$/);
       if (favoriteMatch && options.method === "DELETE") { window.__favoriteIds.delete(Number(favoriteMatch[1])); return new Response(null,{status:204}); }
+      if (url.pathname === "/api/candidate/documents/") return json(window.__documents);
+      if (url.pathname === "/api/candidate/applications/") {
+        if (options.method === "POST") {
+          const body = JSON.parse(options.body);
+          const cv = window.__documents.find(document => document.id === body.cv_document_id);
+          const application = {id:window.__applications.length+1,status:"applied",submitted_at:"2026-12-13T00:00:00Z",vacancy:{...item(body.vacancy_id,"Platform role " + body.vacancy_id),company:{id:20,name:"Northstar Systems"}},cv_document:{id:cv.id,filename:cv.filename,content_type:cv.content_type,size:cv.size},portfolio_links:body.portfolio_links,supporting_documents:window.__documents.filter(document=>body.supporting_document_ids.includes(document.id))};
+          window.__applications.push(application); return json(application,201);
+        }
+        return json({count:window.__applications.length,results:window.__applications});
+      }
       if (url.pathname === "/api/vacancies/") {
         const q = url.searchParams.get("q") || "";
         if (q.length > 100) return json({q:["Ensure this value has no more than 100 characters."]},400);
@@ -174,6 +184,20 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     await waitFor("document.querySelector('.public-detail .public-favorite-button')?.textContent.includes('Save vacancy')");
     await evaluate("document.querySelector('.public-detail .public-favorite-button').click()");
     await waitFor("document.querySelector('.public-detail .public-favorite-button')?.textContent.includes('Saved')");
+    await waitFor("document.querySelector('#application-cv option[value=\"31\"]')");
+    await evaluate(`(() => {
+      const cv = document.querySelector('#application-cv'); cv.value = '31'; cv.dispatchEvent(new Event('change', {bubbles:true}));
+      const link = document.querySelector('#application-portfolios');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(link, 'https://portfolio.example'); link.dispatchEvent(new Event('input', {bubbles:true}));
+      document.querySelector('.application-supporting-documents input').click();
+      document.querySelector('.application-form form').requestSubmit();
+    })()`);
+    await waitFor("document.querySelector('.application-form [role=status]')?.textContent.includes('Application submitted')");
+    await evaluate("history.pushState({}, '', '/applications/'); window.dispatchEvent(new PopStateEvent('popstate'))");
+    await waitFor("document.querySelector('#candidate-applications-title') && document.querySelector('.public-vacancy-card')?.textContent.includes('Status: applied')");
+    await evaluate("history.pushState({}, '', '/vacancies/2/?q=platform&page=2'); window.dispatchEvent(new PopStateEvent('popstate'))");
+    await waitFor("document.querySelector('#vacancy-detail-title')?.textContent === 'Platform role 2'");
     assert.match(await evaluate("document.body.innerText"), /About the role/);
     await evaluate("document.querySelector('.public-detail .public-back').click()");
     await waitFor("location.pathname === '/vacancies/' && location.search.includes('q=platform') && location.search.includes('page=2') && document.querySelector('#public-q')?.value === 'platform' && document.querySelector('.public-vacancy-card .public-favorite-button')?.textContent.includes('Saved')");
@@ -184,6 +208,8 @@ test("browser: public vacancy filtering, pagination, detail/back state, empty, i
     await waitFor("location.pathname === '/companies/20/' && document.querySelector('#public-company-title')?.textContent === 'Northstar Systems'");
     await evaluate("document.querySelector('.public-detail .public-back').click()");
     await waitFor("location.pathname === '/vacancies/2/' && document.querySelector('#vacancy-detail-title')");
+    await evaluate("document.querySelector('.public-detail .public-back').click()");
+    await waitFor("location.pathname === '/vacancies/' && document.querySelector('#public-q')");
 
     await evaluate(`(() => {
       const input = document.querySelector('#public-q');
