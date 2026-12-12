@@ -92,6 +92,19 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 .verification-actions { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 1rem; margin-top: 1rem; }
 .verification-actions button { min-height: 42px; padding: .5rem .75rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
 .verification-actions textarea { min-height: 75px; resize: vertical; }
+.vacancy-panel { margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid #dce8df; }
+.vacancy-panel h2 { margin: 0 0 1rem; font-size: 1.35rem; }
+.vacancy-gate { padding: .8rem; border-radius: 9px; background: #fff7e8; color: #77511b; }
+.vacancy-selector { max-width: 32rem; margin-bottom: 1rem; }
+.vacancy-form { margin-top: 1rem; }
+.vacancy-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
+.vacancy-field { display: grid; min-width: 0; gap: .3rem; }
+.vacancy-field textarea { resize: vertical; }
+.field-error { color: #a33131; font-size: .82rem; line-height: 1.4; }
+.vacancy-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+.vacancy-actions button { min-height: 44px; padding: .55rem 1rem; border: 1px solid #d5e0d8; border-radius: 8px; background: white; color: #173a32; cursor: pointer; }
+.vacancy-actions button:disabled { cursor: not-allowed; opacity: .6; }
+@media (max-width: 620px) { .vacancy-grid { grid-template-columns: 1fr; } }
 @media (max-width: 440px) { .membership-row { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 620px) { .company-location { grid-template-columns: 1fr; } }
 @media (max-width: 620px) { .verification-actions { grid-template-columns: 1fr; } }

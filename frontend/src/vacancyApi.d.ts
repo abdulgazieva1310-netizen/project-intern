@@ -1,0 +1,24 @@
+export type Vacancy = {
+  id: number;
+  title: string;
+  description: string;
+  required_skills: string[];
+  opportunity_type: string;
+  experience_required: boolean;
+  salary_min: string | null;
+  salary_max: string | null;
+  salary_currency: string;
+  city: string;
+  country: string;
+  work_format: string;
+  employment_type: string;
+  application_deadline: string | null;
+  english_requirement: string;
+  position_count: number;
+  status: string;
+};
+export type VacancyInput = Omit<Vacancy, "id" | "status">;
+export function loadEmployerVacancies(companyId: number): Promise<Vacancy[]>;
+export function createEmployerVacancy(companyId: number, payload: Partial<VacancyInput>): Promise<Vacancy>;
+export function saveEmployerVacancy(companyId: number, vacancyId: number, payload: Partial<VacancyInput>): Promise<Vacancy>;
+export function submitEmployerVacancy(companyId: number, vacancyId: number): Promise<Vacancy>;

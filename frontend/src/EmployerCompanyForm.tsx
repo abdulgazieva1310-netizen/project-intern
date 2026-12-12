@@ -10,6 +10,7 @@ import {
 } from "./companyApi.js";
 import { formatApiError } from "./accountApi.js";
 import { submitCompanyVerification } from "./employerVerificationApi.js";
+import EmployerVacancyForm from "./EmployerVacancyForm.js";
 
 type Company = {
   id: number;
@@ -167,5 +168,9 @@ export default function EmployerCompanyForm({ onSignOut, busy }: { onSignOut: ()
         <button type="submit" disabled={saving}>{saving ? "Submitting…" : selected.verification_status === "rejected" ? "Submit corrected evidence" : "Submit evidence"}</button>
       </form>}
     </section>}
+    {selected && selectedId !== null && <EmployerVacancyForm
+      companyId={selectedId}
+      eligible={selected.verification_status === "verified" && selected.approval_status === "approved"}
+    />}
   </section>;
 }

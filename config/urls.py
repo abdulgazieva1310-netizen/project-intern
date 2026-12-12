@@ -28,6 +28,12 @@ from domain.company_verification_api import (
     admin_verification_queue,
     employer_verification_submission,
 )
+from domain.vacancy_api import (
+    employer_vacancies,
+    employer_vacancy,
+    public_vacancies,
+    submit_employer_vacancy,
+)
 
 
 urlpatterns = [
@@ -55,4 +61,8 @@ urlpatterns = [
     path("api/admin/employer-verifications/", admin_verification_queue, name="admin-employer-verification-queue"),
     path("api/admin/employer-verifications/<int:company_id>/approve/", admin_approve_employer, name="admin-approve-employer"),
     path("api/admin/employer-verifications/<int:company_id>/reject/", admin_reject_employer, name="admin-reject-employer"),
+    path("api/employer/companies/<int:company_id>/vacancies/", employer_vacancies, name="employer-vacancies"),
+    path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/", employer_vacancy, name="employer-vacancy"),
+    path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/submit/", submit_employer_vacancy, name="submit-employer-vacancy"),
+    path("api/vacancies/", public_vacancies, name="public-vacancies"),
 ]
