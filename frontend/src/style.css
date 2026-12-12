@@ -1,55 +1,49 @@
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  color: #18332d;
-  background: #f4f7f5;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  color: #173a32;
+  background: #eff5f0;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
   font-weight: 400;
+  font-optical-sizing: auto;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-body {
-  min-width: 320px;
+* { box-sizing: border-box; }
+body { min-width: 320px; min-height: 100vh; margin: 0; }
+button, input, select { font: inherit; }
+.account-shell {
   min-height: 100vh;
-  margin: 0;
   display: grid;
   place-items: center;
-  padding: 2rem;
+  padding: 32px 18px;
+  background: radial-gradient(ellipse at 12% 12%, #d8ebdc 0, transparent 42%),
+    radial-gradient(ellipse at 94% 88%, #d9e8e4 0, transparent 34%), #f5f8f4;
 }
-
-.welcome {
-  width: min(100%, 42rem);
-  padding: clamp(2rem, 8vw, 5rem);
-  border: 1px solid #dce8e1;
-  border-radius: 1.5rem;
-  background: #fff;
-  box-shadow: 0 1.5rem 4rem rgb(24 51 45 / 8%);
+.account-card {
+  width: min(100%, 510px);
+  padding: clamp(28px, 7vw, 58px);
+  border: 1px solid #dce8df;
+  border-radius: 24px;
+  background: rgb(255 255 255 / 94%);
+  box-shadow: 0 24px 70px rgb(23 58 50 / 10%);
 }
-
-.eyebrow {
-  color: #287354;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-h1 {
-  max-width: 12ch;
-  margin: 1rem 0;
-  font-size: clamp(2.5rem, 8vw, 4.5rem);
-  line-height: 1.02;
-  letter-spacing: -0.06em;
-}
-
-p {
-  max-width: 42ch;
-  color: #53675f;
-  font-size: 1.1rem;
-  line-height: 1.7;
-}
+.brand { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 44px; color: #173a32; font-weight: 800; text-decoration: none; }
+.brand-mark { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 9px; background: #257657; color: white; font-family: ui-sans-serif, system-ui, sans-serif; }
+.eyebrow { color: #287354; font-size: .75rem; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; }
+h1 { max-width: 13ch; margin: 12px 0; font-family: ui-sans-serif, system-ui, sans-serif; font-size: clamp(2rem, 7vw, 3.15rem); line-height: 1.08; letter-spacing: -.055em; }
+.intro { margin: 0 0 25px; color: #65776f; line-height: 1.65; }
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 24px 0; padding: 4px; border-radius: 11px; background: #f0f4f1; }
+.mode-switch button { padding: 10px; border: 0; border-radius: 8px; background: transparent; color: #687970; cursor: pointer; font-weight: 600; }
+.mode-switch button.selected { background: #fff; color: #1d5e44; box-shadow: 0 1px 5px rgb(20 50 37 / 10%); }
+form { display: grid; gap: 9px; }
+label { margin-top: 8px; color: #334e43; font-size: .88rem; font-weight: 600; }
+input, select { width: 100%; min-height: 46px; padding: 10px 12px; border: 1px solid #d5e0d8; border-radius: 9px; outline: none; background: #fff; color: #173a32; }
+input:focus, select:focus { border-color: #348463; box-shadow: 0 0 0 3px rgb(52 132 99 / 13%); }
+.primary-button { width: 100%; min-height: 48px; margin-top: 12px; border: 0; border-radius: 10px; background: #21714f; color: white; cursor: pointer; font-weight: 700; transition: background .15s ease; }
+.primary-button:hover:not(:disabled) { background: #185d40; }
+.primary-button:disabled { cursor: wait; opacity: .7; }
+.form-error { margin: 5px 0 0; color: #a33131; font-size: .9rem; line-height: 1.5; }
+.privacy-note { margin: 20px 0 0; color: #87968e; font-size: .8rem; text-align: center; }
+.signed-in .role-chip { display: inline-block; padding: 6px 10px; border-radius: 999px; background: #e9f4ec; color: #287354; font-size: .85rem; text-transform: capitalize; }
+@media (max-width: 420px) { .account-card { padding: 27px 22px; } .brand { margin-bottom: 35px; } }
