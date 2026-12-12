@@ -558,6 +558,81 @@ class CalendarEventLink(models.Model):
         ]
 
 
+class Notification(models.Model):
+    class EventType(models.TextChoices):
+        APPLICATION_SUBMITTED = "application_submitted", "Application submitted"
+        APPLICATION_STATUS_CHANGED = "application_status_changed", "Application status changed"
+        INTERVIEW_INVITATION = "interview_invitation", "Interview invitation"
+        INTERVIEW_UPDATED = "interview_updated", "Interview updated"
+        INTERVIEW_CANCELLED = "interview_cancelled", "Interview cancelled"
+
+    recipient = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="notifications"
+    )
+    event_type = models.CharField(max_length=32, choices=EventType.choices)
+    application = models.ForeignKey(
+        Application, null=True, blank=True, on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    interview = models.ForeignKey(
+        Interview, null=True, blank=True, on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-created_at", "-pk")
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        event_type__in=(
+                            "application_submitted",
+                            "application_status_changed",
+                        ),
+                        application__isnull=False,
+                        interview__isnull=True,
+                    )
+                    | Q(
+                        event_type__in=(
+                            "interview_invitation",
+                            "interview_updated",
+                            "interview_cancelled",
+                        ),
+                        application__isnull=True,
+                        interview__isnull=False,
+                    )
+                ),
+                name="domain_notification_event_reference_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(is_read=False, read_at__isnull=True)
+                    | Q(is_read=True, read_at__isnull=False)
+                ),
+                name="domain_notification_read_state_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("recipient", "is_read", "created_at"),
+                name="domain_notif_read_time_idx",
+            ),
+        ]
+
+    def mark_read(self, *, at=None):
+        self.is_read = True
+        self.read_at = at or timezone.now()
+        self.save(update_fields=("is_read", "read_at"))
+
+    def mark_unread(self):
+        self.is_read = False
+        self.read_at = None
+        self.save(update_fields=("is_read", "read_at"))
+
+
 class VacancyModerationDecision(models.Model):
     """Immutable audit record for one administrator vacancy decision."""
 
