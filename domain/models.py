@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 
 def validate_json_list(value):
@@ -46,6 +47,7 @@ class User(AbstractUser):
 
     username = None
     email = models.EmailField("email address", unique=True)
+    email_verified = models.BooleanField(default=False)
     role = models.CharField(max_length=20, choices=Role.choices)
 
     USERNAME_FIELD = "email"
@@ -64,6 +66,23 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+
+class AccountActionToken(models.Model):
+    class Purpose(models.TextChoices):
+        VERIFY_EMAIL = "verify_email", "Verify email"
+        RESET_PASSWORD = "reset_password", "Reset password"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="account_tokens")
+    purpose = models.CharField(max_length=20, choices=Purpose.choices)
+    token_digest = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_usable(self):
+        return self.used_at is None and self.expires_at > timezone.now()
 
 
 class CandidateProfile(models.Model):

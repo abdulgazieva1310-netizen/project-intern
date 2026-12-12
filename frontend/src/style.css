@@ -47,3 +47,18 @@ input:focus, select:focus { border-color: #348463; box-shadow: 0 0 0 3px rgb(52 
 .privacy-note { margin: 20px 0 0; color: #87968e; font-size: .8rem; text-align: center; }
 .signed-in .role-chip { display: inline-block; padding: 6px 10px; border-radius: 999px; background: #e9f4ec; color: #287354; font-size: .85rem; text-transform: capitalize; }
 @media (max-width: 420px) { .account-card { padding: 27px 22px; } .brand { margin-bottom: 35px; } }
+.account-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.account-links button {
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+}

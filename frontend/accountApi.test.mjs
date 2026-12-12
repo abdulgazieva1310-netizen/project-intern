@@ -12,19 +12,13 @@ function jsonResponse(body, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
-test("registration client flow posts with CSRF and loads the signed-in session", async () => {
+test("registration client flow posts with CSRF and does not start a session", async () => {
   const requests = [];
   globalThis.fetch = async (url, options = {}) => {
     requests.push({ url, options });
     if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-test-token" });
     if (url === "/api/auth/register/") {
       return jsonResponse({ user: { email: "candidate@example.com", role: "candidate" } }, 201);
-    }
-    if (url === "/api/auth/me/") {
-      return jsonResponse({
-        authenticated: true,
-        user: { id: 1, email: "candidate@example.com", role: "candidate" },
-      });
     }
     throw new Error(`Unexpected request: ${url}`);
   };
@@ -36,10 +30,10 @@ test("registration client flow posts with CSRF and loads the signed-in session",
   });
 
   assert.deepEqual(session, {
-    authenticated: true,
-    user: { id: 1, email: "candidate@example.com", role: "candidate" },
+    authenticated: false,
+    user: null,
   });
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 2);
   assert.equal(requests[1].options.headers["X-CSRFToken"], "csrf-test-token");
   assert.equal(requests[1].options.credentials, "same-origin");
   assert.deepEqual(JSON.parse(requests[1].options.body), {

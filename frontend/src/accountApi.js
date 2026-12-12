@@ -29,7 +29,7 @@ export async function currentSession() {
 
 export async function registerAccount(payload) {
   await postAccount("/api/auth/register/", payload);
-  return currentSession();
+  return { authenticated: false, user: null };
 }
 
 export async function signInAccount(payload) {
@@ -40,6 +40,22 @@ export async function signInAccount(payload) {
 export async function signOutAccount() {
   await postAccount("/api/auth/sign-out/");
   return currentSession();
+}
+
+export async function requestVerification(email) {
+  return postAccount("/api/auth/verification/request/", { email });
+}
+
+export async function verifyEmail(token) {
+  return postAccount("/api/auth/verification/confirm/", { token });
+}
+
+export async function requestPasswordReset(email) {
+  return postAccount("/api/auth/password-reset/request/", { email });
+}
+
+export async function resetPassword(token, password) {
+  return postAccount("/api/auth/password-reset/confirm/", { token, password });
 }
 
 export function formatApiError(error) {

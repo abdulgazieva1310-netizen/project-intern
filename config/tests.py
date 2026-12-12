@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import SimpleTestCase, TestCase
+from django.test.utils import override_settings
 from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
@@ -64,6 +66,7 @@ class LocalConfigurationTests(SimpleTestCase):
             self.assertIn("replace-with-", values[key])
 
 
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
 class AccountApiTests(TestCase):
     def setUp(self):
         self.client = APIClient(enforce_csrf_checks=True)
@@ -88,7 +91,7 @@ class AccountApiTests(TestCase):
             HTTP_X_CSRFTOKEN=self.csrf_token,
         )
 
-    def test_registration_defaults_to_candidate_and_starts_session(self):
+    def test_registration_defaults_to_candidate_and_requires_email_verification(self):
         response = self.post(
             "/api/auth/register/",
             {"email": "Candidate@Example.com", "password": "A-unique-password-947!"},
@@ -97,12 +100,11 @@ class AccountApiTests(TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["user"]["role"], "candidate")
         self.assertEqual(response.json()["user"]["email"], "candidate@example.com")
-        self.assertTrue(response.cookies["sessionid"]["httponly"])
-        self.assertEqual(response.cookies["sessionid"]["samesite"], "Lax")
-        self.assertEqual(
-            self.client.get("/api/auth/me/").json()["user"]["email"],
-            "candidate@example.com",
-        )
+        user = get_user_model().objects.get(email="candidate@example.com")
+        self.assertFalse(user.email_verified)
+        self.assertFalse(self.client.get("/api/auth/me/").json()["authenticated"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn("verify-email", mail.outbox[0].body)
 
     def test_registration_stores_a_password_hash(self):
         response = self.post(
@@ -166,6 +168,7 @@ class AccountApiTests(TestCase):
             email="member@example.com",
             password="A-unique-password-947!",
             role=User.Role.CANDIDATE,
+            email_verified=True,
         )
         signed_in = self.post(
             "/api/auth/sign-in/",
@@ -210,6 +213,7 @@ class AccountApiTests(TestCase):
             email="signed-in@example.com",
             password="A-unique-password-947!",
             role=User.Role.CANDIDATE,
+            email_verified=True,
         )
         self.client.force_login(user)
         self.client.cookies.pop("csrftoken", None)
@@ -220,3 +224,108 @@ class AccountApiTests(TestCase):
         response = self.post("/api/auth/sign-out/", {})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"authenticated": False})
+
+    def _create_account_user(self, email="member@example.com", verified=False):
+        User = get_user_model()
+        return User.objects.create_user(
+            email=email,
+            password="A-unique-password-947!",
+            role=User.Role.CANDIDATE,
+            email_verified=verified,
+        )
+
+    def _token_from_last_email(self):
+        from urllib.parse import parse_qs, urlparse
+
+        return parse_qs(urlparse(mail.outbox[-1].body.splitlines()[-1]).query)["token"][0]
+
+    def test_unverified_account_requires_single_use_verification_before_signin(self):
+        user = self._create_account_user()
+        denied = self.post("/api/auth/sign-in/", {"email": user.email, "password": "A-unique-password-947!"})
+        self.assertEqual(denied.status_code, 403)
+        self.post("/api/auth/verification/request/", {"email": user.email})
+        token = self._token_from_last_email()
+        self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": token}).status_code, 200)
+        self.assertTrue(get_user_model().objects.get(pk=user.pk).email_verified)
+        self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": token}).status_code, 400)
+        self.assertEqual(self.post("/api/auth/sign-in/", {"email": user.email, "password": "A-unique-password-947!"}).status_code, 200)
+
+    def test_verification_rejects_replaced_expired_and_malformed_tokens(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.models import AccountActionToken
+
+        user = self._create_account_user()
+        self.post("/api/auth/verification/request/", {"email": user.email})
+        replaced = self._token_from_last_email()
+        self.post("/api/auth/verification/request/", {"email": user.email})
+        self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": replaced}).status_code, 400)
+        current = self._token_from_last_email()
+        record = AccountActionToken.objects.get(user=user)
+        record.expires_at = timezone.now() - timedelta(seconds=1)
+        record.save(update_fields=["expires_at"])
+        for token in (current, "malformed"):
+            self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": token}).status_code, 400)
+        self.assertFalse(get_user_model().objects.get(pk=user.pk).email_verified)
+
+    def test_verification_resend_has_neutral_response_for_unknown_and_verified_accounts(self):
+        user = self._create_account_user(verified=True)
+        unknown = self.post("/api/auth/verification/request/", {"email": "missing@example.com"})
+        known = self.post("/api/auth/verification/request/", {"email": user.email})
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+        self.assertEqual(mail.outbox, [])
+
+    def test_account_verification_and_recovery_writes_require_csrf(self):
+        self.client.cookies.pop("csrftoken", None)
+        for url, payload in (
+            ("/api/auth/verification/request/", {"email": "member@example.com"}),
+            ("/api/auth/verification/confirm/", {"token": "opaque-token"}),
+            ("/api/auth/password-reset/request/", {"email": "member@example.com"}),
+            ("/api/auth/password-reset/confirm/", {"token": "opaque-token", "password": "A-new-unique-password-856!"}),
+        ):
+            with self.subTest(url=url):
+                response = self.client.post(url, payload, format="json")
+                self.assertEqual(response.status_code, 403)
+
+    def test_tokens_are_stored_only_as_digests(self):
+        from domain.models import AccountActionToken
+
+        user = self._create_account_user()
+        self.post("/api/auth/verification/request/", {"email": user.email})
+        raw_token = self._token_from_last_email()
+        record = AccountActionToken.objects.get(user=user)
+        self.assertNotEqual(record.token_digest, raw_token)
+        self.assertEqual(len(record.token_digest), 64)
+
+    def test_recovery_request_has_response_parity_and_reset_token_is_single_use(self):
+        user = self._create_account_user(verified=True)
+        unknown = self.post("/api/auth/password-reset/request/", {"email": "missing@example.com"})
+        self.assertEqual(len(mail.outbox), 0)
+        known = self.post("/api/auth/password-reset/request/", {"email": user.email})
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+        self.assertEqual(len(mail.outbox), 1)
+        token = self._token_from_last_email()
+        invalid = self.post("/api/auth/password-reset/confirm/", {"token": token, "password": "123"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("password", invalid.json())
+        new_password = "A-new-unique-password-856!"
+        self.assertEqual(self.post("/api/auth/password-reset/confirm/", {"token": token, "password": new_password}).status_code, 200)
+        self.assertEqual(self.post("/api/auth/password-reset/confirm/", {"token": token, "password": "Another-new-unique-928!"}).status_code, 400)
+        self.assertEqual(self.post("/api/auth/sign-in/", {"email": user.email, "password": "A-unique-password-947!"}).status_code, 400)
+        self.assertEqual(self.post("/api/auth/sign-in/", {"email": user.email, "password": new_password}).status_code, 200)
+
+    def test_reset_rejects_malformed_and_expired_tokens_without_changing_password(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.models import AccountActionToken
+
+        user = self._create_account_user(verified=True)
+        self.post("/api/auth/password-reset/request/", {"email": user.email})
+        token = self._token_from_last_email()
+        record = AccountActionToken.objects.get(user=user)
+        record.expires_at = timezone.now() - timedelta(seconds=1)
+        record.save(update_fields=["expires_at"])
+        for raw in (token, "malformed"):
+            response = self.post("/api/auth/password-reset/confirm/", {"token": raw, "password": "A-new-unique-password-856!"})
+            self.assertEqual(response.status_code, 400)
+        self.assertTrue(get_user_model().objects.get(pk=user.pk).check_password("A-unique-password-947!"))

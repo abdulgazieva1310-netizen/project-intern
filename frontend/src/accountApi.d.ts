@@ -8,3 +8,7 @@ export function registerAccount(payload: Registration): Promise<Session>;
 export function signInAccount(payload: Credentials): Promise<Session>;
 export function signOutAccount(): Promise<Session>;
 export function formatApiError(error: unknown): string;
+export function requestVerification(email: string): Promise<{ detail: string }>;
+export function verifyEmail(token: string): Promise<{ detail: string }>;
+export function requestPasswordReset(email: string): Promise<{ detail: string }>;
+export function resetPassword(token: string, password: string): Promise<{ detail: string }>;

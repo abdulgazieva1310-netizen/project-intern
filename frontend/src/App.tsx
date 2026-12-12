@@ -4,12 +4,24 @@ import {
   currentSession,
   formatApiError,
   registerAccount,
+  requestPasswordReset,
+  requestVerification,
+  resetPassword,
   signInAccount,
   signOutAccount,
+  verifyEmail,
 } from "./accountApi.js";
 import type { Session } from "./accountApi.js";
 
 export default function App() {
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialFlow = initialParams.get("flow");
+  const [accountFlow, setAccountFlow] = useState<"account" | "verify-request" | "verify" | "recovery-request" | "reset">(
+    initialFlow === "verify-email" ? "verify" : initialFlow === "reset-password" ? "reset" : "account",
+  );
+  const [actionToken, setActionToken] = useState(initialParams.get("token") ?? "");
+  const [flowMessage, setFlowMessage] = useState("");
+  const [accountNote, setAccountNote] = useState("");
   const [session, setSession] = useState<Session>({ authenticated: false, user: null });
   const [mode, setMode] = useState<"signin" | "register">("register");
   const [email, setEmail] = useState("");
@@ -17,6 +29,43 @@ export default function App() {
   const [role, setRole] = useState<"candidate" | "employer">("candidate");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  function clearActionToken() {
+    setActionToken("");
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete("token");
+    window.history.replaceState({}, "", cleanUrl);
+  }
+
+  async function submitAccountFlow(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setFlowMessage("");
+    try {
+      if (accountFlow === "verify-request") {
+        const result = await requestVerification(email);
+        setFlowMessage(result.detail);
+      } else if (accountFlow === "recovery-request") {
+        const result = await requestPasswordReset(email);
+        setFlowMessage(result.detail);
+      } else if (accountFlow === "verify") {
+        const result = await verifyEmail(actionToken);
+        setFlowMessage(result.detail);
+        clearActionToken();
+      } else if (accountFlow === "reset") {
+        const result = await resetPassword(actionToken, password);
+        setFlowMessage(result.detail);
+        setPassword("");
+        clearActionToken();
+      }
+    } catch (reason) {
+      setError(formatApiError(reason));
+      if (accountFlow === "verify" || accountFlow === "reset") clearActionToken();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function refreshSession() {
     setSession(await currentSession());
@@ -35,6 +84,7 @@ export default function App() {
         ? await registerAccount({ email, password, role })
         : await signInAccount({ email, password });
       setSession(nextSession);
+      if (mode === "register") setAccountNote("Check your email for a verification link before signing in.");
       setPassword("");
     } catch (reason) {
       setError(formatApiError(reason));
@@ -61,7 +111,20 @@ export default function App() {
         <a className="brand" href="/" aria-label="InternRadar home">
           <span className="brand-mark">i</span> InternRadar
         </a>
-        {session.authenticated && session.user ? (
+        {accountFlow !== "account" ? (
+          <div className="signed-in">
+            <span className="eyebrow">Account support</span>
+            <h1 id="account-title">{accountFlow === "verify" ? "Verify your email" : accountFlow === "reset" ? "Choose a new password" : accountFlow === "verify-request" ? "Resend verification link" : "Recover your account"}</h1>
+            <form onSubmit={submitAccountFlow}>
+              {(accountFlow === "verify-request" || accountFlow === "recovery-request") && <><label htmlFor="support-email">Email address</label><input id="support-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required /></>}
+              {accountFlow === "reset" && <><label htmlFor="new-password">New password</label><input id="new-password" type="password" autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></>}
+              {flowMessage && <p role="status">{flowMessage}</p>}
+              {error && <p className="form-error" role="alert">{error}</p>}
+              <button className="primary-button" type="submit" disabled={busy || ((accountFlow === "verify" || accountFlow === "reset") && !actionToken)}>{busy ? "Please wait…" : "Continue"}</button>
+            </form>
+            <button type="button" onClick={() => { setAccountFlow("account"); setFlowMessage(""); setError(""); }}>Back to sign in</button>
+          </div>
+        ) : session.authenticated && session.user ? (
           <div className="signed-in" aria-live="polite">
             <span className="eyebrow">Account active</span>
             <h1 id="account-title">Welcome aboard.</h1>
@@ -127,6 +190,8 @@ export default function App() {
                 {busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"}
               </button>
             </form>
+            {accountNote && <p role="status">{accountNote}</p>}
+            {mode === "signin" && <div className="account-links"><button type="button" onClick={() => { setAccountFlow("verify-request"); setError(""); }}>Resend verification email</button><button type="button" onClick={() => { setAccountFlow("recovery-request"); setError(""); }}>Forgot password?</button></div>}
             <p className="privacy-note">Your account details stay private and secure.</p>
           </>
         )}

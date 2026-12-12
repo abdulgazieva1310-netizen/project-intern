@@ -4,8 +4,12 @@ from config.views import (
     auth_csrf,
     auth_logout,
     auth_me,
+    auth_request_password_reset,
+    auth_request_verification,
     auth_register,
+    auth_reset_password,
     auth_signin,
+    auth_verify_email,
     health,
 )
 
@@ -15,6 +19,10 @@ urlpatterns = [
     path("api/auth/csrf/", auth_csrf, name="auth-csrf"),
     path("api/auth/register/", auth_register, name="auth-register"),
     path("api/auth/sign-in/", auth_signin, name="auth-sign-in"),
+    path("api/auth/verification/request/", auth_request_verification, name="auth-verification-request"),
+    path("api/auth/verification/confirm/", auth_verify_email, name="auth-verification-confirm"),
+    path("api/auth/password-reset/request/", auth_request_password_reset, name="auth-password-reset-request"),
+    path("api/auth/password-reset/confirm/", auth_reset_password, name="auth-password-reset-confirm"),
     path("api/auth/sign-out/", auth_logout, name="auth-sign-out"),
     path("api/auth/me/", auth_me, name="auth-me"),
 ]

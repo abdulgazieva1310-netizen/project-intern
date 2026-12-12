@@ -10,6 +10,13 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from domain.account_tokens import (
+    consume_password_reset_token,
+    consume_verification_token,
+    send_account_link,
+)
+from domain.models import AccountActionToken
+
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
@@ -91,7 +98,7 @@ def auth_register(request):
         return Response(
             {"email": ["A user with this email address already exists."]}, status=400
         )
-    login(request, candidate, backend="django.contrib.auth.backends.ModelBackend")
+    send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
     return Response({"user": user_payload(candidate)}, status=201)
 
 
@@ -110,8 +117,55 @@ def auth_signin(request):
     user = authenticate(request, email=email.strip(), password=password)
     if user is None:
         return Response({"detail": "Invalid email or password."}, status=400)
+    if not user.email_verified:
+        return Response({"detail": "Email verification required."}, status=403)
     login(request, user)
     return Response({"user": user_payload(user)})
+
+
+@require_csrf
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def auth_request_verification(request):
+    email = request.data.get("email") if isinstance(request.data, dict) else None
+    if isinstance(email, str):
+        user = get_user_model().objects.filter(email__iexact=email.strip()).first()
+        if user is not None and not user.email_verified:
+            send_account_link(user, AccountActionToken.Purpose.VERIFY_EMAIL)
+    return Response({"detail": "If the account can be verified, a message has been sent."})
+
+
+@require_csrf
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def auth_verify_email(request):
+    token = request.data.get("token") if isinstance(request.data, dict) else None
+    if not consume_verification_token(token):
+        return Response({"detail": "This verification link is invalid or expired."}, status=400)
+    return Response({"detail": "Email verified. You can now sign in."})
+
+
+@require_csrf
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def auth_request_password_reset(request):
+    email = request.data.get("email") if isinstance(request.data, dict) else None
+    if isinstance(email, str):
+        user = get_user_model().objects.filter(email__iexact=email.strip()).first()
+        if user is not None:
+            send_account_link(user, AccountActionToken.Purpose.RESET_PASSWORD)
+    return Response({"detail": "If an account exists for that email, a recovery message has been sent."})
+
+
+@require_csrf
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def auth_reset_password(request):
+    data = request.data if isinstance(request.data, dict) else {}
+    success, errors = consume_password_reset_token(data.get("token"), data.get("password"))
+    if not success:
+        return Response(errors, status=400)
+    return Response({"detail": "Password reset. You can now sign in."})
 
 
 @require_csrf
