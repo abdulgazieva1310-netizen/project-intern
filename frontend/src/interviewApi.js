@@ -20,9 +20,11 @@ async function mutate(path, method, payload = {}) {
   }));
 }
 
-export function loadInterviews({ applicationId = "", page = 1 } = {}) {
-  const query = new URLSearchParams({ page: String(page), page_size: "20" });
+export function loadInterviews({ applicationId = "", startAfter = "", startBefore = "", page = 1, pageSize = 20 } = {}) {
+  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (applicationId) query.set("application_id", String(applicationId));
+  if (startAfter) query.set("start_after", startAfter);
+  if (startBefore) query.set("start_before", startBefore);
   return fetch(`/api/interviews/?${query}`, { credentials: "same-origin" }).then(readResponse);
 }
 

@@ -22,7 +22,12 @@ test("interview API scopes reads by application and sends CSRF protected proposa
         : { id: 9, response_status: "accepted" };
     return new Response(JSON.stringify(body));
   };
-  const page = await loadInterviews({ applicationId: 17 });
+  const page = await loadInterviews({
+    applicationId: 17,
+    startAfter: "2030-01-01T00:00:00.000Z",
+    startBefore: "2030-02-01T00:00:00.000Z",
+    pageSize: 100,
+  });
   const proposal = { start_at: "2030-01-01T10:00:00Z", end_at: "2030-01-01T11:00:00Z" };
   await proposeInterview(5, 17, proposal);
   await updateInterview(5, 9, { notes: "Updated" });
@@ -30,6 +35,9 @@ test("interview API scopes reads by application and sends CSRF protected proposa
   await cancelInterview(5, 9);
   assert.equal(page.count, 0);
   assert.match(calls[0].url, /application_id=17/);
+  assert.match(calls[0].url, /start_after=/);
+  assert.match(calls[0].url, /start_before=/);
+  assert.match(calls[0].url, /page_size=100/);
   const mutations = calls.filter(({ options }) => options.method === "POST" || options.method === "PATCH");
   assert.equal(mutations.length, 4);
   assert.deepEqual(mutations.map(({ url }) => url), [

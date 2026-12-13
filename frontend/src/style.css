@@ -216,6 +216,29 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 .interview-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .candidate-interview-list { display: grid; gap: .75rem; padding-left: 1.25rem; }
 .candidate-interview-list li { display: grid; gap: .4rem; }
+.interview-calendar { margin: 1.25rem 0; padding: 1rem; border: 1px solid #d9e2ee; border-radius: 1rem; background: #f8fafc; }
+.interview-calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.interview-calendar-heading h2 { margin: .15rem 0 .75rem; }
+.interview-calendar-heading nav { display: flex; align-items: center; gap: .75rem; }
+.interview-calendar-heading nav button { min-width: 42px; min-height: 42px; }
+.interview-calendar-table-wrap { overflow-x: auto; }
+.interview-calendar table { width: 100%; table-layout: fixed; border-collapse: collapse; background: #fff; }
+.interview-calendar caption { padding: .6rem; text-align: left; color: #667085; }
+.interview-calendar th, .interview-calendar td { width: 14.28%; border: 1px solid #d9e2ee; text-align: left; vertical-align: top; }
+.interview-calendar th { padding: .4rem; background: #eef3f8; }
+.interview-calendar td { height: 7rem; padding: .35rem; }
+.interview-calendar td > time { font-weight: 700; }
+.interview-calendar td ul { display: grid; gap: .3rem; margin: .3rem 0 0; padding: 0; list-style: none; }
+.interview-calendar td li { display: grid; overflow: hidden; gap: .1rem; padding: .25rem; border-radius: .35rem; background: #edf4ff; font-size: .72rem; overflow-wrap: anywhere; }
+.calendar-event-status { display: inline-block; width: fit-content; padding: .1rem .35rem; border-radius: 99px; background: #e5e7eb; font-size: .75rem; }
+.calendar-event-status.accepted { background: #dcfce7; color: #166534; }
+.calendar-event-status.pending { background: #fef3c7; color: #92400e; }
+.calendar-event-status.declined { background: #fee2e2; color: #991b1b; }
+.calendar-event-status.cancelled { background: #e5e7eb; color: #475467; }
+.interview-upcoming { margin-top: 1.25rem; }
+.interview-upcoming ul { display: grid; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.interview-upcoming li { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; padding: .65rem; border: 1px solid #d9e2ee; border-radius: .65rem; background: #fff; }
+@media (max-width: 560px) { .interview-calendar { padding: .65rem; } .interview-calendar-heading { align-items: flex-start; flex-direction: column; } .interview-calendar td { height: 5.5rem; padding: .2rem; font-size: .78rem; } .interview-calendar td li { font-size: .62rem; } }
 @media (max-width: 620px) { .application-review-filters { grid-template-columns: 1fr; } .employer-candidate-profile div { grid-template-columns: 1fr; gap: .1rem; } }
 @media (max-width: 520px) { .notification-heading, .notification-list li { align-items: flex-start; flex-direction: column; } }
 .public-shell a:focus-visible, .public-shell button:focus-visible, .public-shell input:focus-visible, .public-shell select:focus-visible { outline: 3px solid #74aa8b; outline-offset: 2px; }

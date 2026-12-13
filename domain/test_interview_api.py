@@ -262,3 +262,26 @@ class InterviewAPITests(TestCase):
             self.application.save(update_fields=("status",))
             response = self.client.post(self.create_url(), self.proposal(), format="json")
             self.assertEqual(response.status_code, 409)
+
+
+    def test_interview_list_filters_by_timezone_aware_start_window(self):
+        self.client.force_authenticate(self.employer)
+        base = timezone.now() + timedelta(days=4)
+        first = self.client.post(self.create_url(), self.proposal(
+            start_at=base.isoformat(), end_at=(base + timedelta(hours=1)).isoformat(),
+        ), format="json")
+        second_start = base + timedelta(days=1)
+        second = self.client.post(self.create_url(), self.proposal(
+            start_at=second_start.isoformat(), end_at=(second_start + timedelta(hours=1)).isoformat(),
+        ), format="json")
+        self.assertEqual((first.status_code, second.status_code), (201, 201))
+        self.client.force_authenticate(self.candidate)
+        filtered = self.client.get(self.list_url, {
+            "start_after": (base - timedelta(hours=1)).isoformat(),
+            "start_before": (base + timedelta(hours=12)).isoformat(),
+        })
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual([row["id"] for row in filtered.data["results"]], [first.data["id"]])
+        invalid = self.client.get(self.list_url, {"start_after": "2030-01-01T00:00:00"})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("start_after", invalid.data)

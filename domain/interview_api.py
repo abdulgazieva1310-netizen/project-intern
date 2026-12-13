@@ -146,6 +146,23 @@ def interviews(request):
     application_id = request.query_params.get("application_id", "").strip()
     if application_id and (not application_id.isdigit() or len(application_id) > 18 or int(application_id) < 1):
         errors["application_id"] = ["Enter a positive application id."]
+    date_bounds = {}
+    for field, lookup in (("start_after", "start_at__gte"), ("start_before", "start_at__lt")):
+        raw = request.query_params.get(field, "").strip()
+        if raw:
+            try:
+                parsed = parse_datetime(raw)
+            except ValueError:
+                parsed = None
+            if parsed is None or not timezone.is_aware(parsed):
+                errors[field] = ["Enter an ISO 8601 timestamp with a timezone offset."]
+            else:
+                date_bounds[lookup] = parsed
+    if (
+        "start_at__gte" in date_bounds and "start_at__lt" in date_bounds
+        and date_bounds["start_at__lt"] <= date_bounds["start_at__gte"]
+    ):
+        errors["start_before"] = ["Must be later than start_after."]
     if errors:
         return Response(errors, status=400)
 
@@ -159,6 +176,8 @@ def interviews(request):
         )
     if application_id:
         queryset = queryset.filter(application_id=int(application_id))
+    if date_bounds:
+        queryset = queryset.filter(**date_bounds)
     queryset = queryset.order_by("start_at", "pk").distinct()
     count = queryset.count()
     start = (page - 1) * page_size
