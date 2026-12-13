@@ -1,12 +1,12 @@
 # InternRadar
 
 InternRadar is an opportunity platform for students and recent graduates. This
-repository starts with a React/TypeScript client and a Django REST API.
+repository contains the Django REST API; the browser client is maintained
+separately.
 
 ## Requirements
 
 - Python 3.10 or newer and [uv](https://docs.astral.sh/uv/)
-- Node.js 20 or newer and npm
 - Docker Engine with the Compose v2 plugin
 
 ## Configure local services
@@ -28,7 +28,8 @@ docker compose --env-file .env run --rm minio-init
 ```
 
 PostgreSQL is available on port 5432, Redis on 6379, and MinIO on 9000 with its
-console on 9001. The development bucket is `internradar-local` by default.
+console on 9001. Redis database 2 is used for shared API rate-limit state. The
+development bucket is `internradar-local` by default.
 Compose keeps database, Redis, and MinIO data in named volumes. To stop the
 services while retaining their data, run:
 
@@ -54,17 +55,20 @@ uv run python manage.py runserver
 The public health endpoint is available at `http://127.0.0.1:8000/api/health/`
 and returns `{"status":"ok"}`.
 
-## Run the client
+## Client and deployment
 
-In another terminal:
+The client is maintained separately from this repository. Configure its public
+API base URL to the Django API origin; provider credentials stay on the server.
+See [deployment and recovery guidance](./_docs/operations.md) before deploying
+an environment or planning a restore.
 
-```sh
-cd frontend
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite.
+The [public vacancy search contract](./_docs/public-vacancy-search.md)
+documents the available filter parameters for client implementations.
+The core API contract is available at `/api/openapi.json` in development; see
+[API documentation](./_docs/api.md) for session authentication, CSRF, pagination,
+and error behavior.
+Calendar setup instructions are available for [Google](./_docs/google-calendar.md)
+and [Microsoft](./_docs/microsoft-calendar.md) OAuth integrations.
 
 ## Run the background worker
 

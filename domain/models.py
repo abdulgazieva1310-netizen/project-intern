@@ -376,6 +376,24 @@ class CandidateFavorite(models.Model):
         ]
 
 
+class CandidateSavedSearch(models.Model):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="saved_searches"
+    )
+    name = models.CharField(max_length=120)
+    criteria = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("name", "pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "name"), name="domain_saved_search_user_name_uniq"
+            ),
+        ]
+
+
 class Application(models.Model):
     class Status(models.TextChoices):
         APPLIED = "applied", "Applied"
@@ -558,6 +576,13 @@ class Interview(models.Model):
                         f"Scheduled start: {self.start_at.isoformat()} ({self.timezone_name})."
                     ),
                 )
+                from domain.google_calendar import schedule_interview_sync
+
+                schedule_interview_sync(
+                    self.pk,
+                    (self.application.candidate_id, self.created_by_id),
+                    using=self._state.db or "default",
+                )
 
     def __str__(self):
         return f"Interview for application {self.application_id}"
@@ -581,6 +606,9 @@ class CalendarConnection(models.Model):
     # This binary field is reserved for encrypted ciphertext. OAuth secrets must
     # be encrypted before persistence; plaintext credential fields are omitted.
     encrypted_credentials = models.BinaryField(blank=True, default=bytes)
+    sync_status = models.CharField(max_length=10, default="pending")
+    last_sync_error = models.CharField(max_length=80, blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
     connected_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
 

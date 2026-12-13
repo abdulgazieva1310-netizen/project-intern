@@ -1,6 +1,7 @@
 """Employer vacancy authoring and minimal public visibility endpoints."""
 
 from datetime import date
+import json
 from decimal import Decimal, InvalidOperation
 import re
 
@@ -9,7 +10,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_scope
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
@@ -58,6 +59,8 @@ PUBLIC_COMPANY_PROFILE_FIELDS = (
 PUBLIC_FILTER_CHOICES = {
     "work_format": {value for value, _label in Vacancy.WorkFormat.choices},
     "opportunity_type": {value for value, _label in Vacancy.OpportunityType.choices},
+    "employment_type": {value for value, _label in Vacancy.EmploymentType.choices},
+    "english_requirement": {value for value, _label in Vacancy.EnglishRequirement.choices},
 }
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
@@ -132,6 +135,55 @@ def _public_vacancy_filters(query):
     elif experience:
         parsed["experience_required"] = experience == "true"
 
+    for field in ("salary_min", "salary_max"):
+        raw = (query.get(field) or "").strip()
+        if not raw:
+            continue
+        try:
+            parsed[field] = serializers.DecimalField(
+                max_digits=12, decimal_places=2, min_value=Decimal("0")
+            ).run_validation(raw)
+        except serializers.ValidationError as error:
+            errors[field] = list(error.detail)
+
+    currency = (query.get("salary_currency") or "").strip()
+    if currency:
+        if not re.fullmatch(r"[A-Za-z]{3}", currency):
+            errors["salary_currency"] = ["Enter a three-letter currency code."]
+        else:
+            parsed["salary_currency"] = currency.upper()
+    if ("salary_min" in parsed or "salary_max" in parsed) and "salary_currency" not in parsed:
+        errors["salary_currency"] = ["Specify the currency when filtering by salary."]
+    if (
+        "salary_min" in parsed and "salary_max" in parsed
+        and parsed["salary_min"] > parsed["salary_max"]
+    ):
+        errors["salary_min"] = ["The minimum salary must not exceed the maximum salary."]
+
+    raw_skills = query.getlist("skills")
+    skills = [skill.strip() for value in raw_skills for skill in value.split(",") if skill.strip()]
+    unique_skills = list(dict.fromkeys(skill.casefold() for skill in skills))
+    if len(skills) > 20 or any(len(skill) > 100 for skill in skills):
+        errors["skills"] = ["Provide up to 20 skill names, each no longer than 100 characters."]
+    elif len(unique_skills) != len(skills):
+        errors["skills"] = ["Do not repeat a skill name."]
+    elif skills:
+        parsed["skills"] = skills
+
+    for field in ("deadline_from", "deadline_to"):
+        raw = (query.get(field) or "").strip()
+        if not raw:
+            continue
+        try:
+            parsed[field] = date.fromisoformat(raw)
+        except ValueError:
+            errors[field] = ["Enter a date in YYYY-MM-DD format."]
+    if (
+        "deadline_from" in parsed and "deadline_to" in parsed
+        and parsed["deadline_from"] > parsed["deadline_to"]
+    ):
+        errors["deadline_from"] = ["The start date must not be after the end date."]
+
     return parsed, errors
 
 
@@ -153,6 +205,24 @@ def _filter_public_vacancies(rows, filters):
         rows = rows.filter(opportunity_type=filters["opportunity_type"])
     if "experience_required" in filters:
         rows = rows.filter(experience_required=filters["experience_required"])
+    if "salary_min" in filters:
+        rows = rows.filter(Q(salary_max__gte=filters["salary_min"]) | Q(salary_max__isnull=True))
+    if "salary_max" in filters:
+        rows = rows.filter(Q(salary_min__lte=filters["salary_max"]) | Q(salary_min__isnull=True))
+    if "salary_currency" in filters:
+        rows = rows.filter(salary_currency__iexact=filters["salary_currency"])
+    for skill in filters.get("skills", ()):
+        # The quoted JSON scalar bounds the match to a complete skill value;
+        # this remains portable across SQLite-based development and PostgreSQL.
+        rows = rows.filter(required_skills__icontains=json.dumps(skill, ensure_ascii=False))
+    if "deadline_from" in filters:
+        rows = rows.filter(application_deadline__gte=filters["deadline_from"])
+    if "deadline_to" in filters:
+        rows = rows.filter(application_deadline__lte=filters["deadline_to"])
+    if "employment_type" in filters:
+        rows = rows.filter(employment_type=filters["employment_type"])
+    if "english_requirement" in filters:
+        rows = rows.filter(english_requirement=filters["english_requirement"])
     return rows
 
 
@@ -504,6 +574,7 @@ def submit_employer_vacancy(request, company_id, vacancy_id):
 
 
 @api_view(["GET"])
+@throttle_scope("public_search")
 @permission_classes([AllowAny])
 def public_vacancies(request):
     page, page_error = _page_integer(request.query_params, "page", 1)
@@ -537,6 +608,7 @@ def public_vacancies(request):
 
 
 @api_view(["GET"])
+@throttle_scope("public_search")
 @permission_classes([AllowAny])
 def public_vacancy_detail(request, vacancy_id):
     vacancy = _public_visibility_queryset().filter(pk=vacancy_id).first()

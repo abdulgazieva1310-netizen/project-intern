@@ -1,13 +1,24 @@
+from unittest.mock import patch
+
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core import mail
-from django.test import SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.test.utils import override_settings
+from django.urls import path
 from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
-from config.settings import database_config
+from config.settings import database_config, security_settings
 from domain.models import EmailDelivery
+
+
+def _unexpected_error_view(request):
+    raise RuntimeError("private traceback sentinel")
+
+
+urlpatterns = [path("test-error/", _unexpected_error_view)]
 
 
 class HealthEndpointTests(SimpleTestCase):
@@ -16,6 +27,23 @@ class HealthEndpointTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+
+class OpenAPISchemaTests(SimpleTestCase):
+    def test_openapi_schema_is_reachable_and_documents_private_session_api(self):
+        response = APIClient().get("/api/openapi.json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["openapi"], "3.1.0")
+        self.assertIn("/api/vacancies/", response.data["paths"])
+        self.assertIn("/api/candidate/applications/", response.data["paths"])
+        self.assertIn("/api/candidate/saved-searches/", response.data["paths"])
+        self.assertIn("/api/admin/dashboard/summary/", response.data["paths"])
+        self.assertIn("/api/admin/dashboard/users/", response.data["paths"])
+        self.assertIn("/api/admin/dashboard/employers/", response.data["paths"])
+        self.assertIn("/api/admin/dashboard/vacancies/", response.data["paths"])
+        self.assertIn("sessionCookie", response.data["components"]["securitySchemes"])
+        self.assertIn("ValidationError", response.data["components"]["responses"])
 
 
 class LocalConfigurationTests(SimpleTestCase):
@@ -47,6 +75,33 @@ class LocalConfigurationTests(SimpleTestCase):
             {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"},
         )
 
+    def test_production_security_settings_require_secrets_hosts_and_https(self):
+        configured = security_settings({
+            "DJANGO_DEBUG": "false",
+            "DJANGO_SECRET_KEY": "production-secret-key-that-is-long-enough-123",
+            "DJANGO_ALLOWED_HOSTS": "api.example.test",
+            "CSRF_TRUSTED_ORIGINS": "https://app.example.test",
+            "TRUST_PROXY_SSL_HEADER": "true",
+        })
+        self.assertFalse(configured["DEBUG"])
+        self.assertEqual(configured["ALLOWED_HOSTS"], ["api.example.test"])
+        self.assertEqual(configured["CSRF_TRUSTED_ORIGINS"], ["https://app.example.test"])
+        self.assertTrue(configured["SECURE_SSL_REDIRECT"])
+        self.assertTrue(configured["SESSION_COOKIE_SECURE"])
+        self.assertTrue(configured["CSRF_COOKIE_SECURE"])
+        self.assertEqual(configured["SECURE_PROXY_SSL_HEADER"], ("HTTP_X_FORWARDED_PROTO", "https"))
+
+    def test_production_security_settings_reject_development_secret_and_origin_paths(self):
+        base = {
+            "DJANGO_DEBUG": "false",
+            "DJANGO_SECRET_KEY": "production-secret-key-that-is-long-enough-123",
+            "DJANGO_ALLOWED_HOSTS": "api.example.test",
+        }
+        with self.assertRaisesRegex(ValueError, "CSRF_TRUSTED_ORIGINS"):
+            security_settings({**base, "CSRF_TRUSTED_ORIGINS": "https://app.example.test/path"})
+        with self.assertRaisesRegex(ValueError, "DJANGO_SECRET_KEY"):
+            security_settings({**base, "DJANGO_SECRET_KEY": "development-only-internradar-secret-key"})
+
     def test_celery_application_uses_django_broker_configuration(self):
         self.assertEqual(celery_app.conf.broker_url, settings.CELERY_BROKER_URL)
         self.assertEqual(celery_app.main, "internradar")
@@ -56,12 +111,18 @@ class LocalConfigurationTests(SimpleTestCase):
         self.assertIn("domain.send_email_delivery", celery_app.tasks)
         self.assertIn("domain.expire_vacancies", celery_app.tasks)
         self.assertIn("domain.queue_vacancy_deadline_reminders", celery_app.tasks)
+        self.assertIn("domain.sync_google_calendar_interview", celery_app.tasks)
+        self.assertIn("domain.sync_microsoft_calendar_interview", celery_app.tasks)
 
     def test_placeholder_sample_has_no_real_provider_credentials(self):
         from scripts.check_local_config import REQUIRED_KEYS, ROOT, read_sample
 
         values = read_sample(ROOT / ".env.example")
         self.assertTrue(REQUIRED_KEYS.issubset(values))
+        self.assertEqual(
+            security_settings(values)["CSRF_TRUSTED_ORIGINS"],
+            ["http://localhost:5173"],
+        )
         for key in (
             "RESEND_API_KEY",
             "OPENAI_API_KEY",
@@ -71,6 +132,107 @@ class LocalConfigurationTests(SimpleTestCase):
             "MICROSOFT_GRAPH_CLIENT_SECRET",
         ):
             self.assertIn("replace-with-", values[key])
+        self.assertEqual(values["MICROSOFT_GRAPH_TENANT"], "common")
+
+
+@override_settings(REST_FRAMEWORK={
+    **settings.REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {
+        "sign_in": "1/minute",
+        "registration": "1/minute",
+        "account_recovery": "1/minute",
+        "public_search": "1/minute",
+        "matching": "10/minute",
+    },
+})
+class ScopedRateLimitTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.throttle_rates = patch(
+            "rest_framework.throttling.ScopedRateThrottle.THROTTLE_RATES",
+            settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+        )
+        self.throttle_rates.start()
+        self.addCleanup(self.throttle_rates.stop)
+
+    def test_sign_in_attempts_are_limited_with_a_clear_429_response(self):
+        payload = {"email": "missing@example.test", "password": "not-a-password"}
+        with self.assertNoLogs("config.views", level="DEBUG"):
+            first = self.client.post("/api/auth/sign-in/", payload, format="json")
+            second = self.client.post("/api/auth/sign-in/", payload, format="json")
+
+        self.assertEqual(first.status_code, 400)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("throttled", second.data["detail"].lower())
+
+    def test_public_vacancy_search_is_limited(self):
+        first = self.client.get("/api/vacancies/")
+        second = self.client.get("/api/vacancies/")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+
+    def test_ai_matching_rate_is_configured_for_the_matching_endpoint(self):
+        self.assertEqual(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]["matching"], "10/minute")
+
+
+@override_settings(CSRF_TRUSTED_ORIGINS=["https://client.example.test"])
+class BrowserOriginSecurityTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            "origin-candidate@example.test", password="A-unique-password-947!",
+            role="candidate", email_verified=True,
+        )
+        self.client = APIClient(enforce_csrf_checks=True)
+        self.client.force_login(self.user)
+        csrf_response = self.client.get("/api/auth/csrf/")
+        self.csrf_token = csrf_response.json()["csrfToken"]
+
+    def test_untrusted_origin_is_denied_and_trusted_origin_is_cors_enabled(self):
+        payload = {"city": "Astana"}
+        untrusted = self.client.patch(
+            "/api/candidate/profile/", payload, format="json",
+            HTTP_ORIGIN="https://attacker.example.test",
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+        )
+        self.assertEqual(untrusted.status_code, 403)
+        self.assertEqual(untrusted.json(), {"detail": "Origin not allowed."})
+
+        trusted = self.client.patch(
+            "/api/candidate/profile/", payload, format="json",
+            HTTP_ORIGIN="https://client.example.test",
+            HTTP_X_CSRFTOKEN=self.csrf_token,
+        )
+        self.assertEqual(trusted.status_code, 200, trusted.content)
+        self.assertEqual(trusted["Access-Control-Allow-Origin"], "https://client.example.test")
+        self.assertEqual(trusted["Access-Control-Allow-Credentials"], "true")
+
+    def test_trusted_preflight_is_limited_to_supported_methods_and_headers(self):
+        allowed = self.client.options(
+            "/api/candidate/profile/",
+            HTTP_ORIGIN="https://client.example.test",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="PATCH",
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS="content-type,x-csrftoken",
+        )
+        self.assertEqual(allowed.status_code, 204)
+        denied = self.client.options(
+            "/api/candidate/profile/",
+            HTTP_ORIGIN="https://client.example.test",
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD="PATCH",
+            HTTP_ACCESS_CONTROL_REQUEST_HEADERS="authorization",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+
+@override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"], ROOT_URLCONF=__name__)
+class SafeErrorResponseTests(SimpleTestCase):
+    def test_server_error_response_does_not_include_traceback_or_exception_text(self):
+        response = Client(raise_request_exception=False).get("/test-error/")
+
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn(b"private traceback sentinel", response.content)
+        self.assertNotIn(b"Traceback", response.content)
 
 
 @override_settings(
@@ -80,6 +242,7 @@ class LocalConfigurationTests(SimpleTestCase):
 )
 class AccountApiTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = APIClient(enforce_csrf_checks=True)
         response = self.client.get("/api/auth/csrf/")
         self.csrf_token = response.json()["csrfToken"]

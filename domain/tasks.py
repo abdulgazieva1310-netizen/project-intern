@@ -14,6 +14,8 @@ from config.emailing import (
     send_with_resend,
 )
 from domain.models import EmailDelivery, Vacancy
+from domain.google_calendar import sync_google_calendar_interview  # noqa: F401
+from domain.microsoft_calendar import sync_microsoft_calendar_interview  # noqa: F401
 
 
 logger = logging.getLogger(__name__)

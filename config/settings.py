@@ -1,12 +1,120 @@
 """Django settings for local development and the API smoke test."""
 
 import os
+from urllib.parse import urlsplit
 
 from celery.schedules import crontab
 
-SECRET_KEY = "development-only-internradar-secret-key"
-DEBUG = True
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
+
+DEVELOPMENT_SECRET_KEY = "development-only-internradar-secret-key"
+
+
+def _env_bool(environ, name, default):
+    value = environ.get(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized in ("1", "true", "yes", "on"):
+        return True
+    if normalized in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be a boolean value.")
+
+
+def _env_csv(environ, name, default=()):
+    value = environ.get(name)
+    if value is None:
+        return list(default)
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+def security_settings(environ=os.environ):
+    debug = _env_bool(environ, "DJANGO_DEBUG", True)
+    secret_key = environ.get("DJANGO_SECRET_KEY", DEVELOPMENT_SECRET_KEY)
+    allowed_hosts = _env_csv(
+        environ,
+        "DJANGO_ALLOWED_HOSTS",
+        ("localhost", "127.0.0.1", "testserver") if debug else (),
+    )
+    secure_ssl_redirect = _env_bool(environ, "SECURE_SSL_REDIRECT", not debug)
+    session_cookie_secure = _env_bool(environ, "SESSION_COOKIE_SECURE", not debug)
+    csrf_cookie_secure = _env_bool(environ, "CSRF_COOKIE_SECURE", not debug)
+    trust_proxy = _env_bool(environ, "TRUST_PROXY_SSL_HEADER", False)
+    try:
+        hsts_seconds = int(environ.get("SECURE_HSTS_SECONDS", "0" if debug else "3600"))
+    except ValueError as error:
+        raise ValueError("SECURE_HSTS_SECONDS must be a non-negative integer.") from error
+    if hsts_seconds < 0:
+        raise ValueError("SECURE_HSTS_SECONDS must be a non-negative integer.")
+
+    if not debug:
+        if len(secret_key) < 32 or secret_key == DEVELOPMENT_SECRET_KEY:
+            raise ValueError("DJANGO_SECRET_KEY must be a unique secret in production.")
+        if not allowed_hosts or "*" in allowed_hosts:
+            raise ValueError("DJANGO_ALLOWED_HOSTS must list production host names.")
+        if not secure_ssl_redirect or not session_cookie_secure or not csrf_cookie_secure:
+            raise ValueError("Production HTTPS redirect and secure session/CSRF cookies are required.")
+        if hsts_seconds < 1:
+            raise ValueError("SECURE_HSTS_SECONDS must be enabled in production.")
+
+    same_site = environ.get("SESSION_COOKIE_SAMESITE", "Lax").strip().capitalize()
+    if same_site not in ("Lax", "Strict", "None"):
+        raise ValueError("SESSION_COOKIE_SAMESITE must be Lax, Strict, or None.")
+    if same_site == "None" and not session_cookie_secure:
+        raise ValueError("SameSite=None requires SESSION_COOKIE_SECURE.")
+    csrf_same_site = environ.get("CSRF_COOKIE_SAMESITE", same_site).strip().capitalize()
+    if csrf_same_site not in ("Lax", "Strict", "None"):
+        raise ValueError("CSRF_COOKIE_SAMESITE must be Lax, Strict, or None.")
+    if csrf_same_site == "None" and not csrf_cookie_secure:
+        raise ValueError("CSRF_COOKIE_SAMESITE=None requires CSRF_COOKIE_SECURE.")
+    trusted_origins = _env_csv(environ, "CSRF_TRUSTED_ORIGINS")
+    for origin in trusted_origins:
+        parsed_origin = urlsplit(origin)
+        if (
+            parsed_origin.scheme not in ("http", "https")
+            or not parsed_origin.netloc
+            or parsed_origin.path
+            or parsed_origin.query
+            or parsed_origin.fragment
+            or parsed_origin.username
+            or parsed_origin.password
+            or "*" in parsed_origin.netloc
+        ):
+            raise ValueError("CSRF_TRUSTED_ORIGINS must contain exact HTTP(S) origins without paths.")
+
+    return {
+        "SECRET_KEY": secret_key,
+        "DEBUG": debug,
+        "ALLOWED_HOSTS": allowed_hosts,
+        "CSRF_TRUSTED_ORIGINS": trusted_origins,
+        "SECURE_SSL_REDIRECT": secure_ssl_redirect,
+        "SECURE_PROXY_SSL_HEADER": ("HTTP_X_FORWARDED_PROTO", "https") if trust_proxy else None,
+        "SECURE_HSTS_SECONDS": hsts_seconds,
+        "SECURE_HSTS_INCLUDE_SUBDOMAINS": _env_bool(
+            environ, "SECURE_HSTS_INCLUDE_SUBDOMAINS", False
+        ),
+        "SECURE_HSTS_PRELOAD": _env_bool(environ, "SECURE_HSTS_PRELOAD", False),
+        "SESSION_COOKIE_SECURE": session_cookie_secure,
+        "CSRF_COOKIE_SECURE": csrf_cookie_secure,
+        "SESSION_COOKIE_SAMESITE": same_site,
+        "CSRF_COOKIE_SAMESITE": csrf_same_site,
+    }
+
+
+_SECURITY_SETTINGS = security_settings()
+SECRET_KEY = _SECURITY_SETTINGS["SECRET_KEY"]
+DEBUG = _SECURITY_SETTINGS["DEBUG"]
+ALLOWED_HOSTS = _SECURITY_SETTINGS["ALLOWED_HOSTS"]
+CSRF_TRUSTED_ORIGINS = _SECURITY_SETTINGS["CSRF_TRUSTED_ORIGINS"]
+SECURE_SSL_REDIRECT = _SECURITY_SETTINGS["SECURE_SSL_REDIRECT"]
+SECURE_PROXY_SSL_HEADER = _SECURITY_SETTINGS["SECURE_PROXY_SSL_HEADER"]
+SECURE_HSTS_SECONDS = _SECURITY_SETTINGS["SECURE_HSTS_SECONDS"]
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _SECURITY_SETTINGS["SECURE_HSTS_INCLUDE_SUBDOMAINS"]
+SECURE_HSTS_PRELOAD = _SECURITY_SETTINGS["SECURE_HSTS_PRELOAD"]
+SESSION_COOKIE_SECURE = _SECURITY_SETTINGS["SESSION_COOKIE_SECURE"]
+CSRF_COOKIE_SECURE = _SECURITY_SETTINGS["CSRF_COOKIE_SECURE"]
+SESSION_COOKIE_SAMESITE = _SECURITY_SETTINGS["SESSION_COOKIE_SAMESITE"]
+CSRF_COOKIE_SAMESITE = _SECURITY_SETTINGS["CSRF_COOKIE_SAMESITE"]
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -20,6 +128,7 @@ AUTH_USER_MODEL = "domain.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "config.middleware.AllowedOriginMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -51,7 +160,34 @@ DATABASES = {"default": database_config()}
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+REDIS_CACHE_URL = os.environ.get("REDIS_CACHE_URL", "")
+CACHES = {
+    "default": (
+        {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_CACHE_URL,
+            "KEY_PREFIX": "internradar",
+        }
+        if REDIS_CACHE_URL
+        else {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "internradar-local",
+        }
+    ),
+}
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.2-astra")
+GOOGLE_CALENDAR_CLIENT_ID = os.environ.get("GOOGLE_CALENDAR_CLIENT_ID", "")
+GOOGLE_CALENDAR_CLIENT_SECRET = os.environ.get("GOOGLE_CALENDAR_CLIENT_SECRET", "")
+GOOGLE_CALENDAR_REDIRECT_URI = os.environ.get(
+    "GOOGLE_CALENDAR_REDIRECT_URI", "http://localhost:8000/api/calendar/google/callback/"
+)
+CALENDAR_CREDENTIALS_ENCRYPTION_KEY = os.environ.get("CALENDAR_CREDENTIALS_ENCRYPTION_KEY", "")
+MICROSOFT_GRAPH_TENANT = os.environ.get("MICROSOFT_GRAPH_TENANT", "common")
+MICROSOFT_GRAPH_REDIRECT_URI = os.environ.get(
+    "MICROSOFT_GRAPH_REDIRECT_URI", "http://localhost:8000/api/calendar/microsoft/callback/"
+)
 EMAIL_PROVIDER_BACKEND = "resend"
 DEFAULT_FROM_EMAIL = os.environ.get(
     "RESEND_FROM_EMAIL",
@@ -97,6 +233,16 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "sign_in": "10/minute",
+        "registration": "5/hour",
+        "account_recovery": "5/hour",
+        "public_search": "120/minute",
+        "matching": "10/minute",
+    },
     "UNAUTHENTICATED_USER": None,
 }
 
@@ -108,5 +254,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SAMESITE = "Lax"
-CSRF_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_HTTPONLY = True
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = "DENY"
+SECURE_REFERRER_POLICY = "same-origin"

@@ -137,12 +137,56 @@ class PublicVacancyBrowsingAPITests(TestCase):
             ("q", "x" * 101),
             ("city", "x" * 121),
             ("country", "x" * 121),
+            ("salary_min", "-1"),
+            ("salary_max", "1.001"),
+            ("salary_currency", "US"),
+            ("skills", "Python," + "x" * 101),
+            ("deadline_from", "2026-02-30"),
+            ("employment_type", "internship"),
+            ("english_requirement", "native"),
         )
         for field, value in invalid_filters:
             with self.subTest(field=field):
                 response = self.client.get(self.list_url, {field: value})
                 self.assertEqual(response.status_code, 400)
                 self.assertIn(field, response.data)
+
+    def test_advanced_filters_use_inclusive_salary_and_deadline_boundaries(self):
+        today = timezone.localdate()
+        match = self.make_vacancy(
+            title="Boundary match", salary_min="1000.00", salary_max="2000.00",
+            application_deadline=today, employment_type=Vacancy.EmploymentType.PART_TIME,
+            english_requirement=Vacancy.EnglishRequirement.BASIC,
+        )
+        self.make_vacancy(title="Below salary", salary_min="2000.01", salary_max="3000.00")
+        self.make_vacancy(title="Past deadline", application_deadline=today - timedelta(days=1))
+
+        response = self.client.get(self.list_url, {
+            "salary_min": "2000.00", "salary_max": "2000.00", "salary_currency": "usd",
+            "deadline_from": today.isoformat(), "deadline_to": today.isoformat(),
+            "employment_type": "part_time", "english_requirement": "basic",
+        })
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["id"] for row in response.data["results"]], [match.pk])
+
+    def test_skill_filter_requires_each_exact_skill_and_optional_values_remain_safe(self):
+        exact = self.make_vacancy(title="C skill", required_skills=["C"])
+        self.make_vacancy(title="C plus plus", required_skills=["C++"])
+        open_ended = self.make_vacancy(
+            title="Unspecified salary", salary_min=None, salary_max=None,
+            salary_currency="USD", application_deadline=None,
+        )
+
+        exact_response = self.client.get(self.list_url, {"skills": "C"})
+        self.assertEqual([row["id"] for row in exact_response.data["results"]], [exact.pk])
+        combined = self.client.get(self.list_url, {
+            "skills": "Python,Django", "salary_min": "2000", "salary_currency": "USD",
+        })
+        self.assertEqual(combined.status_code, 200, combined.data)
+        self.assertIn(open_ended.pk, [row["id"] for row in combined.data["results"]])
+        unfiltered = self.client.get(self.list_url)
+        self.assertIn(open_ended.pk, [row["id"] for row in unfiltered.data["results"]])
 
     def test_public_list_and_detail_use_allowlists_and_no_authentication(self):
         vacancy = self.make_vacancy()

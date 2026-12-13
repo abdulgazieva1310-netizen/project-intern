@@ -6,7 +6,7 @@ from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.middleware.csrf import get_token
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -16,6 +16,14 @@ from domain.account_tokens import (
     send_account_link,
 )
 from domain.models import AccountActionToken
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def openapi_schema(request):
+    from config.api_schema import OPENAPI_SCHEMA
+
+    return Response(OPENAPI_SCHEMA)
 
 
 @api_view(["GET"])
@@ -43,6 +51,7 @@ def auth_csrf(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("registration")
 @permission_classes([AllowAny])
 def auth_register(request):
     data = request.data
@@ -104,6 +113,7 @@ def auth_register(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("sign_in")
 @permission_classes([AllowAny])
 def auth_signin(request):
     if not isinstance(request.data, dict):
@@ -125,6 +135,7 @@ def auth_signin(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_request_verification(request):
     email = request.data.get("email") if isinstance(request.data, dict) else None
@@ -137,6 +148,7 @@ def auth_request_verification(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_verify_email(request):
     token = request.data.get("token") if isinstance(request.data, dict) else None
@@ -147,6 +159,7 @@ def auth_verify_email(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_request_password_reset(request):
     email = request.data.get("email") if isinstance(request.data, dict) else None
@@ -159,6 +172,7 @@ def auth_request_password_reset(request):
 
 @require_csrf
 @api_view(["POST"])
+@throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_reset_password(request):
     data = request.data if isinstance(request.data, dict) else {}
