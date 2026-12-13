@@ -6,8 +6,9 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
-from django.db.models import Q
+from django.db import connection, transaction
+from django.db.models import JSONField, Q, TextField
+from django.db.models.functions import Cast, Lower
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes, throttle_scope
@@ -187,6 +188,18 @@ def _public_vacancy_filters(query):
     return parsed, errors
 
 
+def _filter_by_skill(rows, skill):
+    """Keep vacancies that list `skill` as a whole value, ignoring case."""
+    if connection.vendor == "postgresql":
+        # Uses the GIN index domain_vac_skills_ci_gin (migration 0017). The text
+        # search below cost 120 ms per query on 20,000 vacancies under load (#70).
+        return rows.alias(
+            skills_ci=Cast(Lower(Cast("required_skills", TextField())), JSONField())
+        ).filter(skills_ci__contains=[skill.lower()])
+    # SQLite: the quoted JSON scalar bounds the match to a complete skill value.
+    return rows.filter(required_skills__icontains=json.dumps(skill, ensure_ascii=False))
+
+
 def _filter_public_vacancies(rows, filters):
     if "q" in filters:
         value = filters["q"]
@@ -212,9 +225,7 @@ def _filter_public_vacancies(rows, filters):
     if "salary_currency" in filters:
         rows = rows.filter(salary_currency__iexact=filters["salary_currency"])
     for skill in filters.get("skills", ()):
-        # The quoted JSON scalar bounds the match to a complete skill value;
-        # this remains portable across SQLite-based development and PostgreSQL.
-        rows = rows.filter(required_skills__icontains=json.dumps(skill, ensure_ascii=False))
+        rows = _filter_by_skill(rows, skill)
     if "deadline_from" in filters:
         rows = rows.filter(application_deadline__gte=filters["deadline_from"])
     if "deadline_to" in filters:

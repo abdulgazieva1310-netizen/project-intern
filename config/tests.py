@@ -66,6 +66,8 @@ class LocalConfigurationTests(SimpleTestCase):
                 "PASSWORD": "test_password",
                 "HOST": "db.example.test",
                 "PORT": "5544",
+                "CONN_MAX_AGE": 60,
+                "CONN_HEALTH_CHECKS": True,
             },
         )
 

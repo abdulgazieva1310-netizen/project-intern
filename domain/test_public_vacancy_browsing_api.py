@@ -170,6 +170,15 @@ class PublicVacancyBrowsingAPITests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual([row["id"] for row in response.data["results"]], [match.pk])
 
+    def test_skill_filter_ignores_case_but_not_partial_names(self):
+        python = self.make_vacancy(title="Py", required_skills=["Python", "Django"])
+        self.make_vacancy(title="Py3", required_skills=["Python3"])
+
+        response = self.client.get(self.list_url, {"skills": "pYTHON,django"})
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual([row["id"] for row in response.data["results"]], [python.pk])
+
     def test_skill_filter_requires_each_exact_skill_and_optional_values_remain_safe(self):
         exact = self.make_vacancy(title="C skill", required_skills=["C"])
         self.make_vacancy(title="C plus plus", required_skills=["C++"])
