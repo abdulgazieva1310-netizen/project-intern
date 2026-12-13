@@ -1,0 +1,11 @@
+# dev: namespace "dev", host dev.<domain>. Small and cheap; deployed automatically.
+environment: dev
+apiHost: api.dev.internradar.example
+csrfTrustedOrigins: ["https://dev.internradar.example"]
+config:
+  SECURE_HSTS_SECONDS: "3600"
+  SECURE_HSTS_INCLUDE_SUBDOMAINS: "false"
+api:
+  replicas: 1
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
+  pdb: { enabled: false, minAvailable: 1 }

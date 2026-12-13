@@ -1,0 +1,6 @@
+apiVersion: v2
+name: internradar
+description: InternRadar API, Celery worker and migrations for Kubernetes (#66)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
