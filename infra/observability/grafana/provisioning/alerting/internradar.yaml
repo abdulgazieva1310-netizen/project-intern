@@ -1,0 +1,91 @@
+# SLO alerts (#69). Sent to the team Telegram group; the AI on-call responder
+# (#54) can listen to the same webhook. Thresholds match docs/infra/RUNBOOKS.md.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: team-telegram
+    receivers:
+      - uid: team-telegram
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+          chatid: $TELEGRAM_CHAT_ID
+          message: |
+            {{ range .Alerts }}{{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} {{ .Labels.alertname }} ({{ .Labels.severity }})
+            {{ .Annotations.summary }}
+            {{ .Annotations.description }}
+            {{ end }}
+
+policies:
+  - orgId: 1
+    receiver: team-telegram
+    group_by: [alertname]
+    group_wait: 10s
+    group_interval: 1m
+    repeat_interval: 30m
+
+groups:
+  - orgId: 1
+    name: internradar-slo
+    folder: InternRadar
+    interval: 10s
+    rules:
+      - uid: internradar-5xx-rate
+        title: API 5xx error rate above 5%
+        condition: C
+        for: 1m
+        noDataState: OK
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of API requests fail with 5xx"
+          description: "Check the 'Errors by route' panel and recent deploys. Runbook: docs/infra/RUNBOOKS.md#high-5xx-rate"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              expr: (sum(rate(http_server_duration_milliseconds_count{job="internradar-api",http_status_code=~"5.."}[2m])) or vector(0)) / clamp_min(sum(rate(http_server_duration_milliseconds_count{job="internradar-api"}[2m])), 1e-9)
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model: { type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0.05] } }] }
+      - uid: internradar-p95-latency
+        title: API p95 latency above 800 ms
+        condition: C
+        for: 2m
+        noDataState: OK
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 latency of the API is above the 800 ms SLO"
+          description: "Look for slow routes in 'p95 by route' and slow spans in Tempo. Runbook: docs/infra/RUNBOOKS.md#slow-api"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              expr: histogram_quantile(0.95, sum by (le) (rate(http_server_duration_milliseconds_bucket{job="internradar-api"}[2m])))
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model: { type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [800] } }] }
+      - uid: internradar-api-down
+        title: API is down (no telemetry)
+        condition: C
+        for: 30s
+        noDataState: Alerting
+        execErrState: Alerting
+        labels: { severity: critical }
+        annotations:
+          summary: "No InternRadar API process has reported metrics for 45 seconds"
+          description: "Pods crashed, were evicted or cannot reach the collector. Runbook: docs/infra/RUNBOOKS.md#api-down"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 120, to: 0 }
+            model:
+              expr: count(count_over_time(process_memory_usage_bytes{job="internradar-api"}[45s]))
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model: { type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [1] } }] }

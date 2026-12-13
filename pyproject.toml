@@ -9,6 +9,14 @@ dependencies = [
     "django>=5.2.20",
     "djangorestframework>=3.18.3",
     "gunicorn==23.0.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-instrumentation-celery>=0.67b1",
+    "opentelemetry-instrumentation-django>=0.67b1",
+    "opentelemetry-instrumentation-psycopg>=0.67b1",
+    "opentelemetry-instrumentation-redis>=0.67b1",
+    "opentelemetry-instrumentation-system-metrics>=0.67b1",
+    "opentelemetry-instrumentation-urllib>=0.67b1",
+    "opentelemetry-sdk>=1.46.1",
     "psycopg[binary]>=3.3.10",
 ]
 

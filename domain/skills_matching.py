@@ -8,6 +8,8 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 
 
+from config.telemetry import provider_calls
+
 logger = logging.getLogger(__name__)
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 MATCH_LEVELS = ("strong", "moderate", "developing", "insufficient_data")
@@ -220,7 +222,10 @@ def match_candidate_to_vacancy(candidate_skills, required_skills):
     ):
         return fallback
     try:
-        return _validate_ai_result(_call_openai(candidate_skills, required_skills), required_skills)
+        result = _validate_ai_result(_call_openai(candidate_skills, required_skills), required_skills)
     except SkillsMatchError as error:
         logger.warning("AI skills matching used fallback (code=%s)", error.code)
+        provider_calls.add(1, {"provider": "openai", "outcome": "fallback", "code": error.code})
         return fallback
+    provider_calls.add(1, {"provider": "openai", "outcome": "ok"})
+    return result

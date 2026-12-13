@@ -19,6 +19,8 @@ from django.utils import timezone
 from domain.models import CalendarConnection, CalendarEventLink, EmployerMembership, Interview
 
 
+from config.telemetry import provider_calls
+
 logger = logging.getLogger(__name__)
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -278,6 +280,7 @@ def sync_interview(connection_id, interview_id):
         if error.status in (429, 500, 502, 503, 504) or error.code == "provider_unavailable":
             raise
         logger.warning("Google Calendar interview sync failed (connection=%s, code=%s)", connection.pk, error.code)
+        provider_calls.add(1, {"provider": "google_calendar", "outcome": "error", "code": error.code})
 
 
 @shared_task(bind=True, name="domain.sync_google_calendar_interview", max_retries=5)
