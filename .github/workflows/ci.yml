@@ -35,7 +35,6 @@ jobs:
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 10
     env:
-      DJANGO_DEBUG: "false"
       DB_ENGINE: django.db.backends.postgresql
       DB_NAME: internradar
       DB_USER: internradar
