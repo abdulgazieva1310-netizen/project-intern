@@ -6,6 +6,7 @@ import {
   updateEmployerApplicationStatus,
 } from "./employerApplicationApi.js";
 import type { EmployerApplication, EmployerApplicationPage } from "./employerApplicationApi.js";
+import EmployerInterviewPanel from "./EmployerInterviewPanel.js";
 
 const EMPTY_PAGE: EmployerApplicationPage = { count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] };
 const NEXT_STATUSES: Record<string, string[]> = {
@@ -117,6 +118,7 @@ export default function EmployerApplicationsPanel({ companyId }: { companyId: nu
               {updatingId === application.id ? "Updating…" : `Mark ${STATUS_LABELS[status]}`}
             </button>)}
           </div>}
+          <EmployerInterviewPanel companyId={companyId} applicationId={application.id} />
         </article>
       </li>)}
     </ul>}

@@ -207,6 +207,15 @@ input:focus, select:focus, textarea:focus { border-color: #348463; box-shadow: 0
 .notification-copy { display: grid; gap: .25rem; }
 .notification-copy time { color: #667085; font-size: .875rem; }
 .notification-pagination { display: flex; justify-content: center; align-items: center; gap: .75rem; margin-top: .85rem; }
+.interview-panel { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #dce8df; }
+.interview-panel summary { cursor: pointer; font-weight: 700; }
+.interview-card { margin: .75rem 0; padding: .75rem; border: 1px solid #dce8df; border-radius: 10px; }
+.interview-form { display: grid; gap: .5rem; margin-top: .8rem; }
+.interview-form h4 { margin: 0; }
+.interview-form textarea { min-height: 70px; }
+.interview-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.candidate-interview-list { display: grid; gap: .75rem; padding-left: 1.25rem; }
+.candidate-interview-list li { display: grid; gap: .4rem; }
 @media (max-width: 620px) { .application-review-filters { grid-template-columns: 1fr; } .employer-candidate-profile div { grid-template-columns: 1fr; gap: .1rem; } }
 @media (max-width: 520px) { .notification-heading, .notification-list li { align-items: flex-start; flex-direction: column; } }
 .public-shell a:focus-visible, .public-shell button:focus-visible, .public-shell input:focus-visible, .public-shell select:focus-visible { outline: 3px solid #74aa8b; outline-offset: 2px; }

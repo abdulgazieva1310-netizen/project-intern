@@ -18,6 +18,14 @@ from domain.application_api import candidate_application_detail, candidate_appli
 from domain.employer_application_api import employer_application_cv, employer_application_status, employer_applications
 from domain.favorite_api import candidate_favorite, candidate_favorites
 from domain.notification_api import notification_read_state, notifications
+from domain.interview_api import (
+    candidate_respond_to_interview,
+    employer_cancel_interview,
+    employer_create_interview,
+    employer_update_interview,
+    interview_detail,
+    interviews,
+)
 from domain.company_api import (
     employer_companies,
     employer_company,
@@ -63,6 +71,12 @@ urlpatterns = [
     path("api/candidate/applications/<int:application_id>/", candidate_application_detail, name="candidate-application-detail"),
     path("api/notifications/", notifications, name="notifications"),
     path("api/notifications/<int:notification_id>/", notification_read_state, name="notification-read-state"),
+    path("api/interviews/", interviews, name="interviews"),
+    path("api/interviews/<int:interview_id>/", interview_detail, name="interview-detail"),
+    path("api/interviews/<int:interview_id>/respond/", candidate_respond_to_interview, name="candidate-interview-response"),
+    path("api/employer/companies/<int:company_id>/applications/<int:application_id>/interviews/", employer_create_interview, name="employer-create-interview"),
+    path("api/employer/companies/<int:company_id>/interviews/<int:interview_id>/", employer_update_interview, name="employer-update-interview"),
+    path("api/employer/companies/<int:company_id>/interviews/<int:interview_id>/cancel/", employer_cancel_interview, name="employer-cancel-interview"),
     path("api/employer/companies/<int:company_id>/candidates/<int:user_id>/profile/", employer_candidate_profile, name="employer-candidate-profile"),
     path("api/candidate/documents/", candidate_documents, name="candidate-documents"),
     path("api/candidate/documents/<int:document_id>/", candidate_document, name="candidate-document"),

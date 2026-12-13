@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatApplicationError, loadCandidateApplication } from "./applicationApi.js";
 import type { CandidateApplicationDetail } from "./applicationApi.js";
+import CandidateInterviewsPanel from "./CandidateInterviewsPanel.js";
 
 export default function CandidateApplicationDetailPage({ applicationId }: { applicationId: number }) {
   const [application, setApplication] = useState<CandidateApplicationDetail | null>(null);
@@ -33,6 +34,7 @@ export default function CandidateApplicationDetailPage({ applicationId }: { appl
           <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
         </li>)}
       </ol>}</section>
+      <CandidateInterviewsPanel applicationId={application.id} />
     </>}
   </section>;
 }

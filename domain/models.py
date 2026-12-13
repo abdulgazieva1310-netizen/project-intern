@@ -493,7 +493,7 @@ class Interview(models.Model):
             errors["end_at"] = "Interview end must be after start."
         try:
             ZoneInfo(self.timezone_name)
-        except (ZoneInfoNotFoundError, TypeError):
+        except (ZoneInfoNotFoundError, TypeError, ValueError):
             errors["timezone_name"] = "Enter a valid IANA timezone name."
         if self.is_cancelled and self.cancelled_at is None:
             errors["cancelled_at"] = "A cancelled interview must record when it was cancelled."
