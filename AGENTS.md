@@ -1,11 +1,17 @@
 Commands
 
 - `uv sync` - install dependencies
-- `uv run pytest` - the whole suite
-- `uv run pytest tests/test_home.py` - one test file
+- `uv run python manage.py test` - the whole suite (SQLite by default; set `DB_ENGINE` and `DB_*` for PostgreSQL)
+- `uv run python manage.py test domain.test_vacancy_api` - one test module
+- `uv run python manage.py makemigrations --check --dry-run` - CI fails if a model change has no migration
+- `uv run python manage.py export_openapi` - rewrite `openapi.yaml` from `config/api_schema.py`;
+  `--check` fails if they differ (CI runs it)
 
 Rules
 
 - Dependencies are added in `pyproject.toml`. Do not add one without
   asking
-  
+- Every change starts from a labeled GitHub issue; the PR says `Closes #N`
+  and commit messages reference it, e.g. `Add CI (#41)`. No direct pushes to `main`
+- `config/api_schema.py` is the API contract. When an endpoint changes, update it,
+  run `export_openapi` and commit `openapi.yaml` in the same PR
