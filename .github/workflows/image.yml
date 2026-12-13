@@ -1,0 +1,64 @@
+name: Container image
+
+# Build the API/worker image, scan it with Trivy (critical CVEs fail the build)
+# and, on main, push it to GitHub Container Registry tagged with the commit (#65).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/api
+
+jobs:
+  build-scan-push:
+    name: Build, Trivy scan, push
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build --pull -t internradar-api:ci .
+
+      - name: Runs as non-root and answers the health check
+        run: |
+          test "$(docker run --rm internradar-api:ci id -u)" = "10001"
+          docker run -d --name api -p 8000:8000 internradar-api:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8000/api/health/ && break; sleep 1; done
+          curl -fsS localhost:8000/api/health/
+          docker rm -f api
+
+      - name: Trivy scan (fail on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image --scanners vuln --severity CRITICAL \
+            --ignore-unfixed --exit-code 1 --no-progress internradar-api:ci
+
+      - name: Trivy report (HIGH and CRITICAL, informational)
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image --scanners vuln --severity HIGH,CRITICAL \
+            --exit-code 0 --no-progress internradar-api:ci
+
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')"
+          tag="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          docker tag internradar-api:ci "$image:$tag"
+          docker tag internradar-api:ci "$image:main"
+          docker push "$image:$tag"
+          docker push "$image:main"
+          echo "Pushed $image:$tag" >> "$GITHUB_STEP_SUMMARY"
