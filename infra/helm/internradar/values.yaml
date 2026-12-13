@@ -1,0 +1,109 @@
+# Defaults shared by every environment. values-dev.yaml and values-prod.yaml
+# override them. Secrets never go here: see `secrets.existingSecret`.
+
+environment: dev            # used in labels and as the OTEL/Grafana environment
+
+image:
+  repository: ghcr.io/abdulgazieva1310-netizen/project-intern/api
+  tag: main                 # CI pushes <date>-<sha>; pin that tag per release
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Host names. The API answers on apiHost; probes send it as the Host header so
+# Django's ALLOWED_HOSTS and HTTPS redirect behave as for real traffic.
+apiHost: api.dev.internradar.example
+extraAllowedHosts: []
+csrfTrustedOrigins: []      # e.g. ["https://dev.internradar.example"]
+
+# Non-secret settings, rendered into a ConfigMap.
+config:
+  DJANGO_DEBUG: "false"
+  TRUST_PROXY_SSL_HEADER: "true"
+  SECURE_HSTS_SECONDS: "31536000"
+  SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
+  DB_ENGINE: django.db.backends.postgresql
+  DB_PORT: "5432"
+  OPENAI_MODEL: gpt-4o-mini
+  S3_REGION: us-east-1
+  VACANCY_REMINDER_DAYS: "7,1"
+
+# Name of a Secret created outside this chart (Sealed Secrets or External
+# Secrets). It must hold DJANGO_SECRET_KEY, DB_HOST, DB_NAME, DB_USER,
+# DB_PASSWORD, CELERY_BROKER_URL, CELERY_RESULT_BACKEND, REDIS_CACHE_URL,
+# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values.
+secrets:
+  existingSecret: internradar-secrets
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+api:
+  replicas: 2
+  port: 8000
+  workers: 3                # gunicorn workers per pod (WEB_CONCURRENCY)
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { cpu: "1", memory: 512Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
+  pdb:
+    enabled: true
+    minAvailable: 1
+  probes:
+    path: /api/health/
+    startup: { periodSeconds: 5, failureThreshold: 24, timeoutSeconds: 3 }
+    readiness: { periodSeconds: 10, failureThreshold: 3, timeoutSeconds: 3 }
+    liveness: { periodSeconds: 20, failureThreshold: 3, timeoutSeconds: 3 }
+
+worker:
+  enabled: true
+  replicas: 1
+  concurrency: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: false
+    minAvailable: 1
+
+# Forward-only migrations as a Helm pre-install/pre-upgrade hook: a failed
+# migration stops the rollout before any new pod serves traffic.
+migrations:
+  enabled: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+ingress:
+  enabled: false            # turned on per environment once the ingress controller exists (#68)
+  className: nginx
+  annotations: {}
+  tls:
+    enabled: true
+    secretName: ""          # default: <release>-api-tls (cert-manager fills it)
+    clusterIssuer: letsencrypt-prod
+
+rollout:
+  maxUnavailable: 0
+  maxSurge: 1
