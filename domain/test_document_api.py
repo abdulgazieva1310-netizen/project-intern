@@ -2,6 +2,7 @@ from io import BytesIO
 from unittest.mock import MagicMock, patch
 import zipfile
 
+from django.db import connection
 from django.http import StreamingHttpResponse
 from django.test import TestCase, override_settings
 from django.db.models.deletion import ProtectedError
@@ -205,7 +206,11 @@ class CandidateDocumentAPITests(TestCase):
         response = self.client.get(reverse("candidate-document", args=[document.pk]))
         stream = iter(response.streaming_content)
         self.assertEqual(next(stream), b"first chunk")
-        response.close()
+        # response.close() sends request_finished, and close_old_connections would
+        # then close the shared test database connection on PostgreSQL, breaking
+        # every later test. Keep the connection open while closing the response.
+        with patch.object(connection, "close_if_unusable_or_obsolete"):
+            response.close()
         source.close.assert_called_once_with()
 
     @patch("domain.document_api.open_object", side_effect=ObjectStorageError("offline"))
