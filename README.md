@@ -70,6 +70,20 @@ and error behavior.
 Calendar setup instructions are available for [Google](./_docs/google-calendar.md)
 and [Microsoft](./_docs/microsoft-calendar.md) OAuth integrations.
 
+## Container image
+
+`Dockerfile` builds one image for the API and the Celery worker: multi-stage,
+`python:3.13-slim` pinned by digest, dependencies from `uv.lock`, non-root user
+(uid 10001), health check on `/api/health/`. CI builds it on every PR, fails on
+fixable critical CVEs (Trivy) and pushes `ghcr.io/<owner>/project-intern/api`
+on `main`.
+
+```sh
+docker build -t internradar-api .
+docker run --env-file .env -p 8000:8000 internradar-api                         # API (gunicorn)
+docker run --env-file .env internradar-api celery -A config worker -l INFO      # worker
+```
+
 ## Run the background worker
 
 In another repository-root terminal, load the same local environment and start
