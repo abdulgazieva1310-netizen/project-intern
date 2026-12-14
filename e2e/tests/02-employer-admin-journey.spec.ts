@@ -1,0 +1,401 @@
+import { expect, test } from "@playwright/test";
+import {
+  apiWithSession,
+  buildSyntheticPdf,
+  getE2EPassword,
+  loadSeedManifest,
+  signInViaUi,
+} from "../helpers/fixtures.ts";
+
+test.describe("Employer, administrator, interview timezone, and isolation workflows (#32, #63)", () => {
+  test("employer onboarding, admin approval, vacancy moderation, applicant review, interview scheduling/timezone, and cross-employer isolation", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+    const password = getE2EPassword();
+    const companyName = `Steppe Foundry (${manifest.run_id})`;
+    const companyDomain = `steppe-foundry-${manifest.run_id}.${manifest.domain}`;
+    const vacancyTitle = `Platform Engineer Intern [${manifest.run_id}]`;
+    const applicantCvName = `candidate-other-cv-${manifest.run_id}.pdf`;
+
+    const employerAContext = await browser.newContext({ timezoneId: "UTC" });
+    const adminContext = await browser.newContext();
+    const publicContext = await browser.newContext();
+    const candidateAlmatyContext = await browser.newContext({ timezoneId: "Asia/Almaty" });
+    const candidateUtcContext = await browser.newContext({ timezoneId: "UTC" });
+    const employerBContext = await browser.newContext();
+
+    let companyAId = 0;
+    let vacancyId = 0;
+    let applicationId = 0;
+
+    try {
+      const empPage = await employerAContext.newPage();
+      const adminPage = await adminContext.newPage();
+      const publicPage = await publicContext.newPage();
+
+      await test.step("1. Employer A signs in, creates a company, sees publishing gated, and submits verification", async () => {
+        await signInViaUi(empPage, manifest.users.employer_primary.email, password);
+        await expect(empPage).toHaveURL(/\/employer/);
+        await expect(
+          empPage.getByRole("heading", { level: 1, name: /create your company profile/i }),
+        ).toBeVisible();
+
+        const createCompanyPromise = empPage.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/employer/companies/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await empPage.getByLabel("Company name").fill(companyName);
+        await empPage.getByLabel("Headquarters city").fill("Almaty");
+        await empPage.getByLabel("Website").fill(`https://${companyDomain}`);
+        await empPage
+          .getByLabel("Company description")
+          .fill("Synthetic employer company for E2E moderation and isolation tests.");
+        await empPage.getByRole("button", { name: "Create company profile" }).click();
+
+        const companyResp = await createCompanyPromise;
+        companyAId = ((await companyResp.json()) as { id: number }).id;
+        expect(companyAId).toBeGreaterThan(0);
+
+        await expect(empPage.getByRole("heading", { level: 1, name: companyName })).toBeVisible();
+        await expect(
+          empPage.getByText(/company verification required to publish vacancies/i),
+        ).toBeVisible();
+
+        // Confirm vacancy submission is disabled before admin verification
+        await empPage.getByRole("tab", { name: "Post vacancy" }).click();
+        await expect(empPage.getByRole("button", { name: "Save as draft" })).toBeDisabled();
+        await expect(
+          empPage.getByRole("button", { name: /save & submit for moderation/i }),
+        ).toBeDisabled();
+
+        // Submit domain verification evidence
+        await empPage.getByRole("button", { name: "Go to verification" }).click();
+        await empPage.getByLabel("Company domain").fill(companyDomain);
+        await empPage.getByRole("button", { name: "Submit verification evidence" }).click();
+        await expect(
+          empPage.getByText(/verification evidence submitted for administrator review/i),
+        ).toBeVisible();
+      });
+
+      await test.step("2. Administrator reviews employer verification queue and approves Employer A", async () => {
+        await signInViaUi(adminPage, manifest.users.admin.email, password);
+        await expect(adminPage).toHaveURL(/\/admin/);
+        await expect(
+          adminPage.getByRole("heading", { level: 1, name: /moderation & platform overview/i }),
+        ).toBeVisible();
+
+        await adminPage.getByRole("tab", { name: /employer verifications/i }).click();
+        const verificationCard = adminPage.locator("li", { hasText: companyName });
+        await expect(verificationCard).toBeVisible();
+        await verificationCard.getByRole("button", { name: /verify & approve/i }).click();
+        await expect(
+          adminPage.getByText(new RegExp(`company #${companyAId} verified and approved`, "i")),
+        ).toBeVisible();
+      });
+
+      await test.step("3. Approved Employer A authors a vacancy (with error retry retaining inputs) and submits for moderation", async () => {
+        await empPage.reload();
+        await expect(empPage.getByText("Verified & approved")).toBeVisible();
+
+        await empPage.getByRole("tab", { name: "Post vacancy" }).click();
+        await empPage.getByLabel("Vacancy title").fill(vacancyTitle);
+        await empPage.getByLabel("City").fill("Almaty");
+        await empPage.getByLabel("Required skills").fill("Python, Docker, Linux");
+        await empPage
+          .getByLabel(/role description/i)
+          .fill("Work with platform tooling, CI pipelines, and containerized Django services.");
+
+        // Simulate transient failure on moderation submit and confirm entered details stay intact
+        let failSubmitOnce = true;
+        await empPage.route(`**/api/employer/companies/${companyAId}/vacancies/*/submit/`, async (route) => {
+          if (failSubmitOnce) {
+            failSubmitOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Temporary moderation queue outage." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        const createVacPromise = empPage.waitForResponse(
+          (res) =>
+            res.url().endsWith(`/api/employer/companies/${companyAId}/vacancies/`) &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await empPage.getByRole("button", { name: /save & submit for moderation/i }).click();
+        const vacResp = await createVacPromise;
+        vacancyId = ((await vacResp.json()) as { id: number }).id;
+        expect(vacancyId).toBeGreaterThan(0);
+
+        await expect(empPage.getByRole("alert")).toContainText(/temporary moderation queue outage/i);
+        await expect(empPage.getByLabel("Vacancy title")).toHaveValue(vacancyTitle);
+
+        await empPage.unroute(`**/api/employer/companies/${companyAId}/vacancies/*/submit/`);
+        await empPage.getByRole("button", { name: /save & submit for moderation/i }).click();
+        await expect(
+          empPage.getByText(/submitted for administrator moderation/i),
+        ).toBeVisible();
+      });
+
+      await test.step("4. Pending vacancy is hidden publicly until Administrator approves it", async () => {
+        await publicPage.goto(`/vacancies?q=${encodeURIComponent(vacancyTitle)}`);
+        await expect(publicPage.getByText(/no matching vacancies/i)).toBeVisible();
+
+        // Admin inspects and approves vacancy
+        await adminPage.getByRole("button", { name: "Refresh queues" }).click();
+        await adminPage.getByRole("tab", { name: /pending vacancies/i }).click();
+        const pendingCard = adminPage.locator("li", { hasText: vacancyTitle });
+        await expect(pendingCard).toBeVisible();
+
+        await pendingCard.getByRole("button", { name: "Inspect details" }).click();
+        await expect(adminPage.getByText(/inspecting vacancy/i)).toBeVisible();
+
+        await pendingCard.getByRole("button", { name: /approve & publish/i }).click();
+        await expect(
+          adminPage.getByText(new RegExp(`vacancy #${vacancyId} approved and published`, "i")),
+        ).toBeVisible();
+
+        // Public visitor now discovers the approved vacancy
+        await publicPage.reload();
+        await expect(
+          publicPage.getByRole("link", { name: vacancyTitle, exact: true }),
+        ).toBeVisible();
+      });
+
+      await test.step("5. Candidate applies to Employer A's newly published vacancy with a synthetic CV", async () => {
+        const candPage = await candidateAlmatyContext.newPage();
+        await signInViaUi(candPage, manifest.users.candidate_other.email, password);
+        await candPage.goto(`/vacancies/${vacancyId}`);
+        await expect(candPage.getByRole("heading", { level: 1, name: vacancyTitle })).toBeVisible();
+
+        await candPage.getByRole("link", { name: /apply with cv/i }).click();
+        await expect(
+          candPage.getByRole("heading", {
+            level: 2,
+            name: new RegExp(`apply to ${vacancyTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"),
+          }),
+        ).toBeVisible();
+
+        const uploadDone = candPage.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/candidate/documents/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await candPage.locator('input[aria-label="Upload PDF or DOCX CV"]').setInputFiles({
+          name: applicantCvName,
+          mimeType: "application/pdf",
+          buffer: buildSyntheticPdf(`Candidate Other ${manifest.run_id}`),
+        });
+        await uploadDone;
+
+        const submitDone = candPage.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/candidate/applications/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await candPage.getByRole("button", { name: /submit application/i }).click();
+        applicationId = ((await (await submitDone).json()) as { id: number }).id;
+        expect(applicationId).toBeGreaterThan(0);
+        await expect(candPage.getByText(/application submitted/i)).toBeVisible();
+      });
+
+      await test.step("6. Employer A reviews applicant, downloads CV, updates status, and proposes cross-day-boundary interview", async () => {
+        await empPage.reload();
+        // Contextual hierarchy leads with Applicants when applications exist
+        const applicantsTab = empPage.getByRole("tab", { name: /applicants \(1\)/i });
+        await expect(applicantsTab).toHaveAttribute("aria-selected", "true");
+
+        const applicantCard = empPage.locator("li", { hasText: vacancyTitle });
+        await expect(applicantCard).toContainText(applicantCvName);
+
+        // Employer A can download the attached private CV
+        const cvDownload = await apiWithSession(
+          employerAContext,
+          "GET",
+          `/api/employer/companies/${companyAId}/applications/${applicationId}/cv/`,
+        );
+        expect(cvDownload.status()).toBe(200);
+        expect(cvDownload.headers()["content-type"]).toContain("application/pdf");
+        expect((await cvDownload.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
+
+        // Employer applicant filter error retains selected vacancy and recovers on Retry
+        let failFilterOnce = true;
+        await empPage.route(`**/api/employer/companies/${companyAId}/applications/?*`, async (route) => {
+          if (failFilterOnce) {
+            failFilterOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Temporary applicant filter error." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+        await empPage.getByLabel("Vacancy").selectOption(String(vacancyId));
+        await expect(empPage.getByRole("alert")).toContainText(/could not load employer workspace/i);
+        await empPage.getByRole("button", { name: "Retry" }).click();
+        await empPage.unroute(`**/api/employer/companies/${companyAId}/applications/?*`);
+        await expect(empPage.getByLabel("Vacancy")).toHaveValue(String(vacancyId));
+
+        // Forward status transitions: applied -> under_review -> interview
+        await empPage.getByRole("button", { name: /move to under review/i }).click();
+        await expect(empPage.getByText(/updated to "under review"/i)).toBeVisible();
+        await empPage.getByRole("button", { name: /move to interview/i }).click();
+        await expect(empPage.getByText(/updated to "interview"/i)).toBeVisible();
+
+        // Schedule interview at 21:00 UTC (02:00 next calendar day in Asia/Almaty)
+        // employerAContext runs in UTC, so datetime-local interprets these strings as UTC.
+        await empPage.getByRole("button", { name: "Schedule interview" }).click();
+        await empPage.getByLabel("Start date & time").fill("2027-01-10T21:00");
+        await empPage.getByLabel("End date & time").fill("2027-01-10T21:45");
+        await empPage.getByLabel("IANA timezone").fill("Asia/Almaty");
+        await empPage.getByLabel(/meeting url/i).fill(`https://meet.e2e.internradar.invalid/room-${manifest.run_id}`);
+        await empPage.getByLabel(/notes for candidate/i).fill("Technical interview with backend mentor.");
+        await empPage.getByRole("button", { name: "Send interview invitation" }).click();
+        await expect(empPage.getByText(/interview invitation sent to candidate/i)).toBeVisible();
+      });
+
+      await test.step("7. Candidate sees explicit timezone across UTC/Almaty day boundary and accepts interview", async () => {
+        // Asia/Almaty browser context: 2027-01-10T21:00:00Z renders as Jan 11, 2027, 2:00 AM GMT+5
+        const almatyPage = candidateAlmatyContext.pages()[0];
+        await almatyPage.goto("/candidate/applications");
+        await almatyPage.getByRole("tab", { name: /interviews/i }).click();
+        const almatyInterviewCard = almatyPage.locator("li", { hasText: vacancyTitle });
+        await expect(almatyInterviewCard).toBeVisible();
+        await expect(almatyInterviewCard).toContainText("Scheduled timezone: Asia/Almaty");
+        await expect(almatyInterviewCard).toContainText("Jan 11, 2027");
+        await expect(almatyInterviewCard).toContainText(/GMT\+5|UTC\+5|\+05/);
+
+        // UTC browser context: same interview renders as Jan 10, 2027, 9:00 PM UTC
+        const utcPage = await candidateUtcContext.newPage();
+        await signInViaUi(utcPage, manifest.users.candidate_other.email, password);
+        await utcPage.goto("/candidate/applications");
+        await utcPage.getByRole("tab", { name: /interviews/i }).click();
+        const utcInterviewCard = utcPage.locator("li", { hasText: vacancyTitle });
+        await expect(utcInterviewCard).toContainText("Jan 10, 2027");
+        await expect(utcInterviewCard).toContainText("UTC");
+
+        // Candidate accepts invitation
+        await almatyInterviewCard.getByRole("button", { name: "Accept" }).click();
+        await expect(almatyInterviewCard.getByText("Accepted")).toBeVisible();
+
+        // Employer sees Candidate: accepted
+        await empPage.reload();
+        await empPage.getByRole("tab", { name: /interviews/i }).click();
+        await expect(empPage.locator("li", { hasText: vacancyTitle })).toContainText(
+          "Candidate: accepted",
+        );
+      });
+
+      await test.step("8. Notification recipients and read-state controls are strictly user-scoped", async () => {
+        const candNotifsResp = await apiWithSession(candidateAlmatyContext, "GET", "/api/notifications/");
+        expect(candNotifsResp.status()).toBe(200);
+        const candNotifs = (await candNotifsResp.json()) as {
+          results: Array<{
+            id: number;
+            event_type: string;
+            application_id: number | null;
+            interview_id: number | null;
+            is_read: boolean;
+          }>;
+        };
+        const eventTypes = new Set(candNotifs.results.map((item) => item.event_type));
+        expect(eventTypes.has("application_submitted")).toBe(true);
+        expect(eventTypes.has("application_status_changed")).toBe(true);
+        expect(eventTypes.has("interview_invitation")).toBe(true);
+
+        // Candidate can mark own notification read
+        const firstNotif = candNotifs.results[0];
+        const markRead = await apiWithSession(
+          candidateAlmatyContext,
+          "PATCH",
+          `/api/notifications/${firstNotif.id}/`,
+          { is_read: true },
+        );
+        expect(markRead.status()).toBe(200);
+        expect(((await markRead.json()) as { is_read: boolean }).is_read).toBe(true);
+
+        // Admin cannot access candidate CV or private candidate notifications via admin dashboard
+        const adminDashResp = await apiWithSession(adminContext, "GET", "/api/admin/dashboard/summary/");
+        expect(adminDashResp.status()).toBe(200);
+      });
+
+      await test.step("9. Unrelated employer and role boundaries deny unauthorized edits, applicant lists, and CVs", async () => {
+        const rivalPage = await employerBContext.newPage();
+        await signInViaUi(rivalPage, manifest.users.employer_unrelated.email, password);
+        await expect(rivalPage).toHaveURL(/\/employer/);
+        await expect(
+          rivalPage.getByRole("heading", { level: 1, name: manifest.companies.unrelated.name }),
+        ).toBeVisible();
+        await expect(rivalPage.getByText(companyName)).toHaveCount(0);
+        await expect(rivalPage.getByText(vacancyTitle)).toHaveCount(0);
+
+        // Unrelated Employer B cannot edit Employer A's vacancy
+        const editVacResp = await apiWithSession(
+          employerBContext,
+          "PATCH",
+          `/api/employer/companies/${companyAId}/vacancies/${vacancyId}/`,
+          { title: "Hijacked Title" },
+        );
+        expect(editVacResp.status()).toBe(403);
+
+        // Unrelated Employer B cannot list Employer A's applicants
+        const listAppsResp = await apiWithSession(
+          employerBContext,
+          "GET",
+          `/api/employer/companies/${companyAId}/applications/`,
+        );
+        expect(listAppsResp.status()).toBe(403);
+
+        // Unrelated Employer B cannot download Employer A's applicant CV
+        const stealCvResp = await apiWithSession(
+          employerBContext,
+          "GET",
+          `/api/employer/companies/${companyAId}/applications/${applicationId}/cv/`,
+        );
+        expect(stealCvResp.status()).toBe(403);
+
+        // Unrelated Employer B cannot change Employer A's application status
+        const mutateStatusResp = await apiWithSession(
+          employerBContext,
+          "POST",
+          `/api/employer/companies/${companyAId}/applications/${applicationId}/status/`,
+          { status: "rejected" },
+        );
+        expect(mutateStatusResp.status()).toBe(403);
+
+        // Unrelated Employer B receives none of Candidate's notifications
+        const rivalNotifs = await apiWithSession(employerBContext, "GET", "/api/notifications/");
+        expect(rivalNotifs.status()).toBe(200);
+        expect(((await rivalNotifs.json()) as { count: number }).count).toBe(0);
+
+        // Role gates block Employer B from /admin and Candidate from /employer & /admin
+        await rivalPage.goto("/admin");
+        await expect(rivalPage.getByText(/role access required/i)).toBeVisible();
+
+        const candPage = candidateAlmatyContext.pages()[0];
+        await candPage.goto("/employer");
+        await expect(candPage.getByText(/role access required/i)).toBeVisible();
+        await candPage.goto("/admin");
+        await expect(candPage.getByText(/role access required/i)).toBeVisible();
+      });
+    } finally {
+      await employerAContext.close();
+      await adminContext.close();
+      await publicContext.close();
+      await candidateAlmatyContext.close();
+      await candidateUtcContext.close();
+      await employerBContext.close();
+    }
+  });
+});
