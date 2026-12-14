@@ -9,6 +9,7 @@ from django.conf import settings
 
 
 from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
 
 logger = logging.getLogger(__name__)
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -143,6 +144,11 @@ def _call_openai(candidate_skills, required_skills):
         },
         "max_output_tokens": 300,
     }
+    return request_structured_output(payload)
+
+
+def request_structured_output(payload):
+    """Shared resilient OpenAI Responses transport for strict JSON schemas."""
     request = Request(
         OPENAI_RESPONSES_URL,
         data=json.dumps(payload).encode("utf-8"),
@@ -153,8 +159,10 @@ def _call_openai(candidate_skills, required_skills):
         method="POST",
     )
     try:
-        with urlopen(request, timeout=20) as response:
-            result = json.loads(response.read())
+        response = resilient_urlopen("openai", request, opener=urlopen)
+        result = json.loads(response.body)
+    except CircuitOpenError:
+        raise SkillsMatchError("provider_circuit_open") from None
     except HTTPError as error:
         code = f"provider_http_{error.code}"
         error.close()

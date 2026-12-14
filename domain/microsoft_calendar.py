@@ -20,6 +20,7 @@ from domain.models import CalendarConnection, CalendarEventLink, Interview
 
 
 from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
 
 logger = logging.getLogger(__name__)
 MICROSOFT_OAUTH_SESSION_KEY = "microsoft_calendar_oauth_state"
@@ -78,7 +79,7 @@ def microsoft_authorization_url(state):
     return f"{_authority()}/authorize?{urlencode(params)}"
 
 
-def _form_post(url, values):
+def _form_post(url, values, *, retryable=True):
     request = Request(
         url,
         data=urlencode(values).encode("ascii"),
@@ -86,15 +87,22 @@ def _form_post(url, values):
         method="POST",
     )
     try:
-        with urlopen(request, timeout=15) as response:
-            raw = response.read()
-            try:
-                body = json.loads(raw) if raw else {}
-            except (ValueError, TypeError):
-                raise MicrosoftCalendarError("invalid_provider_response", response.status) from None
-            return response.status, body
+        response = resilient_urlopen(
+            "microsoft_graph", request, opener=urlopen, retryable=retryable
+        )
+        raw = response.body
+        try:
+            body = json.loads(raw) if raw else {}
+        except (ValueError, TypeError):
+            raise MicrosoftCalendarError("invalid_provider_response", response.status) from None
+        return response.status, body
+    except CircuitOpenError:
+        raise MicrosoftCalendarError("provider_circuit_open") from None
     except HTTPError as error:
-        raw = error.read()
+        try:
+            raw = error.read()
+        finally:
+            error.close()
         try:
             body = json.loads(raw) if raw else {}
         except (ValueError, TypeError):
@@ -104,7 +112,7 @@ def _form_post(url, values):
         raise MicrosoftCalendarError("provider_unavailable") from None
 
 
-def _request(method, url, *, access_token=None, data=None):
+def _request(method, url, *, access_token=None, data=None, retryable=True):
     headers = {"Accept": "application/json", "Prefer": 'IdType="ImmutableId"'}
     payload = None
     if data is not None:
@@ -114,15 +122,22 @@ def _request(method, url, *, access_token=None, data=None):
         headers["Authorization"] = f"Bearer {access_token}"
     request = Request(url, data=payload, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=20) as response:
-            raw = response.read()
-            try:
-                body = json.loads(raw) if raw else {}
-            except (ValueError, TypeError):
-                raise MicrosoftCalendarError("invalid_provider_response", response.status) from None
-            return response.status, body
+        response = resilient_urlopen(
+            "microsoft_graph", request, opener=urlopen, retryable=retryable
+        )
+        raw = response.body
+        try:
+            body = json.loads(raw) if raw else {}
+        except (ValueError, TypeError):
+            raise MicrosoftCalendarError("invalid_provider_response", response.status) from None
+        return response.status, body
+    except CircuitOpenError:
+        raise MicrosoftCalendarError("provider_circuit_open") from None
     except HTTPError as error:
-        raw = error.read()
+        try:
+            raw = error.read()
+        finally:
+            error.close()
         try:
             body = json.loads(raw) if raw else {}
         except (ValueError, TypeError):
@@ -142,7 +157,7 @@ def complete_microsoft_authorization(code):
         "redirect_uri": settings.MICROSOFT_GRAPH_REDIRECT_URI,
         "grant_type": "authorization_code",
         "scope": MICROSOFT_SCOPES,
-    })
+    }, retryable=False)
     if status != 200 or not tokens.get("access_token") or not tokens.get("refresh_token"):
         raise MicrosoftCalendarError("authorization_failed", status)
     profile_status, profile = _request(
@@ -296,7 +311,10 @@ def sync_interview(connection_id, interview_id):
         connection.sync_status = "error"
         connection.last_sync_error = error.code[:80]
         connection.save(update_fields=("sync_status", "last_sync_error"))
-        if error.status in (408, 429, 500, 502, 503, 504) or error.code == "provider_unavailable":
+        if (
+            error.status in (408, 429, 500, 502, 503, 504)
+            or error.code in ("provider_unavailable", "provider_circuit_open")
+        ):
             raise
         logger.warning("Microsoft Calendar interview sync failed (connection=%s, code=%s)", connection.pk, error.code)
         provider_calls.add(1, {"provider": "microsoft_graph", "outcome": "error", "code": error.code})

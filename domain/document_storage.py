@@ -14,6 +14,9 @@ from urllib.request import Request, urlopen
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
+from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
+
 
 class ObjectStorageError(Exception):
     pass
@@ -27,15 +30,7 @@ def _sign(key, value):
     return hmac.new(key, value.encode("utf-8"), hashlib.sha256).digest()
 
 
-def _storage_request(method, key, body=b"", stream=False):
-    if not all((settings.S3_ENDPOINT_URL, settings.S3_BUCKET,
-                settings.S3_ACCESS_KEY_ID, settings.S3_SECRET_ACCESS_KEY)):
-        raise ImproperlyConfigured("S3-compatible storage is not fully configured.")
-
-    endpoint = urlsplit(settings.S3_ENDPOINT_URL)
-    if endpoint.scheme not in ("http", "https") or not endpoint.netloc:
-        raise ImproperlyConfigured("S3_ENDPOINT_URL must be an absolute HTTP(S) URL.")
-    path = f"{endpoint.path.rstrip('/')}/{quote(settings.S3_BUCKET, safe='-_.~')}/{quote(key, safe='/-_.~')}"
+def _build_signed_request(method, endpoint, path, body):
     url = f"{endpoint.scheme}://{endpoint.netloc}{path}"
     payload_hash = _sha256(body)
     now = datetime.now(timezone.utc)
@@ -66,17 +61,37 @@ def _storage_request(method, key, body=b"", stream=False):
     for name, value in headers.items():
         request.add_header(name, value)
     request.add_header("Authorization", authorization)
+    return request
+
+
+def _storage_request(method, key, body=b"", stream=False):
+    if not all((settings.S3_ENDPOINT_URL, settings.S3_BUCKET,
+                settings.S3_ACCESS_KEY_ID, settings.S3_SECRET_ACCESS_KEY)):
+        raise ImproperlyConfigured("S3-compatible storage is not fully configured.")
+
+    endpoint = urlsplit(settings.S3_ENDPOINT_URL)
+    if endpoint.scheme not in ("http", "https") or not endpoint.netloc:
+        raise ImproperlyConfigured("S3_ENDPOINT_URL must be an absolute HTTP(S) URL.")
+    path = f"{endpoint.path.rstrip('/')}/{quote(settings.S3_BUCKET, safe='-_.~')}/{quote(key, safe='/-_.~')}"
     try:
-        response = urlopen(request, timeout=20)
-    except (HTTPError, URLError, OSError) as error:
+        response = resilient_urlopen(
+            "s3",
+            lambda: _build_signed_request(method, endpoint, path, body),
+            opener=urlopen,
+            stream=stream,
+        )
+    except CircuitOpenError as error:
         raise ObjectStorageError(f"Private object storage {method} failed.") from error
-    if stream:
-        return response
-    try:
-        with response:
-            return response.read()
-    except (HTTPError, URLError, OSError) as error:
+    except HTTPError as error:
+        code = f"s3_http_{error.code}"
+        error.close()
+        provider_calls.add(1, {"provider": "s3", "outcome": "error", "code": code})
         raise ObjectStorageError(f"Private object storage {method} failed.") from error
+    except (URLError, TimeoutError, OSError) as error:
+        provider_calls.add(1, {"provider": "s3", "outcome": "error", "code": "s3_unavailable"})
+        raise ObjectStorageError(f"Private object storage {method} failed.") from error
+    provider_calls.add(1, {"provider": "s3", "outcome": "ok"})
+    return response if stream else response.body
 
 
 def put_object(key, content):

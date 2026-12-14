@@ -20,6 +20,7 @@ from domain.models import CalendarConnection, CalendarEventLink, EmployerMembers
 
 
 from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ def _decrypt_credentials(connection):
         raise GoogleCalendarError("credentials_unavailable") from error
 
 
-def _request(method, url, *, data=None, access_token=None):
+def _request(method, url, *, data=None, access_token=None, retryable=True):
     headers = {"Accept": "application/json"}
     payload = None
     if data is not None:
@@ -70,15 +71,22 @@ def _request(method, url, *, data=None, access_token=None):
         headers["Authorization"] = f"Bearer {access_token}"
     request = Request(url, data=payload, headers=headers, method=method)
     try:
-        with urlopen(request, timeout=15) as response:
-            raw = response.read()
-            try:
-                body = json.loads(raw) if raw else {}
-            except (ValueError, TypeError) as error:
-                raise GoogleCalendarError("invalid_provider_response", response.status) from error
-            return response.status, body
+        response = resilient_urlopen(
+            "google_calendar", request, opener=urlopen, retryable=retryable
+        )
+        raw = response.body
+        try:
+            body = json.loads(raw) if raw else {}
+        except (ValueError, TypeError) as error:
+            raise GoogleCalendarError("invalid_provider_response", response.status) from error
+        return response.status, body
+    except CircuitOpenError as error:
+        raise GoogleCalendarError("provider_circuit_open") from error
     except HTTPError as error:
-        raw = error.read()
+        try:
+            raw = error.read()
+        finally:
+            error.close()
         try:
             body = json.loads(raw) if raw else {}
         except (ValueError, TypeError):
@@ -88,18 +96,25 @@ def _request(method, url, *, data=None, access_token=None):
         raise GoogleCalendarError("provider_unavailable") from error
 
 
-def _form_post(url, values):
+def _form_post(url, values, *, retryable=True):
     payload = urlencode(values).encode("ascii")
     request = Request(url, data=payload, headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
-        with urlopen(request, timeout=15) as response:
-            try:
-                body = json.loads(response.read() or b"{}")
-            except (ValueError, TypeError) as error:
-                raise GoogleCalendarError("invalid_provider_response", response.status) from error
-            return response.status, body
+        response = resilient_urlopen(
+            "google_calendar", request, opener=urlopen, retryable=retryable
+        )
+        try:
+            body = json.loads(response.body or b"{}")
+        except (ValueError, TypeError) as error:
+            raise GoogleCalendarError("invalid_provider_response", response.status) from error
+        return response.status, body
+    except CircuitOpenError as error:
+        raise GoogleCalendarError("provider_circuit_open") from error
     except HTTPError as error:
-        raw = error.read()
+        try:
+            raw = error.read()
+        finally:
+            error.close()
         try:
             body = json.loads(raw) if raw else {}
         except (ValueError, TypeError):
@@ -133,7 +148,7 @@ def complete_authorization(code):
         "client_secret": settings.GOOGLE_CALENDAR_CLIENT_SECRET,
         "redirect_uri": settings.GOOGLE_CALENDAR_REDIRECT_URI,
         "grant_type": "authorization_code",
-    })
+    }, retryable=False)
     if status != 200 or not tokens.get("access_token") or not tokens.get("refresh_token"):
         raise GoogleCalendarError("authorization_failed", status)
     info_status, info = _request("GET", USERINFO_URL, access_token=tokens["access_token"])
@@ -277,7 +292,10 @@ def sync_interview(connection_id, interview_id):
         connection.sync_status = "error"
         connection.last_sync_error = error.code[:80]
         connection.save(update_fields=("sync_status", "last_sync_error"))
-        if error.status in (429, 500, 502, 503, 504) or error.code == "provider_unavailable":
+        if (
+            error.status in (429, 500, 502, 503, 504)
+            or error.code in ("provider_unavailable", "provider_circuit_open")
+        ):
             raise
         logger.warning("Google Calendar interview sync failed (connection=%s, code=%s)", connection.pk, error.code)
         provider_calls.add(1, {"provider": "google_calendar", "outcome": "error", "code": error.code})
