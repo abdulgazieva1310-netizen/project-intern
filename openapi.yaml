@@ -402,7 +402,7 @@
               "enum": [
                 "remote",
                 "hybrid",
-                "onsite"
+                "on_site"
               ]
             }
           },
@@ -410,14 +410,23 @@
             "name": "opportunity_type",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "internship",
+                "trainee",
+                "junior"
+              ]
             }
           },
           {
             "name": "employment_type",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "full_time",
+                "part_time"
+              ]
             }
           },
           {
@@ -481,7 +490,14 @@
             "name": "english_requirement",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "none",
+                "basic",
+                "intermediate",
+                "advanced",
+                "fluent"
+              ]
             }
           }
         ],
@@ -500,6 +516,9 @@
                     {
                       "id": 7,
                       "title": "Junior developer",
+                      "opportunity_type": "junior",
+                      "work_format": "on_site",
+                      "employment_type": "full_time",
                       "company": {
                         "id": 2,
                         "name": "Example Co"
@@ -512,6 +531,9 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }
@@ -561,16 +583,15 @@
           }
         }
       },
-      "put": {
+      "patch": {
         "tags": [
           "Candidate"
         ],
-        "summary": "Update own candidate profile",
+        "summary": "Partially update own candidate profile",
+        "description": "Partially updates the authenticated, email-verified candidate's profile. Omitted fields are preserved. Requires an authenticated candidate session cookie and a valid X-CSRFToken header.",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
           }
         ],
@@ -596,6 +617,121 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/candidate/vacancies/{vacancy_id}/match/": {
+      "post": {
+        "tags": [
+          "Candidate"
+        ],
+        "summary": "Evaluate advisory skills match against a public vacancy",
+        "description": "Compares the signed-in candidate's listed profile skills against the target public vacancy's required_skills and returns an advisory comparison. Private candidate profile fields and CV bytes are not exposed or sent to the baseline matcher. Falls back to deterministic rule-based comparison when the AI provider is unavailable or returns invalid output. Evidence-backed CV assessment fields will extend this contract additively in #78.",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VacancyId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Optional empty JSON object for the baseline profile-skills matcher.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              },
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Advisory skills comparison with AI or deterministic rule-based source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "match_level",
+                    "matched_skills",
+                    "skill_gaps",
+                    "explanation",
+                    "source",
+                    "notice"
+                  ],
+                  "properties": {
+                    "match_level": {
+                      "type": "string",
+                      "enum": [
+                        "strong",
+                        "moderate",
+                        "developing",
+                        "insufficient_data"
+                      ]
+                    },
+                    "matched_skills": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "skill_gaps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "explanation": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "ai",
+                        "rule_based"
+                      ]
+                    },
+                    "notice": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "match_level": "moderate",
+                  "matched_skills": [
+                    "Python"
+                  ],
+                  "skill_gaps": [
+                    "Django"
+                  ],
+                  "explanation": "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
+                  "source": "rule_based",
+                  "notice": "This skills comparison is advisory and is not a hiring prediction."
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
           }
         }
       }
