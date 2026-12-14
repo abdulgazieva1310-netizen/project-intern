@@ -117,11 +117,18 @@ export function AppHeader() {
               </NavLink>
             </li>
             {session.authenticated && session.user?.role === "candidate" && (
-              <li>
-                <NavLink to="/candidate/applications" className="nav-link">
-                  My Applications
-                </NavLink>
-              </li>
+              <>
+                <li>
+                  <NavLink to="/candidate/applications" className="nav-link">
+                    My Applications
+                  </NavLink>
+                </li>
+                <li>
+                  <NavLink to="/candidate/profile" className="nav-link">
+                    Profile &amp; CVs
+                  </NavLink>
+                </li>
+              </>
             )}
             {session.authenticated && session.user?.role === "administrator" && (
               <li>

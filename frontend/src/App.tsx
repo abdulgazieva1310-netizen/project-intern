@@ -1,6 +1,7 @@
+import { Suspense, lazy } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/AppLayout.tsx";
-import { EmptyState, useDocumentTitle } from "./components/ui.tsx";
+import { EmptyState, LoadingState, useDocumentTitle } from "./components/ui.tsx";
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
 import {
@@ -13,7 +14,21 @@ import { CompanyDetailPage } from "./pages/CompanyDetailPage.tsx";
 import { LandingPage } from "./pages/LandingPage.tsx";
 import { VacancyDetailPage } from "./pages/VacancyDetailPage.tsx";
 import { VacancySearchPage } from "./pages/VacancySearchPage.tsx";
-import { WorkspacePlaceholderPage } from "./pages/WorkspacePlaceholderPage.tsx";
+
+const CandidateApplicationsPage = lazy(() =>
+  import("./pages/CandidateApplicationsPage.tsx").then((m) => ({
+    default: m.CandidateApplicationsPage,
+  })),
+);
+const CandidateProfilePage = lazy(() =>
+  import("./pages/CandidateProfilePage.tsx").then((m) => ({ default: m.CandidateProfilePage })),
+);
+const EmployerWorkspacePage = lazy(() =>
+  import("./pages/EmployerWorkspacePage.tsx").then((m) => ({ default: m.EmployerWorkspacePage })),
+);
+const AdminDashboardPage = lazy(() =>
+  import("./pages/AdminDashboardPage.tsx").then((m) => ({ default: m.AdminDashboardPage })),
+);
 
 function NotFoundPage() {
   useDocumentTitle("Page not found");
@@ -37,63 +52,29 @@ function NotFoundPage() {
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route element={<AppLayout />}>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/vacancies" element={<VacancySearchPage />} />
-        <Route path="/vacancies/:vacancyId" element={<VacancyDetailPage />} />
-        <Route path="/companies/:companyId" element={<CompanyDetailPage />} />
+    <Suspense fallback={<LoadingState label="Loading workspace..." />}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/vacancies" element={<VacancySearchPage />} />
+          <Route path="/vacancies/:vacancyId" element={<VacancyDetailPage />} />
+          <Route path="/companies/:companyId" element={<CompanyDetailPage />} />
 
-        <Route path="/auth/sign-in" element={<SignInPage />} />
-        <Route path="/auth/register" element={<RegisterPage />} />
-        <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
-        <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/auth/sign-in" element={<SignInPage />} />
+          <Route path="/auth/register" element={<RegisterPage />} />
+          <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
 
-        {/* Milestone 2 workspace routes (wired so navigation never 404s) */}
-        <Route
-          path="/candidate/applications"
-          element={
-            <WorkspacePlaceholderPage
-              title="Candidate Applications"
-              description="Submit applications with private CVs and track employer status updates."
-              requiredRole="candidate"
-            />
-          }
-        />
-        <Route
-          path="/candidate/profile"
-          element={
-            <WorkspacePlaceholderPage
-              title="Candidate Profile & CVs"
-              description="Manage your private profile, employer visibility, and PDF/DOCX CVs."
-              requiredRole="candidate"
-            />
-          }
-        />
-        <Route
-          path="/employer"
-          element={
-            <WorkspacePlaceholderPage
-              title="Employer Workspace"
-              description="Verify your company, publish moderated vacancies, review applicants, and schedule interviews internally."
-              requiredRole="employer"
-            />
-          }
-        />
-        <Route
-          path="/admin"
-          element={
-            <WorkspacePlaceholderPage
-              title="Administrator Moderation"
-              description="Review employer verifications, moderate pending vacancies, and view platform summaries."
-              requiredRole="administrator"
-            />
-          }
-        />
+          {/* Milestone 2 authenticated workspaces */}
+          <Route path="/candidate/applications" element={<CandidateApplicationsPage />} />
+          <Route path="/candidate/profile" element={<CandidateProfilePage />} />
+          <Route path="/employer" element={<EmployerWorkspacePage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
 
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }
 

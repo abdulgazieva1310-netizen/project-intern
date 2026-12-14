@@ -32,8 +32,17 @@ export function AppLayout() {
             </li>
             {session.authenticated ? (
               session.user?.role === "candidate" ? (
+                <>
+                  <li>
+                    <Link to="/candidate/applications">My Applications</Link>
+                  </li>
+                  <li>
+                    <Link to="/candidate/profile">Profile &amp; CVs</Link>
+                  </li>
+                </>
+              ) : session.user?.role === "administrator" ? (
                 <li>
-                  <Link to="/candidate/applications">My Applications</Link>
+                  <Link to="/admin">Admin Moderation</Link>
                 </li>
               ) : null
             ) : (

@@ -11,6 +11,7 @@ import {
   MapPinIcon,
 } from "../components/Icons.tsx";
 import {
+  Button,
   EmptyState,
   ErrorBanner,
   InlineNotice,
@@ -20,6 +21,7 @@ import {
 } from "../components/ui.tsx";
 import { useAuth } from "../context/AuthContext.tsx";
 import type { PublicVacancyDetail } from "../services/apiTypes.ts";
+import { addCandidateFavorite, removeCandidateFavorite } from "../services/candidateService.ts";
 import { ApiError, formatApiError } from "../services/httpClient.ts";
 import {
   formatDeadlineDate,
@@ -41,6 +43,8 @@ export function VacancyDetailPage() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [savingBookmark, setSavingBookmark] = useState(false);
 
   useDocumentTitle(vacancy ? vacancy.title : "Vacancy Details");
 
@@ -197,12 +201,38 @@ export function VacancyDetailPage() {
                     <ExternalLinkIcon size={15} />
                   </a>
                 ) : isCandidate ? (
-                  <Link
-                    to={`/candidate/applications?apply=${vacancy.id}`}
-                    className="btn btn-primary"
-                  >
-                    Apply with CV
-                  </Link>
+                  <>
+                    <Link
+                      to={`/candidate/applications?apply=${vacancy.id}`}
+                      className="btn btn-primary"
+                    >
+                      Apply with CV
+                    </Link>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={savingBookmark}
+                      aria-pressed={saved}
+                      onClick={async () => {
+                        setSavingBookmark(true);
+                        try {
+                          if (saved) {
+                            await removeCandidateFavorite(vacancy.id);
+                            setSaved(false);
+                          } else {
+                            await addCandidateFavorite(vacancy.id);
+                            setSaved(true);
+                          }
+                        } catch {
+                          // Non-blocking bookmark error
+                        } finally {
+                          setSavingBookmark(false);
+                        }
+                      }}
+                    >
+                      {saved ? "Saved" : "Save"}
+                    </Button>
+                  </>
                 ) : (
                   <Link to="/auth/sign-in" className="btn btn-primary">
                     Sign in to apply

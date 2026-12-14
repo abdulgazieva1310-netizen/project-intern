@@ -1,0 +1,337 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "../App.tsx";
+import { AuthProvider } from "../context/AuthContext.tsx";
+import { ThemeProvider } from "../context/ThemeContext.tsx";
+import type { SessionState } from "../services/apiTypes.ts";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderWithSession(initialEntries: string[], session: SessionState) {
+  return render(
+    <ThemeProvider>
+      <AuthProvider initialSession={session}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe("InternRadar Milestone 2 authenticated workspaces", () => {
+  it("gates employer and admin workspaces cleanly by authentication and role", async () => {
+    const r1 = renderWithSession(["/employer"], { authenticated: false, user: null });
+    expect(await screen.findByRole("heading", { level: 1, name: /employer workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /create employer account/i })).toBeInTheDocument();
+    r1.unmount();
+
+    renderWithSession(["/admin"], {
+      authenticated: true,
+      user: { id: 1, email: "student@example.kz", role: "candidate" },
+    });
+    expect(await screen.findByText(/restricted to/i)).toBeInTheDocument();
+    expect(screen.getByText(/role access required/i)).toBeInTheDocument();
+  });
+
+  it("loads and updates candidate profile, privacy settings, and CV vault", async () => {
+    const profile = {
+      first_name: "Amina",
+      last_name: "Nurlan",
+      headline: "CS student",
+      biography: "Backend enthusiast",
+      city: "Almaty",
+      country: "Kazakhstan",
+      skills: ["Python", "SQL"],
+      education: [],
+      experience: [],
+      links: [],
+      visible_to_employers: false,
+      employer_visible_sections: ["skills"],
+    };
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/candidate/profile/" && (!init?.method || init.method === "GET")) {
+        return jsonResponse(profile);
+      }
+      if (url === "/api/candidate/documents/") {
+        return jsonResponse([
+          {
+            id: 3,
+            filename: "amina_cv.pdf",
+            content_type: "application/pdf",
+            size: 124000,
+            created_at: "2026-12-01T10:00:00Z",
+          },
+        ]);
+      }
+      if (url === "/api/candidate/favorites/") {
+        return jsonResponse({ count: 0, results: [] });
+      }
+      if (url === "/api/candidate/saved-searches/") {
+        return jsonResponse({ count: 0, results: [] });
+      }
+      if (url === "/api/auth/csrf/") {
+        return jsonResponse({ csrfToken: "csrf-prof" });
+      }
+      if (url === "/api/candidate/profile/" && init?.method === "PATCH") {
+        const body = JSON.parse(String(init.body));
+        return jsonResponse({ ...profile, ...body });
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 404);
+    });
+
+    renderWithSession(["/candidate/profile"], {
+      authenticated: true,
+      user: { id: 9, email: "amina@example.kz", role: "candidate" },
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /candidate profile & cvs/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByDisplayValue("Amina")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/skills \(used for fit assessment\)/i), {
+      target: { value: "Django" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("button", { name: /save profile changes/i }));
+
+    expect(await screen.findByText(/profile saved/i)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/candidate/profile/",
+      expect.objectContaining({ method: "PATCH" }),
+    );
+
+    // Switch to CV vault tab
+    fireEvent.click(screen.getByRole("tab", { name: /private cv vault/i }));
+    expect(await screen.findByText("amina_cv.pdf")).toBeInTheDocument();
+  });
+
+  it("submits direct candidate application with CV and accepts pending interview", async () => {
+    const createdApplication = {
+      id: 44,
+      status: "applied",
+      submitted_at: "2026-12-10T10:00:00Z",
+      vacancy: {
+        id: 11,
+        title: "Backend Python Intern",
+        opportunity_type: "internship",
+        experience_required: false,
+        salary_min: "220000",
+        salary_max: "300000",
+        salary_currency: "KZT",
+        city: "Almaty",
+        country: "Kazakhstan",
+        work_format: "on_site",
+        employment_type: "part_time",
+        application_deadline: "2027-01-04",
+        english_requirement: "intermediate",
+        position_count: 2,
+        company: { id: 1, name: "Steppe Digital" },
+      },
+      cv_document: { id: 3, filename: "amina_cv.pdf", content_type: "application/pdf", size: 90000 },
+      portfolio_links: ["https://github.com/amina"],
+      supporting_documents: [],
+    };
+
+    const pendingInterview = {
+      id: 7,
+      application_id: 44,
+      vacancy: { id: 11, title: "Backend Python Intern" },
+      start_at: "2027-01-10T09:00:00Z",
+      end_at: "2027-01-10T09:45:00Z",
+      timezone_name: "Asia/Almaty",
+      response_status: "pending",
+      meeting_url: "https://meet.example.kz/room-1",
+      location: "",
+      notes: "Technical chat",
+      is_cancelled: false,
+      cancelled_at: null,
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/candidate/applications/" && (!init?.method || init.method === "GET")) {
+        return jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] });
+      }
+      if (url === "/api/interviews/") {
+        return jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [pendingInterview],
+        });
+      }
+      if (url === "/api/candidate/documents/") {
+        return jsonResponse([createdApplication.cv_document]);
+      }
+      if (url === "/api/vacancies/11/") {
+        return jsonResponse({
+          ...createdApplication.vacancy,
+          company_id: 1,
+          description: "Build APIs.",
+          required_skills: ["Python", "Django"],
+          company: {
+            id: 1,
+            name: "Steppe Digital",
+            description: "Fintech team",
+            website: "https://steppe.example.kz",
+            size: "51-200",
+            headquarters_city: "Almaty",
+            headquarters_country: "Kazakhstan",
+            locations: [],
+          },
+        });
+      }
+      if (url === "/api/auth/csrf/") {
+        return jsonResponse({ csrfToken: "csrf-app" });
+      }
+      if (url === "/api/candidate/applications/" && init?.method === "POST") {
+        return jsonResponse(createdApplication, 201);
+      }
+      if (url === "/api/interviews/7/respond/" && init?.method === "POST") {
+        return jsonResponse({ ...pendingInterview, response_status: "accepted" });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/candidate/applications?apply=11"], {
+      authenticated: true,
+      user: { id: 9, email: "amina@example.kz", role: "candidate" },
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /apply to backend python intern/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /submit application/i }));
+    expect(await screen.findByText(/application submitted/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /interviews/i }));
+    expect(await screen.findByText(/awaiting your response/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(await screen.findByText("Accepted")).toBeInTheDocument();
+  });
+
+  it("leads employer workspace with Applicants when applications exist and updates applicant status", async () => {
+    const company = {
+      id: 1,
+      name: "Steppe Digital",
+      description: "Fintech team",
+      website: "https://steppe.example.kz",
+      size: "51-200",
+      headquarters_city: "Almaty",
+      headquarters_country: "Kazakhstan",
+      locations: [],
+      membership_role: "owner",
+      can_manage: true,
+      verification_status: "verified",
+      approval_status: "approved",
+    };
+
+    const reviewApp = {
+      id: 55,
+      status: "applied",
+      submitted_at: "2026-12-10T12:00:00Z",
+      vacancy: {
+        id: 11,
+        title: "Backend Python Intern",
+        opportunity_type: "internship",
+        city: "Almaty",
+        country: "Kazakhstan",
+      },
+      candidate_profile: { headline: "4th-year CS student", skills: ["Python", "SQL"] },
+      cv_document: { id: 3, filename: "amina_cv.pdf", content_type: "application/pdf", size: 90000 },
+      portfolio_links: [],
+      supporting_documents: [],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/employer/companies/") return jsonResponse([company]);
+      if (url === "/api/employer/companies/1/vacancies/") return jsonResponse([{ id: 11, title: "Backend Python Intern", description: "APIs", required_skills: ["Python"], opportunity_type: "internship", experience_required: false, salary_min: null, salary_max: null, salary_currency: "", city: "Almaty", country: "Kazakhstan", work_format: "hybrid", employment_type: "full_time", application_deadline: null, english_requirement: "intermediate", position_count: 1, status: "approved", moderation_reason: "", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" }]);
+      if (url === "/api/employer/companies/1/applications/") {
+        return jsonResponse({ count: 1, page: 1, page_size: 20, next: null, previous: null, results: [reviewApp] });
+      }
+      if (url === "/api/interviews/") {
+        return jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] });
+      }
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-emp" });
+      if (url === "/api/employer/companies/1/applications/55/status/" && init?.method === "POST") {
+        return jsonResponse({ id: 55, status: "under_review" });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/employer"], {
+      authenticated: true,
+      user: { id: 2, email: "recruiter@steppetech.kz", role: "employer" },
+    });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Steppe Digital" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /applicants \(1\)/i })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("button", { name: /move to under review/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/updated to "under review"/i)).toBeInTheDocument();
+    });
+  });
+
+  it("loads administrator summary counts and approves a pending vacancy", async () => {
+    let pending = [
+      {
+        id: 21,
+        company_id: 1,
+        company_name: "Steppe Digital",
+        title: "Data Analyst Intern",
+        created_at: "2026-12-10T10:00:00Z",
+        updated_at: "2026-12-10T10:00:00Z",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/admin/dashboard/summary/") {
+        return jsonResponse({
+          users: 12,
+          employers: 3,
+          vacancies: { draft: 1, pending_review: pending.length, approved: 4, rejected: 0, expired: 0 },
+          applications: { applied: 5 },
+        });
+      }
+      if (url === "/api/admin/vacancies/pending/") return jsonResponse(pending);
+      if (url === "/api/admin/employer-verifications/") return jsonResponse([]);
+      if (url.startsWith("/api/admin/dashboard/")) {
+        return jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] });
+      }
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-adm" });
+      if (url === "/api/admin/vacancies/21/approve/" && init?.method === "POST") {
+        pending = [];
+        return jsonResponse({ vacancy_id: 21, status: "approved" });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/admin"], {
+      authenticated: true,
+      user: { id: 1, email: "admin@internradar.kz", role: "administrator" },
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /moderation & platform overview/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Data Analyst Intern")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /approve & publish/i }));
+    expect(await screen.findByText(/vacancy #21 approved and published/i)).toBeInTheDocument();
+  });
+});
