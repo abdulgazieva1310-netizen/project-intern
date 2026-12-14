@@ -24,40 +24,43 @@ export function HeroFitPreview() {
             <div className="preview-role-sub">Alatau Labs · Almaty · Hybrid</div>
           </div>
           <div className="preview-ring" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="64" height="64">
+            <svg viewBox="0 0 76 76" width="76" height="76">
               <circle
-                cx="32"
-                cy="32"
-                r="26"
+                cx="38"
+                cy="38"
+                r="31"
                 fill="none"
                 stroke="var(--border-subtle)"
-                strokeWidth="4.5"
+                strokeWidth="5"
               />
               <circle
-                cx="32"
-                cy="32"
-                r="19"
+                cx="38"
+                cy="38"
+                r="22.5"
                 fill="none"
                 stroke="var(--radar-line)"
                 strokeWidth="1"
-                strokeDasharray="2 3"
+                strokeDasharray="2.5 3.5"
               />
               <circle
-                cx="32"
-                cy="32"
-                r="26"
+                cx="38"
+                cy="38"
+                r="31"
                 fill="none"
                 stroke="var(--accent)"
-                strokeWidth="4.5"
+                strokeWidth="5"
                 strokeLinecap="round"
-                strokeDasharray="163.36"
-                strokeDashoffset="40.84"
-                transform="rotate(-90 32 32)"
+                strokeDasharray="194.78"
+                strokeDashoffset="48.7"
+                transform="rotate(-90 38 38)"
               />
               {/* Precision radar ping on 75% mark */}
-              <circle cx="6" cy="32" r="2.75" fill="var(--accent)" />
+              <circle cx="7" cy="38" r="3.25" fill="var(--accent)" />
             </svg>
-            <span className="preview-ring-label tabular-nums">3/4</span>
+            <div className="preview-ring-center">
+              <span className="preview-ring-label tabular-nums">3/4</span>
+              <span className="preview-ring-sub">skills</span>
+            </div>
           </div>
         </div>
 

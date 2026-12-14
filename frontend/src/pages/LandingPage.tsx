@@ -3,12 +3,15 @@ import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { HeroFitPreview } from "../components/HeroFitPreview.tsx";
 import {
+  ArrowRightIcon,
   BriefcaseIcon,
   BuildingIcon,
+  CheckCircleIcon,
   ChevronRightIcon,
   GlobeIcon,
   GraduationCapIcon,
   SearchIcon,
+  ShieldCheckIcon,
 } from "../components/Icons.tsx";
 import { VacancyCard } from "../components/VacancyCard.tsx";
 import {
@@ -30,12 +33,12 @@ const POPULAR_CATEGORIES = [
 ];
 
 const QUICK_SEARCHES = [
-  { label: "Python", to: "/vacancies?q=Python" },
-  { label: "React", to: "/vacancies?q=React" },
-  { label: "Remote", to: "/vacancies?work_format=remote" },
-  { label: "On-site", to: "/vacancies?work_format=on_site" },
-  { label: "No experience", to: "/vacancies?experience_required=false" },
-];
+  { label: "Python", to: "/vacancies?q=Python", icon: null },
+  { label: "React", to: "/vacancies?q=React", icon: null },
+  { label: "Remote", to: "/vacancies?work_format=remote", icon: "remote" },
+  { label: "On-site", to: "/vacancies?work_format=on_site", icon: "on_site" },
+  { label: "No experience", to: "/vacancies?experience_required=false", icon: "no_exp" },
+] as const;
 
 export function LandingPage() {
   useDocumentTitle("Find your first IT opportunity");
@@ -88,19 +91,51 @@ export function LandingPage() {
     <div>
       {/* Asymmetric hero with architectural radar arcs and custom AI Fit Assessment preview */}
       <section className="hero-canvas" aria-labelledby="main-content">
+        <div className="hero-radar-glow" aria-hidden="true" />
         <svg className="hero-radar-backdrop" viewBox="0 0 640 640" fill="none" aria-hidden="true">
-          <circle cx="380" cy="270" r="105" stroke="currentColor" strokeWidth="1" />
-          <circle cx="380" cy="270" r="185" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
-          <circle cx="380" cy="270" r="265" stroke="currentColor" strokeWidth="1" />
-          <line x1="380" y1="0" x2="380" y2="540" stroke="currentColor" strokeWidth="1" strokeOpacity="0.4" />
-          <line x1="100" y1="270" x2="640" y2="270" stroke="currentColor" strokeWidth="1" strokeOpacity="0.4" />
+          <path
+            d="M360 270 L535 95 A248 248 0 0 1 608 270 Z"
+            fill="currentColor"
+            fillOpacity="0.14"
+          />
+          <circle cx="360" cy="270" r="108" stroke="currentColor" strokeWidth="1" />
+          <circle
+            cx="360"
+            cy="270"
+            r="182"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeDasharray="3 6"
+          />
+          <circle cx="360" cy="270" r="256" stroke="currentColor" strokeWidth="1" />
+          <line
+            x1="360"
+            y1="0"
+            x2="360"
+            y2="540"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.45"
+          />
+          <line
+            x1="90"
+            y1="270"
+            x2="630"
+            y2="270"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeOpacity="0.45"
+          />
+          <circle cx="488" cy="142" r="3.5" fill="currentColor" fillOpacity="0.7" />
+          <circle cx="536" cy="224" r="2.5" fill="currentColor" fillOpacity="0.45" />
         </svg>
 
         <div className="hero-grid">
           <div className="hero-left">
             <div>
               <h1 id="main-content" tabIndex={-1} className="hero-title">
-                Find your first IT opportunity with clarity.
+                Find your first IT opportunity{" "}
+                <span className="hero-title-accent">with clarity.</span>
               </h1>
               <p className="hero-subtitle">
                 Discover verified internships, trainee programs, and junior roles across Kazakhstan
@@ -188,23 +223,35 @@ export function LandingPage() {
               <span className="quick-chip-label">Popular:</span>
               {QUICK_SEARCHES.map((chip) => (
                 <Link key={chip.label} to={chip.to} className="quick-chip">
-                  {chip.label}
+                  {chip.icon === "remote" && <GlobeIcon size={13} className="quick-chip-icon" />}
+                  {chip.icon === "on_site" && (
+                    <BuildingIcon size={13} className="quick-chip-icon" />
+                  )}
+                  {chip.icon === "no_exp" && (
+                    <CheckCircleIcon size={13} className="quick-chip-icon" />
+                  )}
+                  <span>{chip.label}</span>
                 </Link>
               ))}
             </div>
 
             <div className="hero-meta-strip">
+              <span className="hero-trust-primary">
+                <ShieldCheckIcon size={15} />
+                <span>Verified IT employers</span>
+              </span>
+              <span className="hero-trust-secondary">Free for students &amp; graduates</span>
               {totalCount !== null && (
                 <span className="hero-live-indicator tabular-nums">
                   <span className="live-dot" aria-hidden="true" />
                   <span>
-                    {totalCount} approved {totalCount === 1 ? "opening" : "openings"} live
+                    {totalCount} live {totalCount === 1 ? "opening" : "openings"}
                   </span>
                 </span>
               )}
-              <span>Free for students and graduates</span>
               <Link to="/employer" className="hero-employer-link">
-                For employers
+                <span>For employers</span>
+                <ArrowRightIcon size={13} />
               </Link>
             </div>
           </div>

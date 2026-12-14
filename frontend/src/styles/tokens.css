@@ -5,35 +5,35 @@
 :root {
   color-scheme: light dark;
 
-  /* Approved Light Palette — crisp white surfaces, restrained cool tint, ocean anchor */
-  --bg: #f6f8fa;
+  /* Light Palette — crisp near-white canvas, pure white surfaces, rich commercial brand blue */
+  --bg: #fafbfd;
   --surface: #ffffff;
-  --surface-quiet: #fbfcfd;
-  --surface-subtle: #edf2f6;
+  --surface-quiet: #f7f9fc;
+  --surface-subtle: #eff3f7;
   --surface-elevated: #ffffff;
-  --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 92%);
-  --header-bg: rgb(255 255 255 / 88%);
+  --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 95%);
+  --header-bg: rgb(250 251 253 / 88%);
   --text-primary: #172a3a;
   --text-secondary: #4b5f70;
-  --accent: #075985;
-  --accent-hover: #054669;
-  --accent-active: #043957;
+  --accent: #065a9e;
+  --accent-hover: #044982;
+  --accent-active: #033a68;
   --accent-contrast: #ffffff;
-  --accent-soft: #e0f2fe;
-  --accent-tint: rgb(7 89 133 / 11%);
-  --accent-glow: rgb(7 89 133 / 7%);
-  --radar-line: rgb(7 89 133 / 13%);
-  --border: #ccd6de;
-  --border-subtle: #e1e8ee;
-  --border-strong: #93a7b7;
-  --hairline: rgb(23 42 58 / 8%);
+  --accent-soft: #e6f2fc;
+  --accent-tint: rgb(6 90 158 / 12%);
+  --accent-glow: rgb(6 90 158 / 6.5%);
+  --radar-line: rgb(6 90 158 / 15%);
+  --border: #cfd8e1;
+  --border-subtle: #e4eaf0;
+  --border-strong: #94a7b8;
+  --hairline: rgb(23 42 58 / 7%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%234B5F70' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
 
-  /* Elevation — architectural, crisp, non-blurry */
-  --shadow-xs: 0 1px 2px rgb(23 42 58 / 4%);
-  --shadow-sm: 0 1px 3px rgb(23 42 58 / 6%), 0 1px 2px rgb(23 42 58 / 4%);
-  --shadow-md: 0 10px 26px -10px rgb(23 42 58 / 12%), 0 2px 6px rgb(23 42 58 / 4%);
-  --shadow-lg: 0 22px 48px -16px rgb(23 42 58 / 16%), 0 4px 12px rgb(23 42 58 / 5%);
+  /* Elevation — soft, diffused, intentional SaaS shadows */
+  --shadow-xs: 0 1px 2px rgb(15 29 44 / 3.5%);
+  --shadow-sm: 0 2px 6px -1px rgb(15 29 44 / 4.5%), 0 1px 2px rgb(15 29 44 / 3%);
+  --shadow-md: 0 12px 28px -12px rgb(15 29 44 / 9%), 0 2px 6px -1px rgb(15 29 44 / 3.5%);
+  --shadow-lg: 0 24px 52px -18px rgb(6 40 74 / 12%), 0 4px 14px -2px rgb(15 29 44 / 4%);
 
   /* Semantic state tokens (always paired with text/icons, never color alone) */
   --success: #166534;
@@ -47,8 +47,8 @@
   --danger-border: #fca5a5;
 
   /* Harmonized non-gray company monogram tones */
-  --avatar-ocean-bg: #e0f2fe;
-  --avatar-ocean-fg: #075985;
+  --avatar-ocean-bg: #e6f2fc;
+  --avatar-ocean-fg: #065a9e;
   --avatar-emerald-bg: #e3f7eb;
   --avatar-emerald-fg: #145a32;
   --avatar-teal-bg: #dcf4f2;
@@ -104,18 +104,18 @@
     --accent-contrast: #0b1926;
     --accent-soft: #123147;
     --accent-tint: rgb(125 211 252 / 14%);
-    --accent-glow: rgb(125 211 252 / 10%);
-    --radar-line: rgb(125 211 252 / 15%);
+    --accent-glow: rgb(125 211 252 / 8%);
+    --radar-line: rgb(125 211 252 / 16%);
     --border: #506373;
     --border-subtle: #2a3c4c;
     --border-strong: #6d8396;
     --hairline: rgb(241 245 248 / 8%);
     --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23B9C7D1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
 
-    --shadow-xs: 0 1px 2px rgb(0 0 0 / 32%);
-    --shadow-sm: 0 2px 10px rgb(0 0 0 / 36%);
-    --shadow-md: 0 16px 36px -8px rgb(0 0 0 / 54%);
-    --shadow-lg: 0 26px 56px -14px rgb(0 0 0 / 64%);
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 26%);
+    --shadow-sm: 0 2px 10px rgb(0 0 0 / 30%);
+    --shadow-md: 0 14px 32px -10px rgb(0 0 0 / 48%);
+    --shadow-lg: 0 24px 54px -16px rgb(0 0 0 / 56%);
 
     --success: #86efac;
     --success-bg: #112a1f;
@@ -156,18 +156,18 @@
   --accent-contrast: #0b1926;
   --accent-soft: #123147;
   --accent-tint: rgb(125 211 252 / 14%);
-  --accent-glow: rgb(125 211 252 / 10%);
-  --radar-line: rgb(125 211 252 / 15%);
+  --accent-glow: rgb(125 211 252 / 8%);
+  --radar-line: rgb(125 211 252 / 16%);
   --border: #506373;
   --border-subtle: #2a3c4c;
   --border-strong: #6d8396;
   --hairline: rgb(241 245 248 / 8%);
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23B9C7D1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
 
-  --shadow-xs: 0 1px 2px rgb(0 0 0 / 32%);
-  --shadow-sm: 0 2px 10px rgb(0 0 0 / 36%);
-  --shadow-md: 0 16px 36px -8px rgb(0 0 0 / 54%);
-  --shadow-lg: 0 26px 56px -14px rgb(0 0 0 / 64%);
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 26%);
+  --shadow-sm: 0 2px 10px rgb(0 0 0 / 30%);
+  --shadow-md: 0 14px 32px -10px rgb(0 0 0 / 48%);
+  --shadow-lg: 0 24px 54px -16px rgb(0 0 0 / 56%);
 
   --success: #86efac;
   --success-bg: #112a1f;
