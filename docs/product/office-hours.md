@@ -23,6 +23,7 @@ The owner confirmed the premises below. During Office Hours, ATS API integration
 
 - Students and recent IT graduates in Kazakhstan may struggle to find suitable first internships or junior positions because vacancies are scattered, some entry-level roles require experience, and candidates are unsure whether their skills and CVs meet requirements.
 - The proposed first 15 interviews comprise 10 third- or fourth-year IT students and five IT graduates from the last 12 months, initially in Almaty. Participants should have actively searched for an internship or junior IT role in the past six months.
+- The owner confirmed that the planned initial pilot geography is all of Kazakhstan, not a single city. The Almaty focus above describes initial interview recruitment, not a geographic limit on the pilot.
 - The team plans to use personal contacts, university acquaintances, Instagram, Threads, Telegram, and LinkedIn to recruit. Four team members aim to complete five student interviews by December 14, 2026, and all 15 by December 15, 2026. These are targets, not completed interviews.
 - HeadHunter, LinkedIn, and Telegram channels are hypothesized alternatives. The team hypothesizes that consolidated listings and AI-assisted fit and resume guidance could make searches more efficient and personalized. These claims await candidate evidence.
 - The owner envisions a two-sided platform for Kazakhstan. Employers would publish vacancies, review and assess applicants, and invite suitable candidates to interviews. The first proposed employer interviewees are IT recruiters and HR specialists involved in screening and hiring interns and junior developers. No employer interviews have been conducted.
@@ -57,7 +58,7 @@ Cold-start risk: if employer participation and administrator curation produce to
 
 - **Candidates:** observe eligible candidates independently identify a relevant opportunity, assess their fit using vacancy and CV evidence, and make an informed decision about applying. Record completion, time and uncertainty compared with their existing approach.
 - **Employers:** observe recruiters review relevant applicants using the assessment and record whether they shortlist or invite anyone, the screening time, and cases where relevant candidates are missed.
-- These are proposed observable outcomes, not results or approved numerical thresholds. No minimum participant count, improvement threshold, employer interview quota, or continue/change deadline has been agreed. The owner must set these before a pilot decision can be made.
+- These are proposed observable outcomes, not results or approved numerical thresholds. No minimum participant count, improvement threshold, employer interview quota, or continue/change deadline has been agreed. These remain to be set before interpreting pilot results. The later owner decision is conditional on resolving the identified implementation blockers; it does not claim validation or launch readiness has already been achieved.
 - **Continue/change test:** pending owner agreement on the above thresholds and decision date. The planned 15 interviews by December 15 are a research commitment, not evidence that the product has succeeded.
 
 ## Open questions and next steps
@@ -71,7 +72,7 @@ Cold-start risk: if employer participation and administrator curation produce to
 
 ## Stage acceptance check
 
-- First candidate segment and pilot geography: defined as an Almaty interview cohort; the pilot audience and geography remain to be confirmed.
+- First candidate segment and pilot geography: the first interview cohort is recruited initially in Almaty; the owner confirmed the planned pilot geography is all of Kazakhstan. The candidate segment is defined above; final pilot participant selection remains open.
 - Initial vacancy sources: current specification and later CEO-approved ATS direction are documented; technical feasibility remains pending in #60.
 - Evidence and untested assumptions: documented above. No customer interview or product-use evidence is claimed.
 - Observable success criteria: candidate and employer outcomes are identified. Numerical thresholds and a continue/change decision date remain unresolved.
