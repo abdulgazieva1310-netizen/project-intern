@@ -194,7 +194,16 @@ MICROSOFT_GRAPH_TENANT = os.environ.get("MICROSOFT_GRAPH_TENANT", "common")
 MICROSOFT_GRAPH_REDIRECT_URI = os.environ.get(
     "MICROSOFT_GRAPH_REDIRECT_URI", "http://localhost:8000/api/calendar/microsoft/callback/"
 )
-EMAIL_PROVIDER_BACKEND = "resend"
+if DEBUG and os.environ.get("EMAIL_PROVIDER_BACKEND") == "django-test":
+    EMAIL_PROVIDER_BACKEND = "django-test"
+    EMAIL_BACKEND = os.environ.get(
+        "EMAIL_BACKEND", "django.core.mail.backends.locmem.EmailBackend"
+    )
+    if os.environ.get("EMAIL_FILE_PATH"):
+        EMAIL_FILE_PATH = os.environ["EMAIL_FILE_PATH"]
+else:
+    EMAIL_PROVIDER_BACKEND = "resend"
+CELERY_TASK_ALWAYS_EAGER = DEBUG and _env_bool(os.environ, "CELERY_TASK_ALWAYS_EAGER", False)
 DEFAULT_FROM_EMAIL = os.environ.get(
     "RESEND_FROM_EMAIL",
     os.environ.get("DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"),

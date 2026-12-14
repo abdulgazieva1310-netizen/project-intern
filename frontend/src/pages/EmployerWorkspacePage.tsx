@@ -1356,7 +1356,7 @@ function EmployerWorkspaceContent() {
                         >
                           {iv.is_cancelled ? "Cancelled" : `Candidate: ${iv.response_status}`}
                         </StatusBadge>
-                        <span className="text-sm muted">{iv.timezone_name}</span>
+                        <span className="text-sm muted">Scheduled timezone: {iv.timezone_name}</span>
                       </div>
                       <h3 className="card-title" style={{ marginTop: 4 }}>
                         {iv.vacancy.title} · Application #{iv.application_id}
@@ -1364,7 +1364,8 @@ function EmployerWorkspaceContent() {
                       <span className="inline-meta text-sm tabular-nums">
                         <CalendarIcon size={14} />
                         <span>
-                          {formatDateTimeLocal(iv.start_at)} – {formatDateTimeLocal(iv.end_at)}
+                          {formatDateTimeLocal(iv.start_at, undefined, true)} –{" "}
+                          {formatDateTimeLocal(iv.end_at, undefined, true)}
                         </span>
                       </span>
                     </div>

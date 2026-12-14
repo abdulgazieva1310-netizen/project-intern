@@ -290,7 +290,7 @@ class AccountApiTests(TestCase):
             recipient_email=user.email,
             status=EmailDelivery.Status.SENT,
         ).exists())
-        self.assertIn("verify-email", mail.outbox[0].body)
+        self.assertIn("/auth/verify-email?token=", mail.outbox[0].body)
 
     def test_registration_stores_a_password_hash(self):
         response = self.post(
