@@ -112,7 +112,13 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
             <StatusBadge tone="success">No experience required</StatusBadge>
           )}
           {vacancy.source_type === "ats" && vacancy.source_name && (
-            <StatusBadge tone="warning">Source: {vacancy.source_name}</StatusBadge>
+            <StatusBadge tone="warning">
+              {vacancy.source_url?.startsWith("https://") ? (
+                <a href={vacancy.source_url} target="_blank" rel="noopener noreferrer">
+                  Source: {vacancy.source_name}
+                </a>
+              ) : <>Source: {vacancy.source_name}</>}
+            </StatusBadge>
           )}
         </div>
 

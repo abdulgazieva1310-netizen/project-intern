@@ -506,6 +506,17 @@
             "description": "Paginated public vacancy summaries",
             "content": {
               "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/VacancySourceAttribution"
+                      }
+                    }
+                  }
+                },
                 "example": {
                   "count": 1,
                   "page": 1,
@@ -552,7 +563,14 @@
         ],
         "responses": {
           "200": {
-            "description": "Public vacancy and approved company fields"
+            "description": "Public vacancy and approved company fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VacancySourceAttribution"
+                }
+              }
+            }
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -772,6 +790,7 @@
           "Applications"
         ],
         "summary": "Apply to a public vacancy",
+        "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.",
         "security": [
           {
             "sessionCookie": []
@@ -1256,6 +1275,37 @@
     }
   },
   "components": {
+    "schemas": {
+      "VacancySourceAttribution": {
+        "type": "object",
+        "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
+        "properties": {
+          "source_type": {
+            "type": "string",
+            "enum": [
+              "ats",
+              "employer",
+              "curated"
+            ]
+          },
+          "source_name": {
+            "type": "string"
+          },
+          "source_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "last_fetched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "application_delivery_verified": {
+            "type": "boolean",
+            "description": "False for all imported listings."
+          }
+        }
+      }
+    },
     "securitySchemes": {
       "sessionCookie": {
         "type": "apiKey",

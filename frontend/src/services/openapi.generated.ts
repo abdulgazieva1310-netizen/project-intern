@@ -4,6 +4,14 @@
 export const OPENAPI_CONTRACT_VERSION = "3.1.0" as const;
 export const OPENAPI_API_VERSION = "1.0.0" as const;
 
+export type VacancySourceAttribution = {
+  readonly "source_type"?: "ats" | "employer" | "curated";
+  readonly "source_name"?: string;
+  readonly "source_url"?: string;
+  readonly "last_fetched_at"?: string;
+  readonly "application_delivery_verified"?: boolean;
+};
+
 export type SecuritySchemeName = "sessionCookie" | "csrfCookie";
 
 export const WORK_FORMAT_VALUES = ["remote","hybrid","on_site"] as const;

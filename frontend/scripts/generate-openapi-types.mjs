@@ -117,6 +117,8 @@ function renderGeneratedFile(spec) {
 export const OPENAPI_CONTRACT_VERSION = ${JSON.stringify(spec.openapi)} as const;
 export const OPENAPI_API_VERSION = ${JSON.stringify(spec.info?.version ?? "1.0.0")} as const;
 
+export type VacancySourceAttribution = ${tsTypeForSchema(spec.components.schemas.VacancySourceAttribution)};
+
 export type SecuritySchemeName = ${toUnion(securitySchemes)};
 
 export const WORK_FORMAT_VALUES = ${JSON.stringify(workFormats)} as const;

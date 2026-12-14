@@ -56,6 +56,11 @@ OPENAPI_SCHEMA = {
                         "description": "Paginated public vacancy summaries",
                         "content": {
                             "application/json": {
+                                "schema": {"type": "object", "properties": {
+                                    "results": {"type": "array", "items": {
+                                        "$ref": "#/components/schemas/VacancySourceAttribution"
+                                    }}
+                                }},
                                 "example": {
                                     "count": 1,
                                     "page": 1,
@@ -79,7 +84,7 @@ OPENAPI_SCHEMA = {
                 },
             }
         },
-        "/api/vacancies/{vacancy_id}/": {"get": {"tags": ["Vacancies"], "summary": "Get public vacancy details", "security": [], "parameters": [{"$ref": "#/components/parameters/VacancyId"}], "responses": {"200": {"description": "Public vacancy and approved company fields"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
+        "/api/vacancies/{vacancy_id}/": {"get": {"tags": ["Vacancies"], "summary": "Get public vacancy details", "security": [], "parameters": [{"$ref": "#/components/parameters/VacancyId"}], "responses": {"200": {"description": "Public vacancy and approved company fields", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VacancySourceAttribution"}}}}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/candidate/profile/": {
             "get": {
                 "tags": ["Candidate"],
@@ -194,7 +199,7 @@ OPENAPI_SCHEMA = {
                 },
             }
         },
-        "/api/candidate/applications/": {"get": {"tags": ["Applications"], "summary": "List own applications", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated applications, CV metadata, and status"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Applications"], "summary": "Apply to a public vacancy", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"vacancy_id": 7, "cv_document_id": 3, "portfolio_links": [], "supporting_document_ids": []}}}}, "responses": {"201": {"description": "Application created"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "409": {"description": "Duplicate application"}}}},
+        "/api/candidate/applications/": {"get": {"tags": ["Applications"], "summary": "List own applications", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated applications, CV metadata, and status"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Applications"], "summary": "Apply to a public vacancy", "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"vacancy_id": 7, "cv_document_id": 3, "portfolio_links": [], "supporting_document_ids": []}}}}, "responses": {"201": {"description": "Application created"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "409": {"description": "Duplicate application"}}}},
         "/api/candidate/applications/{application_id}/": {"get": {"tags": ["Applications"], "summary": "Read own application and status history", "security": [{"sessionCookie": []}], "parameters": [{"name": "application_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "Application details and ordered history"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/candidate/documents/": {"get": {"tags": ["Candidate"], "summary": "List own document metadata", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Private document metadata; file bytes are not included"}}}, "post": {"tags": ["Candidate"], "summary": "Upload a private CV or supporting document", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "responses": {"201": {"description": "Document metadata"}, "400": {"$ref": "#/components/responses/ValidationError"}}}},
         "/api/candidate/favorites/": {"get": {"tags": ["Candidate"], "summary": "List saved vacancies", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Own saved vacancies"}}}},
@@ -209,6 +214,19 @@ OPENAPI_SCHEMA = {
         "/api/admin/dashboard/vacancies/": {"get": {"tags": ["Admin"], "summary": "List vacancies and moderation states for administrators", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated minimal vacancy and company summaries"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
     },
     "components": {
+        "schemas": {
+            "VacancySourceAttribution": {
+                "type": "object",
+                "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
+                "properties": {
+                    "source_type": {"type": "string", "enum": ["ats", "employer", "curated"]},
+                    "source_name": {"type": "string"},
+                    "source_url": {"type": "string", "format": "uri"},
+                    "last_fetched_at": {"type": "string", "format": "date-time"},
+                    "application_delivery_verified": {"type": "boolean", "description": "False for all imported listings."},
+                },
+            },
+        },
         "securitySchemes": {
             "sessionCookie": {"type": "apiKey", "in": "cookie", "name": "sessionid", "description": "Django session cookie issued by sign-in."},
             "csrfCookie": {"type": "apiKey", "in": "cookie", "name": "csrftoken", "description": "Send the matching value in the X-CSRFToken header for unsafe requests."},

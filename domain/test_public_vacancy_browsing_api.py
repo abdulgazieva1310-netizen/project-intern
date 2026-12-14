@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from domain.models import Company, User, Vacancy
+from domain.models import Company, User, Vacancy, VacancySource
 
 
 class PublicVacancyBrowsingAPITests(TestCase):
@@ -25,6 +25,26 @@ class PublicVacancyBrowsingAPITests(TestCase):
             verification_status=Company.VerificationStatus.VERIFIED,
             approval_status=Company.ApprovalStatus.APPROVED,
         )
+
+    def test_import_requires_permission_and_active_listing(self):
+        source = VacancySource.objects.create(
+            company=self.company, created_by=self.employer, provider="greenhouse",
+            url="https://boards-api.greenhouse.io/v1/boards/demo/jobs?content=true",
+        )
+        row = self.make_vacancy(source=source, source_url="https://job-boards.greenhouse.io/demo/jobs/1")
+        detail = f"/api/vacancies/{row.pk}/"
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        source.permission_verified_at = source.last_fetched_at = timezone.now()
+        source.save()
+        for data in (self.client.get(detail).data, self.client.get("/api/vacancies/").data["results"][0]):
+            self.assertEqual(data["source_type"], "ats")
+            self.assertEqual(data["source_name"], "Greenhouse")
+            self.assertEqual(data["source_url"], row.source_url)
+            self.assertFalse(data["application_delivery_verified"])
+            self.assertNotIn("created_by", data)
+        row.source_active = False
+        row.save()
+        self.assertEqual(self.client.get(detail).status_code, 404)
 
     def make_vacancy(self, **overrides):
         fields = {
