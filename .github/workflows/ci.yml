@@ -125,6 +125,7 @@ jobs:
           docker compose -f compose.yaml -f compose.e2e.yaml exec -T \
             -e E2E_PASSWORD="$E2E_PASSWORD" api \
             python manage.py seed_e2e --run-id "ci-${GITHUB_RUN_ID:-local}" > e2e/.seed.json
+          node -e "JSON.parse(require('fs').readFileSync('e2e/.seed.json', 'utf8'))"
       - name: Run Playwright E2E tests
         working-directory: e2e
         run: npm test
