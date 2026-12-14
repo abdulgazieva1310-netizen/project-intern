@@ -55,6 +55,14 @@ uv run python manage.py runserver
 The public health endpoint is available at `http://127.0.0.1:8000/api/health/`
 and returns `{"status":"ok"}`.
 
+## Specifications and documentation
+
+- [Product Requirements (PRD)](./docs/specs/PRD.md) — MVP scope, status matrix, and acceptance criteria
+- [Architecture](./docs/specs/ARCHITECTURE.md) — system context, backend modules, workflows, and deployment shape
+- [Data Model](./docs/specs/DATA_MODEL.md) — entities, relations, constraints, and Mermaid ER diagram
+- [Architecture Decision Records (ADRs)](./docs/adr/README.md) — recorded architectural decisions
+- [Product Review Summary](./docs/product/review-changes.md) — consolidated gstack review decisions (#40)
+
 ## Client and deployment
 
 The client is maintained separately from this repository. Configure its public
@@ -63,11 +71,13 @@ See [deployment and recovery guidance](./_docs/operations.md) before deploying
 an environment or planning a restore.
 
 The [public vacancy search contract](./_docs/public-vacancy-search.md)
-documents the available filter parameters for client implementations.
+documents the backend filter parameters (basic filters are in the MVP; advanced
+filter UI is deferred to post-MVP per #40).
 The core API contract is available at `/api/openapi.json` in development; see
 [API documentation](./_docs/api.md) for session authentication, CSRF, pagination,
 and error behavior.
-Calendar setup instructions are available for [Google](./_docs/google-calendar.md)
+Historical backend setup instructions for external calendar sync (deferred to
+post-MVP per #40) are preserved for [Google](./_docs/google-calendar.md)
 and [Microsoft](./_docs/microsoft-calendar.md) OAuth integrations.
 
 ## Container image

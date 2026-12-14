@@ -19,3 +19,11 @@ Rules
   run `export_openapi` and commit `openapi.yaml` in the same PR
 - A new filter or ordering on a large table needs an index; check it with `EXPLAIN ANALYZE`
   on the seeded load-test data (`docs/load-testing/REPORT.md` has examples)
+
+Specs
+
+- `docs/specs/PRD.md` - product requirements, MVP vs. post-MVP status, and acceptance criteria
+- `docs/specs/ARCHITECTURE.md` - technical architecture, modules, workflows, and open decisions
+- `docs/specs/DATA_MODEL.md` - relational schema, constraints, and ER diagram from `domain/models.py`
+- `docs/adr/README.md` - Architecture Decision Records (`docs/adr/0001-*.md` …)
+- `docs/product/review-changes.md` - approved gstack review decisions (#40)

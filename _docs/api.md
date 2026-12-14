@@ -39,8 +39,11 @@ and response shapes for the core routes and shared error responses.
 
 - Auth: `/api/auth/*`
 - Public vacancies and search: `/api/vacancies/`, `/api/vacancies/{id}/`
-- Candidate profile and documents: `/api/candidate/profile/`,
+- Candidate profile and documents: `/api/candidate/profile/` (`GET`, `PATCH`),
   `/api/candidate/documents/`
+- Candidate–vacancy advisory matching:
+  `POST /api/candidate/vacancies/{vacancy_id}/match/` (session + CSRF,
+  candidate role, throttled)
 - Candidate applications and saved vacancies: `/api/candidate/applications/`,
   `/api/candidate/favorites/`
 - Saved search criteria: `/api/candidate/saved-searches/` (candidate-owned CRUD;

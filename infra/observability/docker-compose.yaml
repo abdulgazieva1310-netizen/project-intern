@@ -1,0 +1,20 @@
+# Local observability stack (#69): OpenTelemetry Collector + Prometheus + Tempo
+# + Loki + Grafana in one image, with the InternRadar dashboard and alerts.
+#
+#   docker compose -f infra/observability/docker-compose.yaml up -d
+#   OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 uv run python manage.py runserver
+#   open http://localhost:3000  (Dashboards > InternRadar)
+services:
+  lgtm:
+    image: grafana/otel-lgtm:0.11.10
+    ports:
+      - "3000:3000"   # Grafana
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-unset}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-unset}
+    volumes:
+      - ./grafana/dashboards:/var/lib/internradar-dashboards:ro
+      - ./grafana/provisioning/dashboards/internradar.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/internradar.yaml:ro
+      - ./grafana/provisioning/alerting/internradar.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/internradar.yaml:ro

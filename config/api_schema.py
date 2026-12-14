@@ -28,9 +28,172 @@ OPENAPI_SCHEMA = {
         "/api/auth/verification/confirm/": {"post": {"tags": ["Auth"], "summary": "Consume email verification token", "security": [{"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"token": "one-time-token"}}}}, "responses": {"200": {"description": "Email verified"}, "400": {"$ref": "#/components/responses/ValidationError"}}}},
         "/api/auth/password-reset/request/": {"post": {"tags": ["Auth"], "summary": "Request password reset message", "security": [{"csrfCookie": []}], "requestBody": {"content": {"application/json": {"example": {"email": "person@example.test"}}}}, "responses": {"200": {"description": "Generic response that does not disclose account existence"}, "429": {"$ref": "#/components/responses/RateLimited"}}}},
         "/api/auth/password-reset/confirm/": {"post": {"tags": ["Auth"], "summary": "Set password with a reset token", "security": [{"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"token": "one-time-token", "password": "new strong password"}}}}, "responses": {"200": {"description": "Password reset"}, "400": {"$ref": "#/components/responses/ValidationError"}}}},
-        "/api/vacancies/": {"get": {"tags": ["Vacancies"], "summary": "Search public approved vacancies", "security": [], "parameters": [{"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}}, {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}, {"name": "q", "in": "query", "schema": {"type": "string"}}, {"name": "country", "in": "query", "schema": {"type": "string"}}, {"name": "city", "in": "query", "schema": {"type": "string"}}, {"name": "work_format", "in": "query", "schema": {"type": "string", "enum": ["remote", "hybrid", "onsite"]}}, {"name": "opportunity_type", "in": "query", "schema": {"type": "string"}}, {"name": "employment_type", "in": "query", "schema": {"type": "string"}}, {"name": "experience_required", "in": "query", "schema": {"type": "boolean"}}, {"name": "salary_min", "in": "query", "schema": {"type": "number"}}, {"name": "salary_max", "in": "query", "schema": {"type": "number"}}, {"name": "salary_currency", "in": "query", "schema": {"type": "string", "minLength": 3, "maxLength": 3}}, {"name": "skills", "in": "query", "description": "Repeat this parameter or provide comma-separated skill names; all requested skills must match.", "schema": {"type": "array", "items": {"type": "string"}}}, {"name": "deadline_from", "in": "query", "schema": {"type": "string", "format": "date"}}, {"name": "deadline_to", "in": "query", "schema": {"type": "string", "format": "date"}}, {"name": "english_requirement", "in": "query", "schema": {"type": "string"}}], "responses": {"200": {"description": "Paginated public vacancy summaries", "content": {"application/json": {"example": {"count": 1, "page": 1, "page_size": 20, "next": None, "previous": None, "results": [{"id": 7, "title": "Junior developer", "company": {"id": 2, "name": "Example Co"}}]}}}}, "400": {"$ref": "#/components/responses/ValidationError"}}}},
+        "/api/vacancies/": {
+            "get": {
+                "tags": ["Vacancies"],
+                "summary": "Search public approved vacancies",
+                "security": [],
+                "parameters": [
+                    {"name": "page", "in": "query", "schema": {"type": "integer", "default": 1}},
+                    {"name": "page_size", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+                    {"name": "q", "in": "query", "schema": {"type": "string"}},
+                    {"name": "country", "in": "query", "schema": {"type": "string"}},
+                    {"name": "city", "in": "query", "schema": {"type": "string"}},
+                    {"name": "work_format", "in": "query", "schema": {"type": "string", "enum": ["remote", "hybrid", "on_site"]}},
+                    {"name": "opportunity_type", "in": "query", "schema": {"type": "string", "enum": ["internship", "trainee", "junior"]}},
+                    {"name": "employment_type", "in": "query", "schema": {"type": "string", "enum": ["full_time", "part_time"]}},
+                    {"name": "experience_required", "in": "query", "schema": {"type": "boolean"}},
+                    {"name": "salary_min", "in": "query", "schema": {"type": "number"}},
+                    {"name": "salary_max", "in": "query", "schema": {"type": "number"}},
+                    {"name": "salary_currency", "in": "query", "schema": {"type": "string", "minLength": 3, "maxLength": 3}},
+                    {"name": "skills", "in": "query", "description": "Repeat this parameter or provide comma-separated skill names; all requested skills must match.", "schema": {"type": "array", "items": {"type": "string"}}},
+                    {"name": "deadline_from", "in": "query", "schema": {"type": "string", "format": "date"}},
+                    {"name": "deadline_to", "in": "query", "schema": {"type": "string", "format": "date"}},
+                    {"name": "english_requirement", "in": "query", "schema": {"type": "string", "enum": ["none", "basic", "intermediate", "advanced", "fluent"]}},
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paginated public vacancy summaries",
+                        "content": {
+                            "application/json": {
+                                "example": {
+                                    "count": 1,
+                                    "page": 1,
+                                    "page_size": 20,
+                                    "next": None,
+                                    "previous": None,
+                                    "results": [{
+                                        "id": 7,
+                                        "title": "Junior developer",
+                                        "opportunity_type": "junior",
+                                        "work_format": "on_site",
+                                        "employment_type": "full_time",
+                                        "company": {"id": 2, "name": "Example Co"},
+                                    }],
+                                }
+                            }
+                        },
+                    },
+                    "400": {"$ref": "#/components/responses/ValidationError"},
+                    "429": {"$ref": "#/components/responses/RateLimited"},
+                },
+            }
+        },
         "/api/vacancies/{vacancy_id}/": {"get": {"tags": ["Vacancies"], "summary": "Get public vacancy details", "security": [], "parameters": [{"$ref": "#/components/parameters/VacancyId"}], "responses": {"200": {"description": "Public vacancy and approved company fields"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
-        "/api/candidate/profile/": {"get": {"tags": ["Candidate"], "summary": "Read own candidate profile", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Private profile for the signed-in candidate"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "403": {"$ref": "#/components/responses/Forbidden"}}}, "put": {"tags": ["Candidate"], "summary": "Update own candidate profile", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"skills": ["Python"], "city": "Almaty"}}}}, "responses": {"200": {"description": "Updated private profile"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}},
+        "/api/candidate/profile/": {
+            "get": {
+                "tags": ["Candidate"],
+                "summary": "Read own candidate profile",
+                "security": [{"sessionCookie": []}],
+                "responses": {
+                    "200": {"description": "Private profile for the signed-in candidate"},
+                    "401": {"$ref": "#/components/responses/Unauthenticated"},
+                    "403": {"$ref": "#/components/responses/Forbidden"},
+                },
+            },
+            "patch": {
+                "tags": ["Candidate"],
+                "summary": "Partially update own candidate profile",
+                "description": (
+                    "Partially updates the authenticated, email-verified candidate's profile. "
+                    "Omitted fields are preserved. Requires an authenticated candidate session "
+                    "cookie and a valid X-CSRFToken header."
+                ),
+                "security": [{"sessionCookie": [], "csrfCookie": []}],
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "example": {"skills": ["Python"], "city": "Almaty"},
+                        }
+                    },
+                },
+                "responses": {
+                    "200": {"description": "Updated private profile"},
+                    "400": {"$ref": "#/components/responses/ValidationError"},
+                    "401": {"$ref": "#/components/responses/Unauthenticated"},
+                    "403": {"$ref": "#/components/responses/Forbidden"},
+                },
+            },
+        },
+        "/api/candidate/vacancies/{vacancy_id}/match/": {
+            "post": {
+                "tags": ["Candidate"],
+                "summary": "Evaluate advisory skills match against a public vacancy",
+                "description": (
+                    "Compares the signed-in candidate's listed profile skills against the target "
+                    "public vacancy's required_skills and returns an advisory comparison. Private "
+                    "candidate profile fields and CV bytes are not exposed or sent to the baseline "
+                    "matcher. Falls back to deterministic rule-based comparison when the AI provider "
+                    "is unavailable or returns invalid output. Evidence-backed CV assessment fields "
+                    "will extend this contract additively in #78."
+                ),
+                "security": [{"sessionCookie": [], "csrfCookie": []}],
+                "parameters": [{"$ref": "#/components/parameters/VacancyId"}],
+                "requestBody": {
+                    "required": False,
+                    "description": "Optional empty JSON object for the baseline profile-skills matcher.",
+                    "content": {
+                        "application/json": {
+                            "schema": {"type": "object"},
+                            "example": {},
+                        }
+                    },
+                },
+                "responses": {
+                    "200": {
+                        "description": "Advisory skills comparison with AI or deterministic rule-based source",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "match_level",
+                                        "matched_skills",
+                                        "skill_gaps",
+                                        "explanation",
+                                        "source",
+                                        "notice",
+                                    ],
+                                    "properties": {
+                                        "match_level": {
+                                            "type": "string",
+                                            "enum": ["strong", "moderate", "developing", "insufficient_data"],
+                                        },
+                                        "matched_skills": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "skill_gaps": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
+                                        "explanation": {"type": "string"},
+                                        "source": {
+                                            "type": "string",
+                                            "enum": ["ai", "rule_based"],
+                                        },
+                                        "notice": {"type": "string"},
+                                    },
+                                },
+                                "example": {
+                                    "match_level": "moderate",
+                                    "matched_skills": ["Python"],
+                                    "skill_gaps": ["Django"],
+                                    "explanation": "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
+                                    "source": "rule_based",
+                                    "notice": "This skills comparison is advisory and is not a hiring prediction.",
+                                },
+                            }
+                        },
+                    },
+                    "401": {"$ref": "#/components/responses/Unauthenticated"},
+                    "403": {"$ref": "#/components/responses/Forbidden"},
+                    "404": {"$ref": "#/components/responses/NotFound"},
+                    "429": {"$ref": "#/components/responses/RateLimited"},
+                },
+            }
+        },
         "/api/candidate/applications/": {"get": {"tags": ["Applications"], "summary": "List own applications", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated applications, CV metadata, and status"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Applications"], "summary": "Apply to a public vacancy", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"vacancy_id": 7, "cv_document_id": 3, "portfolio_links": [], "supporting_document_ids": []}}}}, "responses": {"201": {"description": "Application created"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "409": {"description": "Duplicate application"}}}},
         "/api/candidate/applications/{application_id}/": {"get": {"tags": ["Applications"], "summary": "Read own application and status history", "security": [{"sessionCookie": []}], "parameters": [{"name": "application_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "Application details and ordered history"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/candidate/documents/": {"get": {"tags": ["Candidate"], "summary": "List own document metadata", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Private document metadata; file bytes are not included"}}}, "post": {"tags": ["Candidate"], "summary": "Upload a private CV or supporting document", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "responses": {"201": {"description": "Document metadata"}, "400": {"$ref": "#/components/responses/ValidationError"}}}},

@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: InternRadar
+    type: file
+    folder: InternRadar
+    options:
+      path: /var/lib/internradar-dashboards

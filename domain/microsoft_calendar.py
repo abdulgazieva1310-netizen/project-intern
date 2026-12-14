@@ -19,6 +19,8 @@ from domain.google_calendar import GoogleCalendarError, _decrypt_credentials, _e
 from domain.models import CalendarConnection, CalendarEventLink, Interview
 
 
+from config.telemetry import provider_calls
+
 logger = logging.getLogger(__name__)
 MICROSOFT_OAUTH_SESSION_KEY = "microsoft_calendar_oauth_state"
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
@@ -297,6 +299,7 @@ def sync_interview(connection_id, interview_id):
         if error.status in (408, 429, 500, 502, 503, 504) or error.code == "provider_unavailable":
             raise
         logger.warning("Microsoft Calendar interview sync failed (connection=%s, code=%s)", connection.pk, error.code)
+        provider_calls.add(1, {"provider": "microsoft_graph", "outcome": "error", "code": error.code})
 
 
 @shared_task(bind=True, name="domain.sync_microsoft_calendar_interview", max_retries=5)
