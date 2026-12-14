@@ -102,6 +102,15 @@ class SkillsMatchingServiceTests(TestCase):
         self.assertEqual(result["source"], "ai")
 
 
+    @override_settings(OPENAI_API_KEY="chaos-drill", OPENAI_BASE_URL="http://127.0.0.1:9500/v1/")
+    def test_base_url_setting_points_the_client_at_another_endpoint(self):
+        with patch("domain.skills_matching.urlopen", side_effect=OSError("refused")) as urlopen:
+            result = match_candidate_to_vacancy(["Python"], ["Python", "SQL"])
+
+        self.assertEqual(urlopen.call_args.args[0].full_url, "http://127.0.0.1:9500/v1/responses")
+        self.assertEqual(result["source"], "rule_based")
+
+
 class CandidateVacancyMatchingAPITests(TestCase):
     def setUp(self):
         cache.clear()

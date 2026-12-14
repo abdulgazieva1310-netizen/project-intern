@@ -69,6 +69,12 @@ export function apply() {
     const vacancyId = pick(ids);
     get(`/api/vacancies/${vacancyId}/`, 'vacancy detail');
     think();
+    // "Check my fit": AI skills match (OpenAI, or the fake provider in chaos drills).
+    // Skipped unless MATCH=1, so ordinary load runs never call a metered API.
+    if (__ENV.MATCH === '1') {
+      send('POST', `/api/candidate/vacancies/${vacancyId}/match/`, {}, token, 'skills match');
+      think();
+    }
     // 409 = already applied earlier in the run; that is a valid answer, not an error.
     send('POST', '/api/candidate/applications/', { vacancy_id: vacancyId, cv_document_id: cvId },
       token, 'application create', [201, 409]);

@@ -32,6 +32,7 @@ User simulation for InternRadar with [k6](https://grafana.com/docs/k6/latest/).
 | `SESSION_SECONDS` | 120 | average visit length W in Little's Law |
 | `REQUESTS_PER_SESSION` | 9 | average requests per visit, for the target RPS |
 | `THINK_SCALE` | 1 | multiplies think time; 0.25 keeps the same visits/s and RPS with 4x fewer open sessions on the load generator |
+| `MATCH` | off | `1` adds the AI "check my fit" call to the apply persona (use with the fake provider, `infra/chaos/`) |
 | `PEAK_FACTOR` | 1 | multiplies the arrival rate for spike tests |
 | `BASE_URL` | `http://localhost:8000` | API under test |
 | `FRONTEND_URL` | `http://localhost:5173` | frontend for `browser.js` |

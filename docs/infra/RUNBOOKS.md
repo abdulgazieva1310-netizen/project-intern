@@ -1,7 +1,10 @@
 # Runbooks
 
 One section per Grafana alert in `infra/observability/grafana/provisioning/alerting/internradar.yaml`.
-Each alert links here by anchor. Chaos drills and postmortems (#72) extend this file.
+Each alert links here by anchor. The game day (`chaos-game-day.md`) tested the first four.
+
+Top failure modes covered: API down, 5xx errors, slow API, AI provider down, Redis down,
+database connections exhausted.
 
 ## high-5xx-rate
 
@@ -31,3 +34,42 @@ Each alert links here by anchor. Chaos drills and postmortems (#72) extend this 
 2. `kubectl -n internradar logs <pod> --previous` for the crash reason.
 3. If pods are running, the collector may be unreachable: check `OTEL_EXPORTER_OTLP_ENDPOINT` and `curl https://<api host>/api/health/`.
 4. Roll back the last release if it started after a deploy.
+
+## ai-provider-down
+
+**Alert:** AI matching degraded: more than 50% of OpenAI calls fall back for 30 seconds.
+
+Users still get a rule-based match (`"source": "rule_based"`), so this is a warning, not an outage.
+
+1. Check the provider's status page and the `openai fallback` series in "External providers".
+2. Logs: `{service_name="internradar-api"} |= "AI skills matching used fallback"`; the `code` says
+   why (`provider_http_503`, `provider_http_429`, `provider_unavailable`, `invalid_provider_response`).
+3. `429` or `insufficient_quota`: check the billing limit; do not raise it without the team.
+4. Nothing to roll back unless a deploy changed the prompt or model (`OPENAI_MODEL`).
+5. Drill: game day scenario 2.
+
+## redis-down
+
+**Symptom:** e-mails stop going out, the worker logs `Cannot connect to redis`, `EmailDelivery`
+rows stay `pending`. Requests keep working (fixed in postmortem-01).
+
+1. `kubectl -n prod get pods` for the worker; check the managed Redis/Valkey status.
+2. When Redis is back the worker reconnects by itself; check it with
+   `kubectl -n prod logs deploy/internradar-worker | tail`.
+3. Count stuck e-mails: `SELECT count(*) FROM domain_emaildelivery WHERE status = 'pending' AND created_at < now() - interval '10 minutes';`
+   Re-sending them is an open action item in postmortem-01.
+4. Drill: game day scenario 3.
+
+## db-connections
+
+**Symptom:** 5xx with `too many connections` or `query_wait_timeout` in the API logs, p95 rising
+on every route at once.
+
+1. PgBouncer prints a stats line every minute: `kubectl -n prod logs deploy/internradar-pgbouncer | grep stats | tail`.
+   A `wait` well above 0 us means clients queue for a server connection: the pool is too small.
+2. Database side: `SELECT state, count(*) FROM pg_stat_activity GROUP BY 1;` Long `idle in transaction`
+   sessions point to a stuck job.
+3. Raise `pgbouncer.defaultPoolSize` only while `defaultPoolSize` x PgBouncer replicas stays under the
+   plan's connection limit; otherwise move to a bigger database plan.
+4. Pooling setup and load evidence: `infra/helm/README.md`.
+
