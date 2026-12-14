@@ -1,0 +1,2 @@
+# Local interrupted and exploratory runs stay private; reviewed traces are force-added to a PR.
+*.json
