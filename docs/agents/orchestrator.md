@@ -8,6 +8,8 @@
 stateDiagram-v2
     [*] --> Intake
     Intake --> PM: accepted
+    Intake --> AwaitingClarification: question for requester
+    Intake --> Rejected: unsafe or out of scope
     PM --> EngReview: plan
     EngReview --> Dev: approved
     EngReview --> Escalate: blocked

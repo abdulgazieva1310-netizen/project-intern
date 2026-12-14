@@ -1,7 +1,7 @@
 """The allowed workflow edges for a run."""
 
 TRANSITIONS = {
-    "intake": {"pass": "pm", "fail": "escalate"},
+    "intake": {"pass": "pm", "clarify": "awaiting_clarification", "reject": "rejected", "fail": "escalate"},
     "pm": {"pass": "eng_review", "fail": "escalate"},
     "eng_review": {"pass": "dev", "fail": "escalate"},
     "dev": {"pass": "qa", "fail": "escalate"},
