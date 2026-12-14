@@ -10,10 +10,17 @@
 
 The CronJob copy exists so the data survives even if the database provider account is lost,
 and so a restore can be rehearsed anywhere. It connects to Postgres directly, not through PgBouncer,
-runs as a non-root user on a read-only file system, and checks the dump with `pg_restore --list`
-before uploading it. Storage credentials come from the app Secret
-(`BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`);
-none are in Git.
+runs as a non-root user on a read-only file system, verifies the server certificate
+(`sslmode=verify-full` with the provider's CA from the `database.caSecret` Secret), and checks the
+dump with `pg_restore --list` before uploading it. Next to each dump it uploads a `.manifest`:
+the row count of every table, the index count and the last `domain` migration, read in the same
+snapshot as the dump (`pg_export_snapshot` + `pg_dump --snapshot`). A restore is checked against
+that manifest, so it does not need the original database. The dump container gets only
+`DB_HOST`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` from the app Secret, the uploader only
+`BACKUP_S3_ENDPOINT`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID` and
+`BACKUP_S3_SECRET_ACCESS_KEY`; none are in Git. The prefix is validated (in the chart and again in
+the script), old dumps are pruned only after the new one is stored, and a failed prune fails the
+job so it shows up as a failed Job.
 
 Targets: **RPO 24 h** from the dump alone (seconds with the provider's PITR), **RTO under 15 minutes**
 for the dump path (see the timings below plus redeploying the app).
@@ -83,7 +90,9 @@ the time stays in minutes.
    - Seconds-level loss (bad migration, deleted rows): the provider's point-in-time restore into a
      **new** cluster, then point the `DB_HOST` in the Secret at it.
    - Provider unavailable or account lost: run `infra/backup/restore-drill.sh` with
-     `KEEP_SCRATCH=1` and `SCRATCH_DB=internradar` against the new server.
+     `KEEP_SCRATCH=1` and `TARGET_DB=internradar` against the new server. It needs only the
+     backup bucket and the new server; it exits non-zero if a table is missing or any row count,
+     the index count or the migration differs from the manifest.
 3. `helm upgrade` runs migrations (pre-upgrade hook), then scale back up. The HPA takes over.
 4. Check `/api/health/`, the Grafana dashboard, and one search and one sign-in by hand.
 5. Write a postmortem (`docs/infra/`), even for a drill that went wrong.
@@ -93,8 +102,24 @@ the time stays in minutes.
 Run the drill again after each schema change that touches a large table and at least once a month:
 
 ```bash
-PGHOST=... PGUSER=... PGPASSWORD=... SOURCE_DB=internradar \
+PGHOST=... PGUSER=... PGPASSWORD=... \
 BACKUP_S3_ENDPOINT=... BACKUP_S3_BUCKET=... BACKUP_S3_ACCESS_KEY_ID=... \
 BACKUP_S3_SECRET_ACCESS_KEY=... BACKUP_PREFIX=db-backups/prod \
 infra/backup/restore-drill.sh
 ```
+
+## Re-check after review, 14 Dec 2026 (PR #93)
+
+Run in Docker with the scripts rendered from the chart (`values-prod.yaml`), Postgres 16 with TLS
+(self-signed CA mounted as `database.caSecret`), MinIO and the pinned PgBouncer image:
+
+| Check | Result |
+|---|---|
+| Dump while another session inserted 80,000 rows | manifest and restore both say 93,200 vacancies: one snapshot |
+| Original database stopped, restore into a fresh server | all 3 tables, 4 indexes and `0017_vacancy_search_indexes` match, exit 0 |
+| Manifest edited (one count +1, index count +1, an extra table) | `DIFFERS` x2, `MISSING` x1, exit 1 |
+| `BACKUP_PREFIX=../prod` | uploader refuses, exit 1; `helm template --set backup.prefix=../x` fails too |
+| Prune fails (bad retention value) | dump uploaded, job exits 1 with a message |
+| PgBouncer `verify-full` with the right CA / another CA | query works / `certificate verify failed`, no connection |
+| SIGTERM during a 6 s query | new connections refused, the query finished, PgBouncer exited after 5.5 s |
+| `pgbouncer.defaultPoolSize=20` in prod | `helm template` fails: 2 x 22 = 44 connections, plan leaves 20 |

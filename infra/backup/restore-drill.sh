@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# Restore drill (#71): download the newest dump, restore it into a scratch database,
-# compare row counts with the source and print how long each step took.
+# Restore drill and disaster restore (#71): download the newest dump and its
+# manifest, restore into a database and check it against the manifest. The
+# manifest was written in the same snapshot as the dump, so this works when the
+# original database is gone.
 #
 #   BACKUP_S3_ENDPOINT=... BACKUP_S3_BUCKET=... BACKUP_S3_ACCESS_KEY_ID=... \
 #   BACKUP_S3_SECRET_ACCESS_KEY=... BACKUP_PREFIX=db-backups/prod \
-#   PGHOST=... PGPORT=... PGUSER=... PGPASSWORD=... SOURCE_DB=internradar \
+#   PGHOST=... PGPORT=... PGUSER=... PGPASSWORD=... \
 #   infra/backup/restore-drill.sh
 #
-# Needs psql, pg_restore (same major version as the server) and mc. The scratch
-# database is dropped at the end unless KEEP_SCRATCH=1.
+# TARGET_DB (default internradar_restore_drill) is dropped and recreated; for a
+# real restore set it to the new database's name and KEEP_SCRATCH=1. DUMP=<name>
+# picks a dump instead of the newest. Needs psql, pg_restore (the server's major
+# version) and mc. Exits non-zero if any check fails.
 set -euo pipefail
 
-: "${SOURCE_DB:?name of the live database to compare with}"
-SCRATCH_DB="${SCRATCH_DB:-internradar_restore_drill}"
+TARGET_DB="${TARGET_DB:-internradar_restore_drill}"
+MANIFEST_SQL="$(cd "$(dirname "$0")/../helm/internradar/files" && pwd)/manifest.sql"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export MC_CONFIG_DIR="$WORK/mc"
@@ -20,38 +24,43 @@ export MC_CONFIG_DIR="$WORK/mc"
 now() { date +%s.%N; }
 took() { printf '%.1f s' "$(echo "$(now) - $1" | bc)"; }
 
-echo "== 1. Download the newest dump"
+echo "== 1. Download the dump and its manifest"
 t=$(now)
 mc alias set backup "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" > /dev/null
-latest=$(mc ls "backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX/" | awk '{print $NF}' | sort | tail -1)
-[ -n "$latest" ] || { echo "no dumps under $BACKUP_PREFIX" >&2; exit 1; }
-mc cp --quiet "backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX/$latest" "$WORK/latest.dump" > /dev/null
-echo "   $latest, $(du -h "$WORK/latest.dump" | cut -f1), $(took "$t")"
+src="backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX"
+dump="${DUMP:-$(mc ls "$src/" | awk '{print $NF}' | grep '\.dump$' | sort | tail -1)}"
+[ -n "$dump" ] || { echo "no dumps under $BACKUP_PREFIX" >&2; exit 1; }
+mc cp --quiet "$src/$dump" "$WORK/restore.dump" > /dev/null
+mc cp --quiet "$src/${dump%.dump}.manifest" "$WORK/expected.txt" > /dev/null \
+  || { echo "no manifest for $dump" >&2; exit 1; }
+echo "   $dump, $(du -h "$WORK/restore.dump" | cut -f1), $(took "$t")"
 
-echo "== 2. Restore into $SCRATCH_DB"
+echo "== 2. Restore into $TARGET_DB"
 t=$(now)
-psql -d postgres -qc "DROP DATABASE IF EXISTS $SCRATCH_DB" -c "CREATE DATABASE $SCRATCH_DB"
-pg_restore --dbname "$SCRATCH_DB" --no-owner --no-privileges --jobs 4 --exit-on-error "$WORK/latest.dump"
+psql -X -d postgres -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS \"$TARGET_DB\"" -c "CREATE DATABASE \"$TARGET_DB\""
+pg_restore --dbname "$TARGET_DB" --no-owner --no-privileges --jobs 4 --exit-on-error "$WORK/restore.dump"
 echo "   restored in $(took "$t")"
 
-echo "== 3. Compare row counts (source is live, so recent writes may differ slightly)"
-count_sql="SELECT string_agg(format('%s=%s', relname, n), ' ' ORDER BY relname) FROM (
-  SELECT c.relname, (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I', c.relname), false, true, '')))[1]::text::bigint AS n
-  FROM pg_class c JOIN pg_namespace s ON s.oid = c.relnamespace
-  WHERE s.nspname = 'public' AND c.relkind = 'r' AND c.relname LIKE 'domain_%') t"
-psql -d "$SOURCE_DB" -Atc "$count_sql" | tr ' ' '\n' > "$WORK/source.txt"
-psql -d "$SCRATCH_DB" -Atc "$count_sql" | tr ' ' '\n' > "$WORK/restored.txt"
-printf '   %-45s %10s %10s\n' table source restored
-join -t= "$WORK/source.txt" "$WORK/restored.txt" | while IFS== read -r table src dst; do
-  mark=""; [ "$src" = "$dst" ] || mark="  <- differs"
-  printf '   %-45s %10s %10s%s\n' "$table" "$src" "$dst" "$mark"
-done
-last=$(psql -d "$SCRATCH_DB" -Atc "SELECT name FROM django_migrations WHERE app = 'domain' ORDER BY name DESC LIMIT 1")
-echo "   last domain migration in the dump: $last"
-idx_sql="SELECT count(*) FROM pg_indexes WHERE schemaname = 'public'"
-echo "   indexes: source $(psql -d "$SOURCE_DB" -Atc "$idx_sql"), restored $(psql -d "$SCRATCH_DB" -Atc "$idx_sql")"
+echo "== 3. Check against the manifest"
+psql -X -d "$TARGET_DB" -v ON_ERROR_STOP=1 -At -f "$MANIFEST_SQL" > "$WORK/restored.txt"
+failed=0
+while IFS= read -r line; do
+  key="${line%%=*}"; want="${line#*=}"
+  got="$(grep -F -m1 "$key=" "$WORK/restored.txt" | cut -d= -f2- || true)"
+  if [ -z "$got" ]; then
+    printf '   MISSING  %-50s expected %s\n' "$key" "$want"; failed=1
+  elif [ "$got" != "$want" ]; then
+    printf '   DIFFERS  %-50s expected %s, got %s\n' "$key" "$want" "$got"; failed=1
+  else
+    printf '   ok       %-50s %s\n' "$key" "$got"
+  fi
+done < "$WORK/expected.txt"
 
 if [ "${KEEP_SCRATCH:-0}" != 1 ]; then
-  psql -d postgres -qc "DROP DATABASE $SCRATCH_DB"
+  psql -X -d postgres -qc "DROP DATABASE \"$TARGET_DB\""
 fi
-echo "== Done"
+if [ "$failed" != 0 ]; then
+  echo "== FAILED: the restored database does not match the manifest" >&2
+  exit 1
+fi
+echo "== Done: every table, row count, index count and the migration match"

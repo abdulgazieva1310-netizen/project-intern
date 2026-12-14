@@ -22,7 +22,7 @@ config:
   SECURE_HSTS_SECONDS: "31536000"
   SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
   DB_ENGINE: django.db.backends.postgresql
-  DB_PORT: "5432"
+  DB_PORT: "5432"            # managed Postgres often uses another port: copy it from the provider's connection string
   OPENAI_MODEL: gpt-4o-mini
   S3_REGION: us-east-1
   VACANCY_REMINDER_DAYS: "7,1"
@@ -112,17 +112,33 @@ rollout:
 
 # Connection pooler in front of PostgreSQL (#71). The API and worker connect to
 # it; migrations and backups go to the database directly.
+# The managed database plan. Set these from the provider's page when the cloud is
+# chosen: on DigitalOcean a 1 GiB node allows 22 backend connections, 2 GiB 47,
+# 4 GiB 97 (docs.digitalocean.com/products/databases/postgresql/details/limits).
+database:
+  maxConnections: 22
+  reservedConnections: 2     # kept free for the migration job and the backup dump
+  # Secret with the provider's CA certificate, for sslmode verify-full. Leave the
+  # name empty only for a database without TLS (local or test clusters).
+  caSecret:
+    name: internradar-db-ca
+    key: ca.crt
+
 pgbouncer:
   enabled: true
   image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
   replicas: 2
   poolMode: transaction
   maxClientConn: 2000        # app-side connections (pods x workers), cheap
-  defaultPoolSize: 20        # real Postgres connections per database/user pair
-  reservePoolSize: 5
+  # Real Postgres connections per pod: defaultPoolSize + reservePoolSize. All pods
+  # together must fit database.maxConnections - reservedConnections, the chart
+  # fails to render otherwise. The 25K load tier used 5 (infra/helm/README.md).
+  defaultPoolSize: 8
+  reservePoolSize: 2
   maxPreparedStatements: 200
   queryWaitTimeout: 30       # seconds a query may wait for a free server connection
-  serverTlsSslmode: require  # managed Postgres only accepts TLS
+  serverTlsSslmode: verify-full  # checks the server certificate against database.caSecret
+  terminationGracePeriodSeconds: 90
   resources:
     requests: { cpu: 50m, memory: 32Mi }
     limits: { cpu: 500m, memory: 128Mi }
@@ -134,7 +150,7 @@ backup:
   timeZone: Asia/Almaty
   retentionDays: 14
   prefix: db-backups
-  sslmode: require
+  sslmode: verify-full
   activeDeadlineSeconds: 1800
   scratchSize: 2Gi
   postgresImage: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6

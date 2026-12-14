@@ -46,6 +46,19 @@ env:
 {{- end }}
 {{- end -}}
 
+{{/* Only the database connection settings, for pods that need nothing else
+     from the app Secret (PgBouncer, the backup dump). */}}
+{{- define "internradar.dbEnv" -}}
+{{- $secret := .Values.secrets.existingSecret -}}
+{{- range list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
+- name: {{ . }}
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ . }} }
+{{- end }}
+- name: DB_PORT
+  value: {{ .Values.config.DB_PORT | quote }}
+{{- end -}}
+
 {{- define "internradar.volumes" -}}
 volumes:
   - name: tmp
