@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
-import { ChevronLeftIcon, MapPinIcon } from "../components/Icons.tsx";
+import {
+  ArrowRightIcon,
+  ChevronLeftIcon,
+  ExternalLinkIcon,
+  MapPinIcon,
+} from "../components/Icons.tsx";
 import {
   EmptyState,
   ErrorBanner,
@@ -116,23 +121,30 @@ export function CompanyDetailPage() {
           </div>
           <Link
             to={`/vacancies?q=${encodeURIComponent(company.name)}`}
-            className="btn btn-secondary btn-sm"
+            className="btn btn-primary btn-sm"
           >
-            Search roles at {company.name}
+            <span>Open roles at {company.name}</span>
+            <ArrowRightIcon size={14} />
           </Link>
         </div>
 
         <dl className="detail-facts">
           <div>
             <dt>Company size</dt>
-            <dd>{company.size || "Not stated"}</dd>
+            <dd className="tabular-nums">{company.size || "Not stated"}</dd>
           </div>
           <div>
             <dt>Website</dt>
             <dd>
               {company.website ? (
-                <a href={company.website} target="_blank" rel="noopener noreferrer">
-                  {company.website}
+                <a
+                  href={company.website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-ext-link"
+                >
+                  <span>{company.website.replace(/^https?:\/\//, "")}</span>
+                  <ExternalLinkIcon size={13} />
                 </a>
               ) : (
                 "Not stated"
@@ -141,7 +153,14 @@ export function CompanyDetailPage() {
           </div>
         </dl>
 
-        {company.description && <p className="detail-description">{company.description}</p>}
+        {company.description && (
+          <section aria-labelledby="company-about-heading" className="form-stack" style={{ gap: "var(--space-2)" }}>
+            <h2 id="company-about-heading" className="card-title">
+              About {company.name}
+            </h2>
+            <p className="detail-description">{company.description}</p>
+          </section>
+        )}
       </article>
     </div>
   );

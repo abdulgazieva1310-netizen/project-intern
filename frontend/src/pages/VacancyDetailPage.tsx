@@ -6,6 +6,7 @@ import {
   BriefcaseIcon,
   BuildingIcon,
   ChevronLeftIcon,
+  ExternalLinkIcon,
   GlobeIcon,
   MapPinIcon,
 } from "../components/Icons.tsx";
@@ -180,7 +181,7 @@ export function VacancyDetailPage() {
 
             <div className="vacancy-card-right detail-hero-cta">
               {salary ? (
-                <span className="salary-highlight tabular-nums">{salary}</span>
+                <span className="salary-figure salary-figure-lg tabular-nums">{salary}</span>
               ) : (
                 <span className="text-sm muted">Salary not stated</span>
               )}
@@ -192,7 +193,8 @@ export function VacancyDetailPage() {
                     rel="noopener noreferrer"
                     className="btn btn-primary"
                   >
-                    Open original listing
+                    <span>Open original listing</span>
+                    <ExternalLinkIcon size={15} />
                   </a>
                 ) : isCandidate ? (
                   <Link

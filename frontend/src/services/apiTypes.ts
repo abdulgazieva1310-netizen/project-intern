@@ -93,6 +93,8 @@ export interface PublicVacancySummary extends VacancySourceAttribution {
   readonly application_deadline: string | null;
   readonly english_requirement: EnglishRequirement;
   readonly position_count: number;
+  /** Optional additive field when list API includes skill previews; never fabricated client-side. */
+  readonly required_skills?: readonly string[];
   readonly company: PublicCompanySummary;
 }
 

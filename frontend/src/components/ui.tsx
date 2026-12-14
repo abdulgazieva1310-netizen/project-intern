@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { ComponentPropsWithRef, ReactNode } from "react";
+import { RadarTargetIcon } from "./Icons.tsx";
 
 export function useDocumentTitle(title: string): void {
   useEffect(() => {
@@ -67,6 +68,43 @@ export function LoadingState({ label = "Loading..." }: { label?: string }) {
   );
 }
 
+export function VacancySkeletonList({
+  count = 3,
+  label = "Loading vacancies...",
+}: {
+  count?: number;
+  label?: string;
+}) {
+  return (
+    <div className="vacancy-feed" role="progressbar" aria-label={label} aria-busy="true">
+      {Array.from({ length: count }).map((_, index) => (
+        <div key={index} className="vacancy-card vacancy-skeleton" aria-hidden="true">
+          <div className="vacancy-card-top">
+            <div className="vacancy-card-lead">
+              <span className="skeleton-block skeleton-avatar" />
+              <div className="vacancy-card-titles" style={{ flex: 1 }}>
+                <span className="skeleton-block skeleton-title" />
+                <span className="skeleton-block skeleton-sub" />
+              </div>
+            </div>
+            <div className="vacancy-card-right">
+              <span className="skeleton-block skeleton-salary" />
+              <span className="skeleton-block skeleton-date" />
+            </div>
+          </div>
+          <div className="vacancy-card-footer">
+            <div className="vacancy-row-tags">
+              <span className="skeleton-block skeleton-pill" />
+              <span className="skeleton-block skeleton-pill" />
+              <span className="skeleton-block skeleton-pill" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function EmptyState({
   title,
   description,
@@ -77,11 +115,16 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="state-box" role="status">
-      <h2 className="card-title">{title}</h2>
-      <p className="muted" style={{ margin: 0 }}>
-        {description}
-      </p>
+    <div className="state-box state-box-empty" role="status">
+      <span className="state-emblem" aria-hidden="true">
+        <RadarTargetIcon size={20} />
+      </span>
+      <div className="form-stack" style={{ gap: "6px" }}>
+        <h2 className="card-title">{title}</h2>
+        <p className="muted text-sm" style={{ margin: 0, maxWidth: "48ch" }}>
+          {description}
+        </p>
+      </div>
       {action && <div className="notice-actions">{action}</div>}
     </div>
   );

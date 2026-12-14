@@ -1,8 +1,8 @@
 const AVATAR_TONES = [
   "avatar-tone-ocean",
-  "avatar-tone-slate",
   "avatar-tone-teal",
   "avatar-tone-cobalt",
+  "avatar-tone-emerald",
 ] as const;
 
 function getInitials(name: string): string {
@@ -16,9 +16,10 @@ function getInitials(name: string): string {
 }
 
 function pickTone(name: string): (typeof AVATAR_TONES)[number] {
-  let hash = 0;
+  let hash = 2166136261;
   for (let i = 0; i < name.length; i += 1) {
-    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+    hash ^= name.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
   }
   return AVATAR_TONES[hash % AVATAR_TONES.length];
 }

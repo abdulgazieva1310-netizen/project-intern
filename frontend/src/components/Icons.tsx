@@ -78,6 +78,38 @@ export function CalendarIcon(props: IconProps) {
   );
 }
 
+/** Signature InternRadar reticle icon for Fit Assessment (replaces generic AI sparkles). */
+export function RadarTargetIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="10" cy="10" r="7.25" />
+      <circle cx="10" cy="10" r="3.75" strokeOpacity="0.65" />
+      <path d="M10 10L15 5" />
+      <circle cx="10" cy="10" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="14.6" cy="5.4" r="1.35" fill="currentColor" stroke="none" />
+    </IconBase>
+  );
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M11 3.75h5.25V9" />
+      <path d="M16 4 9.5 10.5" />
+      <path d="M14.75 11.5v3.25a1.5 1.5 0 0 1-1.5 1.5h-8a1.5 1.5 0 0 1-1.5-1.5v-8a1.5 1.5 0 0 1 1.5-1.5H8.5" />
+    </IconBase>
+  );
+}
+
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4.25 10h11.5" />
+      <path d="M11 5.25 15.75 10 11 14.75" />
+    </IconBase>
+  );
+}
+
 export function SparklesIcon(props: IconProps) {
   return (
     <IconBase {...props}>

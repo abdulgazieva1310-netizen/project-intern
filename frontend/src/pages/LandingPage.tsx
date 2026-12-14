@@ -15,7 +15,7 @@ import {
   Button,
   EmptyState,
   ErrorBanner,
-  LoadingState,
+  VacancySkeletonList,
   useDocumentTitle,
 } from "../components/ui.tsx";
 import type { OpportunityType, PublicVacancySummary, WorkFormat } from "../services/apiTypes.ts";
@@ -230,7 +230,7 @@ export function LandingPage() {
           </Link>
         </div>
 
-        {loading && <LoadingState label="Loading published vacancies..." />}
+        {loading && <VacancySkeletonList count={3} label="Loading published vacancies..." />}
 
         {!loading && error && (
           <ErrorBanner
@@ -297,7 +297,7 @@ export function LandingPage() {
         </h2>
         <ol className="steps-grid">
           <li className="step-item">
-            <span className="step-number tabular-nums">1</span>
+            <span className="step-number tabular-nums">01</span>
             <h3 className="card-title">Search verified openings</h3>
             <p className="muted text-sm step-copy">
               Filter moderated internships, trainee programs, and junior roles by city, work
@@ -305,7 +305,7 @@ export function LandingPage() {
             </p>
           </li>
           <li className="step-item">
-            <span className="step-number tabular-nums">2</span>
+            <span className="step-number tabular-nums">02</span>
             <h3 className="card-title">Inspect fit before applying</h3>
             <p className="muted text-sm step-copy">
               Review matched skills, missing requirements, and clear advisory notices before
@@ -313,7 +313,7 @@ export function LandingPage() {
             </p>
           </li>
           <li className="step-item">
-            <span className="step-number tabular-nums">3</span>
+            <span className="step-number tabular-nums">03</span>
             <h3 className="card-title">Apply and track every stage</h3>
             <p className="muted text-sm step-copy">
               Send your private CV directly, follow employer status updates, and confirm interview

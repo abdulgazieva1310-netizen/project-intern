@@ -7,7 +7,7 @@ import {
   Button,
   EmptyState,
   ErrorBanner,
-  LoadingState,
+  VacancySkeletonList,
   useDocumentTitle,
 } from "../components/ui.tsx";
 import { EMPTY_BASIC_FILTERS } from "../services/apiTypes.ts";
@@ -58,6 +58,7 @@ export function VacancySearchPage() {
   const currentPage = useMemo(() => parsePage(searchParams), [searchParams]);
 
   const [draftFilters, setDraftFilters] = useState<BasicVacancyFilters>(appliedFilters);
+  const [filtersOpenMobile, setFiltersOpenMobile] = useState(false);
   const [data, setData] = useState<PaginatedResponse<PublicVacancySummary> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -130,11 +131,13 @@ export function VacancySearchPage() {
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setFiltersOpenMobile(false);
     setSearchParams(buildPublicVacancySearchParams(draftFilters, 1));
   };
 
   const handleClearFilters = () => {
     setDraftFilters(EMPTY_BASIC_FILTERS);
+    setFiltersOpenMobile(false);
     setSearchParams(new URLSearchParams());
   };
 
@@ -152,13 +155,32 @@ export function VacancySearchPage() {
   return (
     <div className="form-stack" style={{ gap: "var(--space-6)" }}>
       <div className="search-page-header">
-        <div>
-          <h1 id="main-content" tabIndex={-1} className="page-title">
-            Search IT vacancies
-          </h1>
-          <p className="muted" style={{ margin: "6px 0 0" }}>
-            Filter approved internships, trainee programs, and junior IT positions.
-          </p>
+        <div className="search-header-top">
+          <div>
+            <h1 id="main-content" tabIndex={-1} className="page-title">
+              Search IT vacancies
+            </h1>
+            <p className="muted" style={{ margin: "6px 0 0" }}>
+              Filter approved internships, trainee programs, and junior IT positions.
+            </p>
+          </div>
+
+          <div className="mobile-filter-bar">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-expanded={filtersOpenMobile}
+              aria-controls="vacancy-filters-form"
+              onClick={() => setFiltersOpenMobile((prev) => !prev)}
+            >
+              <SlidersIcon size={15} />
+              <span>
+                {filtersOpenMobile ? "Hide filters" : "Filters"}
+                {activeFilterChips.length > 0 ? ` (${activeFilterChips.length})` : ""}
+              </span>
+            </Button>
+          </div>
         </div>
 
         {hasActiveFilters && (
@@ -188,17 +210,25 @@ export function VacancySearchPage() {
 
       <div className="search-layout">
         <form
+          id="vacancy-filters-form"
           role="search"
-          className="filter-panel"
+          className={`filter-panel${filtersOpenMobile ? " is-mobile-open" : ""}`}
           onSubmit={handleSubmit}
           action="/vacancies"
           method="GET"
           aria-labelledby="filter-heading"
         >
+          <div className="filter-panel-header">
             <h2 id="filter-heading" className="card-title filter-panel-title">
-              <SlidersIcon size={17} />
+              <SlidersIcon size={16} />
               <span>Filters</span>
             </h2>
+            {hasActiveFilters && (
+              <button type="button" className="filter-reset-inline" onClick={handleClearFilters}>
+                Reset
+              </button>
+            )}
+          </div>
 
             <div className="form-field">
               <label className="form-label" htmlFor="filter-q">
@@ -219,38 +249,55 @@ export function VacancySearchPage() {
               />
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="filter-country">
-                Country
-              </label>
-              <input
-                id="filter-country"
-                name="country"
-                type="text"
-                className="input"
-                value={draftFilters.country}
-                onChange={(event) =>
-                  setDraftFilters((prev) => ({ ...prev, country: event.target.value }))
-                }
-                placeholder="Kazakhstan"
-              />
-            </div>
+            <div className="filter-location-grid">
+              <div className="form-field">
+                <label className="form-label" htmlFor="filter-country">
+                  Country
+                </label>
+                <input
+                  id="filter-country"
+                  name="country"
+                  type="text"
+                  list="country-suggestions"
+                  className="input"
+                  value={draftFilters.country}
+                  onChange={(event) =>
+                    setDraftFilters((prev) => ({ ...prev, country: event.target.value }))
+                  }
+                  placeholder="Kazakhstan"
+                />
+                <datalist id="country-suggestions">
+                  <option value="Kazakhstan" />
+                  <option value="Uzbekistan" />
+                  <option value="Kyrgyzstan" />
+                </datalist>
+              </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="filter-city">
-                City
-              </label>
-              <input
-                id="filter-city"
-                name="city"
-                type="text"
-                className="input"
-                value={draftFilters.city}
-                onChange={(event) =>
-                  setDraftFilters((prev) => ({ ...prev, city: event.target.value }))
-                }
-                placeholder="Almaty, Astana"
-              />
+              <div className="form-field">
+                <label className="form-label" htmlFor="filter-city">
+                  City
+                </label>
+                <input
+                  id="filter-city"
+                  name="city"
+                  type="text"
+                  list="city-suggestions"
+                  className="input"
+                  value={draftFilters.city}
+                  onChange={(event) =>
+                    setDraftFilters((prev) => ({ ...prev, city: event.target.value }))
+                  }
+                  placeholder="Almaty, Astana"
+                />
+                <datalist id="city-suggestions">
+                  <option value="Almaty" />
+                  <option value="Astana" />
+                  <option value="Shymkent" />
+                  <option value="Karaganda" />
+                  <option value="Aktau" />
+                  <option value="Atyrau" />
+                </datalist>
+              </div>
             </div>
 
             <div className="form-field">
@@ -325,7 +372,7 @@ export function VacancySearchPage() {
               <Button type="submit" variant="primary" loading={loading}>
                 Apply filters
               </Button>
-              <Button type="button" variant="secondary" onClick={handleClearFilters}>
+              <Button type="button" variant="ghost" onClick={handleClearFilters}>
                 Clear filters
               </Button>
             </div>
@@ -343,7 +390,7 @@ export function VacancySearchPage() {
             )}
           </div>
 
-          {loading && <LoadingState label="Searching vacancies..." />}
+          {loading && <VacancySkeletonList count={3} label="Searching vacancies..." />}
 
           {/* Approved error state: error + Retry while retaining search terms & filters */}
           {!loading && error && (

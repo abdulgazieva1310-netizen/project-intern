@@ -3,6 +3,7 @@ import type { PublicVacancySummary } from "../services/apiTypes.ts";
 import {
   formatDeadlineDate,
   formatEmploymentType,
+  formatEnglishRequirement,
   formatLocation,
   formatOpportunityType,
   formatSalary,
@@ -10,19 +11,29 @@ import {
 } from "../services/vacancyService.ts";
 import { CompanyAvatar } from "./CompanyAvatar.tsx";
 import {
+  ArrowRightIcon,
   BriefcaseIcon,
   BuildingIcon,
   CalendarIcon,
-  ChevronRightIcon,
   GlobeIcon,
   MapPinIcon,
+  UsersIcon,
 } from "./Icons.tsx";
 import { StatusBadge } from "./ui.tsx";
+
+const MAX_PREVIEW_SKILLS = 4;
 
 export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
   const deadline = formatDeadlineDate(vacancy.application_deadline);
+  const englishLabel =
+    vacancy.english_requirement && vacancy.english_requirement !== "none"
+      ? `English: ${formatEnglishRequirement(vacancy.english_requirement)}`
+      : null;
+  const previewSkills = vacancy.required_skills?.filter(Boolean) ?? [];
+  const visibleSkills = previewSkills.slice(0, MAX_PREVIEW_SKILLS);
+  const hiddenSkillCount = Math.max(0, previewSkills.length - visibleSkills.length);
 
   return (
     <article className="vacancy-card">
@@ -40,23 +51,47 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
                 {vacancy.company.name}
               </Link>
               <span className="inline-meta">
-                <MapPinIcon size={14} />
+                <MapPinIcon size={13} />
                 <span>{location}</span>
               </span>
+              {englishLabel && <span className="inline-meta">{englishLabel}</span>}
+              {vacancy.position_count > 1 && (
+                <span className="inline-meta tabular-nums">
+                  <UsersIcon size={13} />
+                  <span>{vacancy.position_count} openings</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="vacancy-card-right">
-          {salary && <span className="salary-highlight tabular-nums">{salary}</span>}
+          {salary ? (
+            <span className="salary-figure tabular-nums">{salary}</span>
+          ) : (
+            <span className="salary-unstated">Salary not stated</span>
+          )}
           {deadline && (
             <span className="vacancy-deadline tabular-nums">
-              <CalendarIcon size={14} />
+              <CalendarIcon size={13} />
               <span>Closes {deadline}</span>
             </span>
           )}
         </div>
       </div>
+
+      {visibleSkills.length > 0 && (
+        <ul className="vacancy-skill-preview" role="list" aria-label="Required skills preview">
+          {visibleSkills.map((skill) => (
+            <li key={skill} className="skill-tag-mini">
+              {skill}
+            </li>
+          ))}
+          {hiddenSkillCount > 0 && (
+            <li className="skill-tag-mini skill-tag-more tabular-nums">+{hiddenSkillCount}</li>
+          )}
+        </ul>
+      )}
 
       <div className="vacancy-card-footer">
         <div className="vacancy-row-tags">
@@ -73,9 +108,9 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
             <BriefcaseIcon size={13} />
             <span>{formatEmploymentType(vacancy.employment_type)}</span>
           </StatusBadge>
-          <StatusBadge tone={vacancy.experience_required ? "neutral" : "success"}>
-            {vacancy.experience_required ? "Experience requested" : "No experience required"}
-          </StatusBadge>
+          {!vacancy.experience_required && (
+            <StatusBadge tone="success">No experience required</StatusBadge>
+          )}
           {vacancy.source_type === "ats" && vacancy.source_name && (
             <StatusBadge tone="warning">Source: {vacancy.source_name}</StatusBadge>
           )}
@@ -87,7 +122,7 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
           aria-label={`View details for ${vacancy.title}`}
         >
           <span>View role</span>
-          <ChevronRightIcon size={15} className="view-role-chevron" />
+          <ArrowRightIcon size={14} className="view-role-chevron" />
         </Link>
       </div>
     </article>

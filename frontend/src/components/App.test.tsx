@@ -226,4 +226,21 @@ describe("InternRadar Milestone 1 UI flows", () => {
     // Preserves entered email on failure
     expect(emailInput).toHaveValue("student@example.kz");
   });
+
+  it("shows clearly labeled illustrative fit preview for guests without fabricated scores or duplicate CTAs", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL));
+
+    renderApp(["/vacancies/11"]);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Backend Python Intern" }),
+    ).toBeInTheDocument();
+    const fitPanel = screen.getByRole("complementary", { name: /fit assessment/i });
+    expect(within(fitPanel).getByText(/illustrative preview/i)).toBeInTheDocument();
+    expect(within(fitPanel).getByText(/not your personal score/i)).toBeInTheDocument();
+    expect(within(fitPanel).queryByRole("link", { name: /create account/i })).not.toBeInTheDocument();
+    expect(
+      within(fitPanel).getByRole("link", { name: /sign in to compare your skills/i }),
+    ).toBeInTheDocument();
+  });
 });

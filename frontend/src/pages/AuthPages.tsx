@@ -65,7 +65,7 @@ export function SignInPage() {
 
   return (
     <div className="auth-container">
-      <section className="surface-card form-stack" aria-labelledby="main-content">
+      <section className="surface-card auth-card form-stack" aria-labelledby="main-content">
         <div>
           <span className="auth-brand-row">
             <BrandLogo size={24} />
@@ -190,7 +190,7 @@ export function RegisterPage() {
 
   return (
     <div className="auth-container">
-      <section className="surface-card form-stack" aria-labelledby="main-content">
+      <section className="surface-card auth-card form-stack" aria-labelledby="main-content">
         <div>
           <span className="auth-brand-row">
             <BrandLogo size={24} />
@@ -396,7 +396,7 @@ export function VerifyEmailPage() {
 
   return (
     <div className="auth-container">
-      <section className="surface-card form-stack" aria-labelledby="main-content">
+      <section className="surface-card auth-card form-stack" aria-labelledby="main-content">
         <div>
           <span className="auth-brand-row">
             <BrandLogo size={24} />
@@ -522,7 +522,7 @@ export function ResetPasswordPage() {
 
   return (
     <div className="auth-container">
-      <section className="surface-card form-stack" aria-labelledby="main-content">
+      <section className="surface-card auth-card form-stack" aria-labelledby="main-content">
         <div>
           <span className="auth-brand-row">
             <BrandLogo size={24} />

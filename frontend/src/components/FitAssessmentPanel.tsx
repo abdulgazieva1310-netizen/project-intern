@@ -8,7 +8,13 @@ import {
   evaluateVacancyMatch,
   isDevMockEvidenceEnabled,
 } from "../services/matchingService.ts";
-import { AlertCircleIcon, CheckCircleIcon, ShieldCheckIcon, SparklesIcon } from "./Icons.tsx";
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CheckCircleIcon,
+  RadarTargetIcon,
+  ShieldCheckIcon,
+} from "./Icons.tsx";
 import { Button, ErrorBanner, InlineNotice, StatusBadge } from "./ui.tsx";
 
 const MATCH_LEVEL_META: Record<
@@ -21,21 +27,33 @@ const MATCH_LEVEL_META: Record<
   insufficient_data: { label: "Insufficient data", tone: "neutral" },
 };
 
-function RadarCoverageGauge({ matched, total }: { matched: number; total: number }) {
+function RadarCoverageGauge({
+  matched,
+  total,
+  illustrative = false,
+}: {
+  matched: number;
+  total: number;
+  illustrative?: boolean;
+}) {
   const radius = 29;
   const circumference = 2 * Math.PI * radius;
-  const ratio = total > 0 ? Math.min(1, Math.max(0, matched / total)) : 0;
+  const ratio = illustrative
+    ? 0.65
+    : total > 0
+      ? Math.min(1, Math.max(0, matched / total))
+      : 0;
   const offset = circumference * (1 - ratio);
 
   return (
-    <div className="fit-gauge" aria-hidden="true">
+    <div className={`fit-gauge${illustrative ? " fit-gauge-illustrative" : ""}`} aria-hidden="true">
       <svg viewBox="0 0 72 72" width="72" height="72">
         <circle
           cx="36"
           cy="36"
           r={radius}
           fill="none"
-          stroke="var(--border)"
+          stroke="var(--border-subtle)"
           strokeWidth="5"
         />
         <circle
@@ -43,8 +61,7 @@ function RadarCoverageGauge({ matched, total }: { matched: number; total: number
           cy="36"
           r="21"
           fill="none"
-          stroke="var(--border)"
-          strokeOpacity="0.45"
+          stroke="var(--radar-line)"
           strokeWidth="1"
           strokeDasharray="2 3"
         />
@@ -53,17 +70,17 @@ function RadarCoverageGauge({ matched, total }: { matched: number; total: number
           cy="36"
           r={radius}
           fill="none"
-          stroke="var(--accent)"
+          stroke={illustrative ? "var(--border-strong)" : "var(--accent)"}
           strokeWidth="5"
           strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
+          strokeDasharray={illustrative ? "6 6" : circumference}
+          strokeDashoffset={illustrative ? 0 : offset}
           transform="rotate(-90 36 36)"
           className="fit-gauge-arc"
         />
       </svg>
       <span className="fit-gauge-label tabular-nums">
-        {total > 0 ? `${matched}/${total}` : "—"}
+        {illustrative ? (total > 0 ? `?/${total}` : "—") : total > 0 ? `${matched}/${total}` : "—"}
       </span>
     </div>
   );
@@ -104,29 +121,36 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
   const totalSkills = result ? result.matched_skills.length + result.skill_gaps.length : 0;
   const matchPercent =
     result && totalSkills > 0 ? Math.round((result.matched_skills.length / totalSkills) * 100) : 0;
+  const previewSkills = vacancy.required_skills.slice(0, 6);
 
   return (
     <aside className="fit-panel" aria-labelledby="fit-assessment-heading">
       <div className="fit-panel-header">
         <span className="fit-panel-icon" aria-hidden="true">
-          <SparklesIcon size={19} />
+          <RadarTargetIcon size={19} />
         </span>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <h2 id="fit-assessment-heading" className="card-title">
             Fit assessment
           </h2>
           <p className="muted text-sm" style={{ margin: "2px 0 0" }}>
-            Skill overlap against stated requirements.
+            Skill coverage against stated requirements.
           </p>
         </div>
         {result && isCandidate && !result.is_dev_mock && (
-          <Button variant="ghost" size="sm" loading={loading} onClick={runLiveAssessment}>
+          <Button
+            variant="ghost"
+            size="sm"
+            loading={loading}
+            onClick={runLiveAssessment}
+            style={{ alignSelf: "flex-start" }}
+          >
             Re-run
           </Button>
         )}
       </div>
 
-      {/* Primary result surface takes top visual priority once evaluated */}
+      {/* Primary evaluated result takes top visual priority */}
       {result && (
         <div className="form-stack" role="status" aria-live="polite">
           {result.is_dev_mock && (
@@ -147,9 +171,9 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
                     {MATCH_LEVEL_META[result.match_level].label}
                   </StatusBadge>
                 </div>
-                <span className="text-sm muted">
-                  {result.source === "ai" ? "AI comparison" : "Rule-based baseline"}
-                  {totalSkills > 0 ? ` · ${matchPercent}% skill overlap` : ""}
+                <span className="text-sm muted tabular-nums">
+                  {result.source === "ai" ? "AI match" : "Rule-based"}
+                  {totalSkills > 0 ? ` · ${matchPercent}% overlap` : ""}
                 </span>
               </div>
             </div>
@@ -160,7 +184,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
             )}
           </div>
 
-          <p className="text-sm step-copy">{result.explanation}</p>
+          <p className="fit-explanation">{result.explanation}</p>
 
           <div className="fit-skill-section">
             <h3 className="fit-section-label">
@@ -171,7 +195,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
                 {result.matched_skills.map((skill) => (
                   <li key={skill}>
                     <span className="skill-pill skill-pill-matched">
-                      <CheckCircleIcon size={14} />
+                      <CheckCircleIcon size={13} />
                       <span>{skill}</span>
                     </span>
                   </li>
@@ -193,7 +217,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
                 {result.skill_gaps.map((skill) => (
                   <li key={skill}>
                     <span className="skill-pill skill-pill-gap">
-                      <AlertCircleIcon size={14} />
+                      <AlertCircleIcon size={13} />
                       <span>{skill}</span>
                     </span>
                   </li>
@@ -257,22 +281,54 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
         </div>
       )}
 
-      {/* Pre-request CTA block when no result yet */}
+      {/* Pre-request view when no live result yet */}
       {!result && (
         <>
           {!session.authenticated ? (
-            <div className="form-stack">
-              <p className="text-sm muted" style={{ margin: 0 }}>
-                Sign in with a candidate account to check your skill overlap for this role.
-              </p>
-              <div className="notice-actions">
-                <Link to="/auth/sign-in" className="btn btn-primary btn-sm">
-                  Sign in as candidate
-                </Link>
-                <Link to="/auth/register" className="btn btn-secondary btn-sm">
-                  Create account
-                </Link>
+            /* Clearly labeled illustrative preview for guests — no fabricated personal score, no redundant auth buttons */
+            <div className="fit-guest-preview" aria-label="Illustrative fit assessment preview">
+              <div className="fit-preview-banner">
+                <span className="preview-tag">Illustrative preview</span>
+                <span className="text-sm muted">Not your personal score</span>
               </div>
+
+              <div className="fit-score-card fit-score-card-guest">
+                <div className="fit-score-top">
+                  <RadarCoverageGauge
+                    matched={0}
+                    total={vacancy.required_skills.length}
+                    illustrative
+                  />
+                  <div className="fit-score-meta">
+                    <strong className="fit-preview-heading">
+                      {vacancy.required_skills.length > 0
+                        ? `${vacancy.required_skills.length} stated ${vacancy.required_skills.length === 1 ? "skill" : "skills"} checked`
+                        : "Requirement check ready"}
+                    </strong>
+                    <span className="text-sm muted">
+                      Maps your profile skills into matched strengths and gaps to review.
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {previewSkills.length > 0 && (
+                <div className="fit-skill-section">
+                  <h3 className="fit-section-label">Skills evaluated for this role</h3>
+                  <ul className="skill-tags" role="list">
+                    {previewSkills.map((skill) => (
+                      <li key={skill}>
+                        <span className="skill-pill skill-pill-pending">{skill}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <Link to="/auth/sign-in" className="fit-guest-link">
+                <span>Sign in to compare your skills</span>
+                <ArrowRightIcon size={14} className="view-role-chevron" />
+              </Link>
             </div>
           ) : !isCandidate ? (
             <p className="text-sm muted" style={{ margin: 0 }}>
@@ -280,16 +336,36 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
               <strong>{session.user?.role}</strong>.
             </p>
           ) : (
-            <div className="notice-actions">
-              <Button variant="primary" loading={loading} onClick={runLiveAssessment}>
-                <SparklesIcon size={16} />
-                <span>Check my fit</span>
-              </Button>
-              {showDevMockButton && (
-                <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
-                  Preview #78 evidence (Dev mock)
+            <div className="form-stack" style={{ gap: "var(--space-3)" }}>
+              <div className="fit-score-card">
+                <div className="fit-score-top">
+                  <RadarCoverageGauge
+                    matched={0}
+                    total={vacancy.required_skills.length}
+                    illustrative
+                  />
+                  <div className="fit-score-meta">
+                    <strong className="fit-preview-heading">Ready to compare</strong>
+                    <span className="text-sm muted">
+                      Check your listed skills against this vacancy&apos;s{" "}
+                      {vacancy.required_skills.length > 0
+                        ? `${vacancy.required_skills.length} stated requirements.`
+                        : "stated requirements."}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="notice-actions">
+                <Button variant="primary" loading={loading} onClick={runLiveAssessment}>
+                  <RadarTargetIcon size={16} />
+                  <span>Check my fit</span>
                 </Button>
-              )}
+                {showDevMockButton && (
+                  <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
+                    Preview #78 evidence (Dev mock)
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
@@ -321,7 +397,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
 
       {/* Approved Design Review transparency notice — compact, always visible */}
       <div className="fit-trust-box">
-        <ShieldCheckIcon size={16} />
+        <ShieldCheckIcon size={15} />
         <div>
           <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 2 }}>
             What data is used
