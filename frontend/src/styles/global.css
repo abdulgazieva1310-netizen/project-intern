@@ -826,6 +826,7 @@ h2 {
 /* Polished skeleton loading cards */
 .vacancy-skeleton {
   pointer-events: none;
+  min-block-size: 138px;
 }
 
 .skeleton-block {
@@ -1198,9 +1199,17 @@ h2 {
   flex-wrap: wrap;
   gap: var(--space-2) 14px;
   align-items: center;
+  align-content: flex-start;
+  min-block-size: 76px;
   padding-top: 2px;
   font-size: 0.8125rem;
   color: var(--text-secondary);
+}
+
+@media (min-width: 560px) {
+  .hero-meta-strip {
+    min-block-size: 24px;
+  }
 }
 
 .hero-trust-primary {

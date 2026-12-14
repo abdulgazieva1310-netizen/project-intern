@@ -24,9 +24,7 @@ if (typeof window.matchMedia !== "function") {
   });
 }
 
-if (typeof window.scrollTo !== "function") {
-  Object.defineProperty(window, "scrollTo", {
-    writable: true,
-    value: () => {},
-  });
-}
+Object.defineProperty(window, "scrollTo", {
+  writable: true,
+  value: () => {},
+});

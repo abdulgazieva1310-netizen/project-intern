@@ -243,4 +243,168 @@ describe("InternRadar Milestone 1 UI flows", () => {
       within(fitPanel).getByRole("link", { name: /sign in to compare your skills/i }),
     ).toBeInTheDocument();
   });
+
+  it("shows skeleton loading state and recovers via Retry when landing vacancies API fails", async () => {
+    let rejectFirst!: (reason?: unknown) => void;
+    const pendingFirst = new Promise<Response>((_, reject) => {
+      rejectFirst = reject;
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockReturnValueOnce(pendingFirst)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 6,
+          next: null,
+          previous: null,
+          results: [{ ...SAMPLE_VACANCY_SUMMARY, required_skills: ["Python", "SQL", "Git", "Docker", "Linux"] }],
+        }),
+      );
+
+    renderApp(["/"]);
+
+    // Skeleton loading state visible while initial fetch is pending
+    expect(screen.getByRole("progressbar", { name: /loading published vacancies/i })).toBeInTheDocument();
+
+    rejectFirst(new TypeError("Offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load opportunities/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    // Optional skill preview renders up to 4 skills + "+1" overflow when present in payload
+    const skillPreview = screen.getByRole("list", { name: /required skills preview/i });
+    expect(within(skillPreview).getByText("Python")).toBeInTheDocument();
+    expect(within(skillPreview).getByText("+1")).toBeInTheDocument();
+  });
+
+  it("handles vacancy detail loading, 404 not found, API error with Retry, and ATS external source notice", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Not found." }, 404));
+
+    const { unmount } = renderApp(["/vacancies/9999"]);
+    expect(await screen.findByRole("heading", { level: 1, name: /vacancy unavailable/i })).toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Temporary error." }, 500))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...SAMPLE_VACANCY_DETAIL,
+          source_type: "ats",
+          source_name: "Greenhouse",
+          source_url: "https://boards.example.kz/job/11",
+          application_delivery_verified: false,
+        }),
+      );
+
+    renderApp(["/vacancies/11"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load vacancy/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/external source listing/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open original listing/i })).toHaveAttribute(
+      "href",
+      "https://boards.example.kz/job/11",
+    );
+  });
+
+  it("loads company profile, handles 404, and recovers on API error", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Server error." }, 502))
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL.company));
+
+    renderApp(["/companies/4"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load company profile/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Steppe Tech" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open roles at steppe tech/i })).toBeInTheDocument();
+  });
+
+  it("supports active filter chip removal, mobile filter toggle, and pagination on search page", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 25,
+          page: 1,
+          page_size: 20,
+          next: 2,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 25,
+          page: 2,
+          page_size: 20,
+          next: null,
+          previous: 1,
+          results: [{ ...SAMPLE_VACANCY_SUMMARY, id: 12, title: "Frontend React Intern" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?work_format=on_site"]);
+
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(screen.getByText(/page 1 of 2/i)).toBeInTheDocument();
+
+    const filterToggle = screen.getByRole("button", { name: /filters \(1\)/i });
+    expect(filterToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(filterToggle);
+    expect(filterToggle).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Frontend React Intern")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /remove on-site filter/i }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/vacancies/", expect.anything());
+  });
+
+  it("completes registration, email verification, password reset, and 404 route flows", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-reg" }))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201));
+
+    const r1 = renderApp(["/auth/register?role=employer"]);
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "new@example.kz" } });
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText(/check your email to verify your account/i)).toBeInTheDocument();
+    r1.unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-ver" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Email verified." }));
+    const r2 = renderApp(["/auth/verify-email?token=abc123"]);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm email" }));
+    expect(await screen.findByText("Email verified.")).toBeInTheDocument();
+    r2.unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-rst" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Recovery link sent." }));
+    const r3 = renderApp(["/auth/reset-password"]);
+    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "new@example.kz" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send recovery email" }));
+    expect(await screen.findByText("Recovery link sent.")).toBeInTheDocument();
+    r3.unmount();
+
+    renderApp(["/does-not-exist"]);
+    expect(screen.getByRole("heading", { level: 1, name: /page not found/i })).toBeInTheDocument();
+  });
 });

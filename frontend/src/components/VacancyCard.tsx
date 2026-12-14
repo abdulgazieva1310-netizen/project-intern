@@ -119,7 +119,7 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
         <Link
           to={`/vacancies/${vacancy.id}`}
           className="vacancy-view-link"
-          aria-label={`View details for ${vacancy.title}`}
+          aria-label={`View role: ${vacancy.title}`}
         >
           <span>View role</span>
           <ArrowRightIcon size={14} className="view-role-chevron" />
