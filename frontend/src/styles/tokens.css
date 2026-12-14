@@ -16,24 +16,24 @@
   color-scheme: light dark;
 
   /* Light Palette — crisp near-white canvas, pure white surfaces, rich commercial brand blue */
-  --bg: #fafbfd;
+  --bg: #f6f8fa;
   --surface: #ffffff;
   --surface-quiet: #f7f9fc;
   --surface-subtle: #eff3f7;
   --surface-elevated: #ffffff;
   --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 95%);
-  --header-bg: rgb(250 251 253 / 88%);
+  --header-bg: rgb(246 248 250 / 88%);
   --text-primary: #172a3a;
   --text-secondary: #4b5f70;
-  --accent: #065a9e;
+  --accent: #075985;
   --accent-hover: #044982;
   --accent-active: #033a68;
   --accent-contrast: #ffffff;
   --accent-soft: #e6f2fc;
-  --accent-tint: rgb(6 90 158 / 12%);
-  --accent-glow: rgb(6 90 158 / 6.5%);
-  --radar-line: rgb(6 90 158 / 15%);
-  --border: #cfd8e1;
+  --accent-tint: rgb(7 89 133 / 12%);
+  --accent-glow: rgb(7 89 133 / 6.5%);
+  --radar-line: rgb(7 89 133 / 15%);
+  --border: #ccd6de;
   --border-subtle: #e4eaf0;
   --border-strong: #94a7b8;
   --hairline: rgb(23 42 58 / 7%);
@@ -58,7 +58,7 @@
 
   /* Harmonized non-gray company monogram tones */
   --avatar-ocean-bg: #e6f2fc;
-  --avatar-ocean-fg: #065a9e;
+  --avatar-ocean-fg: #075985;
   --avatar-emerald-bg: #e3f7eb;
   --avatar-emerald-fg: #145a32;
   --avatar-teal-bg: #dcf4f2;
@@ -68,8 +68,8 @@
 
   /* Typography */
   --font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --text-page: clamp(1.625rem, 1.35rem + 1.1vw, 2.0625rem);
-  --text-section: 1.3125rem;
+  --text-page: clamp(1.625rem, 1.35rem + 1.1vw, 2rem);
+  --text-section: 1.375rem;
   --text-card: 1.03125rem;
   --text-body: 1rem;
   --text-sm: 0.875rem;

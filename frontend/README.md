@@ -5,10 +5,28 @@ The client reads the repository OpenAPI file during the build. Keep the root che
 
 ## Local development
 
-Start Django in one terminal with a configured development environment.
+The React client lives in `frontend/` and uses the Django API in this checkout.
+Run `uv sync` at the repository root. For local SQLite development, set the
+database name in the Django terminal before migrating. The default in-memory
+database disappears when the migration process exits. Repeat the setting in
+each new terminal that runs Django, including when creating a test account.
+Skip this step if you already use a persistent development database.
+
+In PowerShell use
+
+```powershell
+$env:DB_NAME = "internradar.local.sqlite3"
+```
+
+In a POSIX shell use
 
 ```sh
-uv sync
+export DB_NAME=internradar.local.sqlite3
+```
+
+Then start Django in that same terminal.
+
+```sh
 uv run python manage.py migrate
 uv run python manage.py runserver 127.0.0.1:8000
 ```

@@ -164,7 +164,8 @@ const isCheck = process.argv.includes("--check");
 
 if (isCheck) {
   const current = existsSync(outputPath) ? readFileSync(outputPath, "utf-8") : "";
-  if (current !== expected) {
+  // Git may check out the generated file with CRLF on Windows.
+  if (current.replaceAll("\r\n", "\n") !== expected) {
     console.error(
       "frontend/src/services/openapi.generated.ts is out of date with openapi.yaml.\n" +
         "Run `npm run generate:api-types` in frontend/ and commit the updated file.",
