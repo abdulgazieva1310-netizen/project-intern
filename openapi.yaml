@@ -1112,6 +1112,115 @@
         }
       }
     },
+    "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CompanyId"
+        },
+        {
+          "$ref": "#/components/parameters/VacancyId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Read a company vacancy",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company vacancy"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Edit a company vacancy",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated vacancy"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Imported listings are source-managed, or vacancy state prevents this operation."
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "title": "Junior developer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/submit/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CompanyId"
+        },
+        {
+          "$ref": "#/components/parameters/VacancyId"
+        }
+      ],
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Submit a company vacancy for moderation",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated vacancy"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Imported listings are source-managed, or vacancy state prevents this operation."
+          }
+        }
+      }
+    },
     "/api/employer/companies/{company_id}/applications/": {
       "get": {
         "tags": [

@@ -143,6 +143,11 @@ def _call_openai(candidate_skills, required_skills):
         },
         "max_output_tokens": 300,
     }
+    return request_structured_output(payload)
+
+
+def request_structured_output(payload):
+    """Shared OpenAI Responses transport for strict JSON schemas."""
     request = Request(
         OPENAI_RESPONSES_URL,
         data=json.dumps(payload).encode("utf-8"),

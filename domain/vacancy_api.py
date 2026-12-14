@@ -485,6 +485,8 @@ def _vacancy_for_company(company, vacancy_id):
 
 
 def _vacancy_status_error(vacancy):
+    if vacancy.source_id:
+        return Response({"detail": "Imported listings are managed by the source."}, status=409)
     if vacancy.status in (Vacancy.Status.CLOSED, Vacancy.Status.EXPIRED):
         return Response({"detail": "Closed or expired vacancies cannot be edited or resubmitted."}, status=409)
     return None

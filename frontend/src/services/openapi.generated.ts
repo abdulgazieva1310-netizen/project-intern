@@ -82,6 +82,8 @@ export interface OpenApiPathMethods {
   readonly "/api/candidate/saved-searches/": "GET" | "POST";
   readonly "/api/candidate/saved-searches/{saved_search_id}/": "PATCH" | "DELETE";
   readonly "/api/interviews/": "GET";
+  readonly "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/": "GET" | "PATCH";
+  readonly "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/submit/": "POST";
   readonly "/api/employer/companies/{company_id}/applications/": "GET";
   readonly "/api/admin/vacancies/pending/": "GET";
   readonly "/api/admin/dashboard/summary/": "GET";
