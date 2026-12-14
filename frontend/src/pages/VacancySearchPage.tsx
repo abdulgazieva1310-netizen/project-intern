@@ -320,9 +320,9 @@ export function VacancySearchPage() {
 
           {!loading && !error && data && data.results.length > 0 && (
             <>
-              <ul className="vacancy-list" role="list">
+              <ul className="vacancy-ledger" role="list">
                 {data.results.map((vacancy) => (
-                  <li key={vacancy.id}>
+                  <li key={vacancy.id} className="vacancy-ledger-item">
                     <VacancyCard vacancy={vacancy} />
                   </li>
                 ))}

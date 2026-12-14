@@ -15,9 +15,9 @@ import { buildPublicVacancySearchParams, loadPublicVacancies } from "../services
 
 const POPULAR_CATEGORIES = [
   { label: "Backend & Python", query: "Python", hint: "Django, FastAPI, PostgreSQL" },
-  { label: "Frontend & TypeScript", query: "React", hint: "React, TypeScript, HTML/CSS" },
-  { label: "QA & Testing", query: "QA", hint: "Manual, automation, API checks" },
-  { label: "Data & Analytics", query: "SQL", hint: "SQL, Python, BI tools" },
+  { label: "Frontend & TypeScript", query: "React", hint: "React, TypeScript, HTML and CSS" },
+  { label: "QA & Testing", query: "QA", hint: "Automation, API contracts, manual QA" },
+  { label: "Data & SQL", query: "SQL", hint: "SQL, Python, analytics tooling" },
 ];
 
 export function LandingPage() {
@@ -42,7 +42,7 @@ export function LandingPage() {
       setTotalCount(page.count);
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
-      setError(formatApiError(reason, "We could not load published vacancies right now."));
+      setError(formatApiError(reason, "Could not load published vacancies. Check your connection and try again."));
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -67,21 +67,25 @@ export function LandingPage() {
 
   return (
     <div>
-      {/* Search-first public entry per approved Design Review */}
-      <section className="hero-section" aria-labelledby="main-content">
-        <div>
-          <span className="hero-eyebrow">Kazakhstan IT Internships &amp; Junior Roles</span>
-          <h1 id="main-content" tabIndex={-1} className="page-title" style={{ marginTop: 8 }}>
-            Find your first IT opportunity with clear fit evidence
+      {/* Calm, editorial search-first hero — single visual centerpiece without card-on-card clutter */}
+      <section className="hero-band" aria-labelledby="main-content">
+        <div className="hero-copy">
+          <h1 id="main-content" tabIndex={-1} className="hero-title">
+            Find your first IT opportunity in Kazakhstan
           </h1>
           <p className="hero-subtitle">
-            Browse verified internships, trainee programs, and entry-level developer positions.
-            Understand how your skills align with stated requirements before you apply.
+            Search verified internships, trainee programs, and junior roles. Check how your listed
+            skills match stated requirements before you apply.
           </p>
         </div>
 
         <search>
-          <form className="hero-search-form" onSubmit={handleHeroSearch} action="/vacancies" method="GET">
+          <form
+            className="hero-search-bar"
+            onSubmit={handleHeroSearch}
+            action="/vacancies"
+            method="GET"
+          >
             <div className="form-field">
               <label className="form-label" htmlFor="hero-q">
                 Role, skill, or company
@@ -93,7 +97,7 @@ export function LandingPage() {
                 className="input"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="e.g. Python, Frontend, QA"
+                placeholder="Python, Frontend, QA, Almaty"
                 enterKeyHint="search"
                 spellCheck={false}
               />
@@ -141,27 +145,26 @@ export function LandingPage() {
           </form>
         </search>
 
-        <div className="meta-row text-sm muted">
+        <div className="hero-footnote text-sm muted">
           {totalCount !== null && (
-            <span>
-              <strong style={{ color: "var(--text-primary)" }}>{totalCount}</strong> approved
-              {totalCount === 1 ? " opportunity" : " opportunities"} live
+            <span className="tabular-nums">
+              <strong style={{ color: "var(--text-primary)" }}>{totalCount}</strong> approved{" "}
+              {totalCount === 1 ? "opening" : "openings"} live
             </span>
           )}
-          <span>Free for students &amp; graduates</span>
-          <span aria-hidden="true">·</span>
-          <Link to="/employer">Hiring interns or juniors? Employer workspace →</Link>
+          <span>Free for students and graduates</span>
+          <Link to="/employer">Hiring interns or juniors? Open employer workspace</Link>
         </div>
       </section>
 
-      {/* Featured IT opportunities from live API */}
+      {/* Featured IT opportunities rendered as a crisp scannable row ledger */}
       <section className="section-block" aria-labelledby="featured-heading">
         <div className="section-header-row">
           <h2 id="featured-heading" className="section-title">
             Recent IT opportunities
           </h2>
           <Link to="/vacancies" className="text-sm">
-            Browse all vacancies →
+            Browse all vacancies
           </Link>
         </div>
 
@@ -178,7 +181,7 @@ export function LandingPage() {
         {!loading && !error && featured.length === 0 && (
           <EmptyState
             title="No published vacancies yet"
-            description="Approved IT internships and junior listings will appear here once verified employers publish them."
+            description="Approved IT internships and junior openings appear here once verified employers publish them."
             action={
               <>
                 <Link to="/vacancies" className="btn btn-secondary btn-sm">
@@ -193,9 +196,9 @@ export function LandingPage() {
         )}
 
         {!loading && !error && featured.length > 0 && (
-          <ul className="vacancy-list" role="list">
+          <ul className="vacancy-ledger" role="list">
             {featured.map((vacancy) => (
-              <li key={vacancy.id}>
+              <li key={vacancy.id} className="vacancy-ledger-item">
                 <VacancyCard vacancy={vacancy} />
               </li>
             ))}
@@ -203,17 +206,17 @@ export function LandingPage() {
         )}
       </section>
 
-      {/* Popular IT categories */}
-      <section className="section-block" aria-labelledby="categories-heading">
+      {/* Quiet track directory without identical card bloat */}
+      <section className="section-block section-ruled" aria-labelledby="categories-heading">
         <h2 id="categories-heading" className="section-title">
           Explore IT tracks
         </h2>
-        <div className="category-grid">
+        <div className="track-directory">
           {POPULAR_CATEGORIES.map((category) => (
             <Link
               key={category.label}
               to={`/vacancies?q=${encodeURIComponent(category.query)}`}
-              className="category-card"
+              className="track-link"
             >
               <strong className="card-title">{category.label}</strong>
               <span className="muted text-sm">{category.hint}</span>
@@ -222,50 +225,50 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* How it works */}
-      <section className="section-block" aria-labelledby="how-heading">
+      {/* Genuine 3-step sequence rendered cleanly with typographic rhythm */}
+      <section className="section-block section-ruled" aria-labelledby="how-heading">
         <h2 id="how-heading" className="section-title">
           How InternRadar works
         </h2>
         <ol className="steps-grid">
-          <li className="surface-card surface-card-compact">
-            <span className="step-number">1</span>
-            <h3 className="card-title">Discover early-career roles</h3>
-            <p className="muted text-sm" style={{ margin: "6px 0 0" }}>
-              Filter verified internships, trainee programs, and junior IT positions by location,
-              work format, and experience requirement.
+          <li className="step-item">
+            <span className="step-number tabular-nums">1</span>
+            <h3 className="card-title">Search verified openings</h3>
+            <p className="muted text-sm step-copy">
+              Filter moderated internships, trainee programs, and junior roles by city, work
+              format, and experience requirement.
             </p>
           </li>
-          <li className="surface-card surface-card-compact">
-            <span className="step-number">2</span>
-            <h3 className="card-title">Review fit with transparent limits</h3>
-            <p className="muted text-sm" style={{ margin: "6px 0 0" }}>
-              See matched skills, missing requirements, and clear advisory notices before spending
-              time on an application.
+          <li className="step-item">
+            <span className="step-number tabular-nums">2</span>
+            <h3 className="card-title">Inspect fit before applying</h3>
+            <p className="muted text-sm step-copy">
+              Review matched skills, missing requirements, and clear advisory notices before
+              submitting an application.
             </p>
           </li>
-          <li className="surface-card surface-card-compact">
-            <span className="step-number">3</span>
-            <h3 className="card-title">Apply and track every step</h3>
-            <p className="muted text-sm" style={{ margin: "6px 0 0" }}>
-              Submit your CV securely, follow employer status updates, and confirm interview times
-              in your local timezone.
+          <li className="step-item">
+            <span className="step-number tabular-nums">3</span>
+            <h3 className="card-title">Apply and track every stage</h3>
+            <p className="muted text-sm step-copy">
+              Send your private CV directly, follow employer status updates, and confirm interview
+              times in your local timezone.
             </p>
           </li>
         </ol>
       </section>
 
-      {/* Candidate & Employer benefits */}
-      <section className="section-block" aria-labelledby="benefits-heading">
+      {/* Dual-sided paths separated cleanly by a hairline column divider */}
+      <section className="section-block section-ruled" aria-labelledby="benefits-heading">
         <h2 id="benefits-heading" className="section-title">
-          Built for both sides of early-career hiring
+          Built for candidates and hiring teams
         </h2>
-        <div className="benefits-grid">
-          <div className="surface-card form-stack">
-            <h3 className="card-title">For students &amp; graduates</h3>
-            <p className="muted text-sm" style={{ margin: 0 }}>
-              Private-by-default profiles, secure PDF/DOCX CV storage, structured status tracking,
-              and honest advisory skill comparisons. Always free for candidates.
+        <div className="audience-split">
+          <div className="audience-col form-stack">
+            <h3 className="card-title">Students and recent graduates</h3>
+            <p className="muted text-sm" style={{ margin: 0, maxWidth: "54ch" }}>
+              Profiles stay private by default. Store PDF or DOCX CVs securely, compare your skills
+              against stated requirements, and track every application in one place.
             </p>
             <div className="notice-actions">
               <Link to="/auth/register?role=candidate" className="btn btn-primary btn-sm">
@@ -274,10 +277,10 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className="surface-card form-stack">
-            <h3 className="card-title">For IT employers</h3>
-            <p className="muted text-sm" style={{ margin: 0 }}>
-              Verify your company once, publish moderated junior and internship vacancies, review
+          <div className="audience-col form-stack">
+            <h3 className="card-title">IT employers and recruiters</h3>
+            <p className="muted text-sm" style={{ margin: 0, maxWidth: "54ch" }}>
+              Verify your company domain once, publish moderated early-career openings, review
               applicants with attached CVs, and schedule interviews internally.
             </p>
             <div className="notice-actions">

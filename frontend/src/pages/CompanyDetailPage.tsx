@@ -91,11 +91,11 @@ export function CompanyDetailPage() {
 
   return (
     <div className="form-stack">
-      <Link to="/vacancies" className="text-sm">
-        ← Back to vacancies
+      <Link to="/vacancies" className="text-sm back-link">
+        Back to vacancies
       </Link>
       <article className="surface-card form-stack">
-        <div className="vacancy-row-top">
+        <div className="vacancy-row-main">
           <div>
             <StatusBadge tone="success">Verified employer</StatusBadge>
             <h1 id="main-content" tabIndex={-1} className="page-title" style={{ marginTop: 8 }}>

@@ -123,13 +123,13 @@ export function VacancyDetailPage() {
 
   return (
     <div className="form-stack">
-      <Link to="/vacancies" className="text-sm">
-        ← Back to vacancies
+      <Link to="/vacancies" className="text-sm back-link">
+        Back to vacancies
       </Link>
 
       <div className="detail-layout">
         <article className="surface-card form-stack">
-          <div className="vacancy-row-top">
+          <div className="vacancy-row-main">
             <div>
               <div className="meta-row" style={{ marginBottom: "var(--space-2)" }}>
                 <StatusBadge tone="accent">
@@ -141,11 +141,12 @@ export function VacancyDetailPage() {
               <h1 id="main-content" tabIndex={-1} className="page-title">
                 {vacancy.title}
               </h1>
-              <p className="muted" style={{ margin: "6px 0 0" }}>
-                <Link to={`/companies/${vacancy.company.id}`}>{vacancy.company.name}</Link>
-                {" · "}
-                {location}
-              </p>
+              <div className="vacancy-row-subline" style={{ marginTop: 6 }}>
+                <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
+                  {vacancy.company.name}
+                </Link>
+                <span className="vacancy-location">{location}</span>
+              </div>
             </div>
 
             <div className="notice-actions">
@@ -245,7 +246,7 @@ export function VacancyDetailPage() {
                 About {vacancy.company.name}
               </h2>
               <Link to={`/companies/${vacancy.company.id}`} className="text-sm">
-                View company profile →
+                View company profile
               </Link>
             </div>
             {vacancy.company.description ? (
