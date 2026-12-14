@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from .engine import Orchestrator, OrchestratorError
+from .engine import AgentReply, Orchestrator, OrchestratorError, Usage
 from .graph import TRANSITIONS, next_node
 from .models import RunState, RunStore, utc_now
 
@@ -24,6 +24,11 @@ class GraphTests(unittest.TestCase):
     def test_invalid_edge_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             next_node("qa", "prod")
+
+    def test_run_summary_redacts_credentials_and_email(self) -> None:
+        summary = Orchestrator._safe_summary("token=abc123 and person@example.com")
+        self.assertNotIn("abc123", summary)
+        self.assertNotIn("person@example.com", summary)
 
 
 class StateStoreTests(unittest.TestCase):
@@ -46,3 +51,23 @@ class ConfigurationTests(unittest.TestCase):
     def test_qa_retry_limit_cannot_exceed_three(self) -> None:
         with self.assertRaises(ValueError):
             Orchestrator(Path.cwd(), max_qa_retries=4)
+
+    def test_usd_budget_breach_is_logged_and_stops_next_node(self) -> None:
+        class ExpensiveClaude:
+            def run(self, prompt: str, *, cwd: Path, remaining_usd: float) -> AgentReply:
+                return AgentReply("DECISION: PASS", Usage(10, 20, 0.75))
+
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            workflow = Orchestrator(repo, max_usd=0.5, claude=ExpensiveClaude())
+            workflow._prompt = lambda state, node, extra="": "test prompt"
+            state = RunState(
+                run_id="53-budget", issue_number=53, issue_title="test", issue_url="https://example/53",
+                issue_body_sha256="abc", branch="agent/53", base_ref="origin/main", status="running",
+                current_node="eng_review", created_at=utc_now(), updated_at=utc_now(), max_qa_retries=3,
+                max_tokens=1000, max_usd=0.5,
+            )
+            with self.assertRaises(OrchestratorError):
+                workflow._agent_node(state, "eng_review", repo)
+            self.assertEqual(state.node_logs[-1].status, "fail")
+            self.assertEqual(workflow.store.load(state.run_id).used_usd, 0.75)

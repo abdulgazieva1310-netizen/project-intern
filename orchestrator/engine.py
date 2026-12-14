@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -52,7 +53,7 @@ def _usage(payload: dict[str, Any]) -> Usage:
     if raw_cost is None:
         raise OrchestratorError("Claude Code returned no cost metric; escalating so the USD budget cannot be bypassed")
     cost = float(raw_cost)
-    if input_tokens < 0 or output_tokens < 0 or cost < 0:
+    if input_tokens < 0 or output_tokens < 0 or not math.isfinite(cost) or cost < 0:
         raise OrchestratorError("Claude Code returned invalid usage metrics")
     return Usage(input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=cost)
 
@@ -75,7 +76,7 @@ class ClaudeCode:
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--no-session-persistence",
-            "--max-budget-usd", f"{max(0.01, remaining_usd):.4f}",
+            "--max-budget-usd", f"{remaining_usd:.4f}",
         ]
         try:
             result = subprocess.run(
@@ -128,8 +129,8 @@ class Orchestrator:
     ) -> None:
         if not 0 <= max_qa_retries <= 3:
             raise ValueError("max_qa_retries must be between 0 and 3")
-        if max_tokens <= 0 or max_usd <= 0:
-            raise ValueError("budgets must be positive")
+        if max_tokens <= 0 or max_usd < 0.01:
+            raise ValueError("max_tokens must be positive and max_usd must be at least 0.01")
         self.repo = repo.resolve()
         self.max_qa_retries = max_qa_retries
         self.max_tokens = max_tokens
@@ -203,6 +204,8 @@ class Orchestrator:
             raise OrchestratorError("Run budget exhausted before Claude Code invocation")
         started = utc_now()
         remaining = state.max_usd - state.used_usd
+        if remaining < 0.01:
+            raise OrchestratorError("Remaining USD budget is below Claude Code's 0.01 minimum")
         try:
             reply = self.claude.run(self._prompt(state, node, extra), cwd=worktree, remaining_usd=remaining)
             state.used_input_tokens += reply.usage.input_tokens
@@ -230,6 +233,9 @@ class Orchestrator:
             state.node_logs.append(log)
             self._save(state)
             if state.used_tokens > state.max_tokens or state.used_usd > state.max_usd:
+                log.status = "fail"
+                log.error = "Run exceeded a token or USD budget"
+                self._save(state)
                 raise OrchestratorError("Run exceeded a token or USD budget")
             if status != "pass" and not allow_nonpass:
                 raise OrchestratorError(f"{node} returned {decision}: {summary}")
@@ -256,8 +262,11 @@ class Orchestrator:
 
     @staticmethod
     def _safe_summary(text: str, limit: int = 900) -> str:
-        # Run logs intentionally omit raw model payloads and secrets.
-        return " ".join(text.split())[:limit]
+        # Run logs keep bounded summaries and redact common credential/PII forms.
+        safe = re.sub(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[REDACTED]", text)
+        safe = re.sub(r"(?i)\b(password|secret|token|api[_-]?key)\s*[:=]\s*\S+", r"\1=[REDACTED]", safe)
+        safe = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[REDACTED_EMAIL]", safe)
+        return " ".join(safe.split())[:limit]
 
     def _worktree(self, state: RunState, *, existing: bool = False) -> Path:
         path = Path(tempfile.gettempdir()) / "internradar-orchestrator" / state.run_id
@@ -296,7 +305,7 @@ class Orchestrator:
             allow_nonpass=True,
             extra=f"Command: {' '.join(self.qa_command)}\n{test_summary}\n"
                   f"Failure output tail (may contain test fixture data; do not copy it to run logs):\n"
-                  f"{(result.stdout + result.stderr)[-5000:]}",
+                  f"{self._safe_summary((result.stdout + result.stderr)[-3000:], limit=3000)}",
         )
         passed = result.returncode == 0 and self._decision(review) == "PASS"
         qa_log = next(log for log in reversed(state.node_logs) if log.node == "qa")
@@ -359,7 +368,14 @@ class Orchestrator:
         return self._qa(state, worktree)
 
     def deploy_dev_node(self, state: RunState, worktree: Path) -> tuple[str, str]:
-        review = self._agent_node(state, "deploy_dev", worktree, allow_nonpass=True)
+        configured = bool(os.environ.get("ORCHESTRATOR_DEV_DEPLOY_COMMAND", "").strip())
+        review = self._agent_node(
+            state,
+            "deploy_dev",
+            worktree,
+            allow_nonpass=True,
+            extra=f"A dev deployment command is configured: {configured}. The command value is withheld.",
+        )
         if self._decision(review) != "PASS":
             return "blocked", review
         return self._run_dev_deploy(worktree)
@@ -468,6 +484,9 @@ class Orchestrator:
             if worktree and worktree.exists():
                 subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.repo,
                                text=True, capture_output=True, timeout=60)
+                if not state.pr_url:
+                    subprocess.run(["git", "branch", "-D", state.branch], cwd=self.repo,
+                                   text=True, capture_output=True, timeout=60)
 
     def resume_for_production(self, run_id: str, *, operator: str) -> RunState:
         state = self.store.load(run_id)
@@ -485,7 +504,7 @@ class Orchestrator:
             raise OrchestratorError("No production deploy command configured; production remains gated")
         worktree = self._worktree(state, existing=True)
         try:
-            state.current_node = "prod"
+            state.current_node = next_node("human_gate", "approved")
             self.prod_node(state, worktree, operator=operator)
             return state
         finally:
