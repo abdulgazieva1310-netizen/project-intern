@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
 import { CalendarIcon, ExternalLinkIcon, ShieldCheckIcon } from "../components/Icons.tsx";
@@ -99,7 +99,7 @@ function EmployerWorkspaceContent() {
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "">("");
 
   const [tab, setTab] = useState<EmployerTab>("vacancies");
-  const [didSetContextualTab, setDidSetContextualTab] = useState(false);
+  const didSetContextualTabRef = useRef(false);
 
   // Create company onboarding state
   const [newCompanyName, setNewCompanyName] = useState("");
@@ -187,7 +187,7 @@ function EmployerWorkspaceContent() {
           hydrateCompanyEditor(primary);
           const { vacList, appsCount } = await fetchCompanyWorkspace(primary, statusFilter, signal);
           // Approved Design Review contextual employer entry hierarchy:
-          if (!didSetContextualTab) {
+          if (!didSetContextualTabRef.current) {
             if (appsCount > 0) {
               setTab("applicants");
             } else if (vacList.length > 0) {
@@ -195,7 +195,7 @@ function EmployerWorkspaceContent() {
             } else {
               setTab("post");
             }
-            setDidSetContextualTab(true);
+            didSetContextualTabRef.current = true;
           }
         }
       } catch (reason) {
@@ -205,7 +205,7 @@ function EmployerWorkspaceContent() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [didSetContextualTab, fetchCompanyWorkspace, selectedCompanyId, statusFilter],
+    [fetchCompanyWorkspace, selectedCompanyId, statusFilter],
   );
 
   useEffect(() => {

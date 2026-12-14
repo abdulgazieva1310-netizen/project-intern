@@ -1,7 +1,9 @@
+import { Suspense } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.tsx";
 import { AppHeader } from "./AppHeader.tsx";
 import { BrandLogo } from "./BrandLogo.tsx";
+import { LoadingState } from "./ui.tsx";
 
 export function AppLayout() {
   const { session } = useAuth();
@@ -11,7 +13,9 @@ export function AppLayout() {
       <AppHeader />
       <main className="app-main">
         <div className="container">
-          <Outlet />
+          <Suspense fallback={<LoadingState label="Loading page..." />}>
+            <Outlet />
+          </Suspense>
         </div>
       </main>
       <footer className="site-footer">

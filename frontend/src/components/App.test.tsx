@@ -206,7 +206,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
 
     renderApp(["/auth/sign-in"]);
 
-    const emailInput = screen.getByLabelText(/email address/i);
+    const emailInput = await screen.findByLabelText(/email address/i);
     const passwordInput = screen.getByLabelText(/^password/i);
     const toggleBtn = screen.getByRole("button", { name: /show password/i });
 
@@ -381,7 +381,9 @@ describe("InternRadar Milestone 1 UI flows", () => {
       .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201));
 
     const r1 = renderApp(["/auth/register?role=employer"]);
-    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "new@example.kz" } });
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
+      target: { value: "new@example.kz" },
+    });
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/check your email to verify your account/i)).toBeInTheDocument();
@@ -391,7 +393,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-ver" }))
       .mockResolvedValueOnce(jsonResponse({ detail: "Email verified." }));
     const r2 = renderApp(["/auth/verify-email?token=abc123"]);
-    fireEvent.click(screen.getByRole("button", { name: "Confirm email" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
     expect(await screen.findByText("Email verified.")).toBeInTheDocument();
     r2.unmount();
 
@@ -399,7 +401,9 @@ describe("InternRadar Milestone 1 UI flows", () => {
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-rst" }))
       .mockResolvedValueOnce(jsonResponse({ detail: "Recovery link sent." }));
     const r3 = renderApp(["/auth/reset-password"]);
-    fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: "new@example.kz" } });
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
+      target: { value: "new@example.kz" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Send recovery email" }));
     expect(await screen.findByText("Recovery link sent.")).toBeInTheDocument();
     r3.unmount();

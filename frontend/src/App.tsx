@@ -1,20 +1,32 @@
-import { Suspense, lazy } from "react";
+import { lazy } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { AppLayout } from "./components/AppLayout.tsx";
-import { EmptyState, LoadingState, useDocumentTitle } from "./components/ui.tsx";
+import { EmptyState, useDocumentTitle } from "./components/ui.tsx";
 import { AuthProvider } from "./context/AuthContext.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
-import {
-  RegisterPage,
-  ResetPasswordPage,
-  SignInPage,
-  VerifyEmailPage,
-} from "./pages/AuthPages.tsx";
-import { CompanyDetailPage } from "./pages/CompanyDetailPage.tsx";
 import { LandingPage } from "./pages/LandingPage.tsx";
-import { VacancyDetailPage } from "./pages/VacancyDetailPage.tsx";
-import { VacancySearchPage } from "./pages/VacancySearchPage.tsx";
 
+const VacancySearchPage = lazy(() =>
+  import("./pages/VacancySearchPage.tsx").then((m) => ({ default: m.VacancySearchPage })),
+);
+const VacancyDetailPage = lazy(() =>
+  import("./pages/VacancyDetailPage.tsx").then((m) => ({ default: m.VacancyDetailPage })),
+);
+const CompanyDetailPage = lazy(() =>
+  import("./pages/CompanyDetailPage.tsx").then((m) => ({ default: m.CompanyDetailPage })),
+);
+const SignInPage = lazy(() =>
+  import("./pages/AuthPages.tsx").then((m) => ({ default: m.SignInPage })),
+);
+const RegisterPage = lazy(() =>
+  import("./pages/AuthPages.tsx").then((m) => ({ default: m.RegisterPage })),
+);
+const VerifyEmailPage = lazy(() =>
+  import("./pages/AuthPages.tsx").then((m) => ({ default: m.VerifyEmailPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("./pages/AuthPages.tsx").then((m) => ({ default: m.ResetPasswordPage })),
+);
 const CandidateApplicationsPage = lazy(() =>
   import("./pages/CandidateApplicationsPage.tsx").then((m) => ({
     default: m.CandidateApplicationsPage,
@@ -52,29 +64,27 @@ function NotFoundPage() {
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<LoadingState label="Loading workspace..." />}>
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/vacancies" element={<VacancySearchPage />} />
-          <Route path="/vacancies/:vacancyId" element={<VacancyDetailPage />} />
-          <Route path="/companies/:companyId" element={<CompanyDetailPage />} />
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/vacancies" element={<VacancySearchPage />} />
+        <Route path="/vacancies/:vacancyId" element={<VacancyDetailPage />} />
+        <Route path="/companies/:companyId" element={<CompanyDetailPage />} />
 
-          <Route path="/auth/sign-in" element={<SignInPage />} />
-          <Route path="/auth/register" element={<RegisterPage />} />
-          <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
-          <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/auth/sign-in" element={<SignInPage />} />
+        <Route path="/auth/register" element={<RegisterPage />} />
+        <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
 
-          {/* Milestone 2 authenticated workspaces */}
-          <Route path="/candidate/applications" element={<CandidateApplicationsPage />} />
-          <Route path="/candidate/profile" element={<CandidateProfilePage />} />
-          <Route path="/employer" element={<EmployerWorkspacePage />} />
-          <Route path="/admin" element={<AdminDashboardPage />} />
+        {/* Milestone 2 authenticated workspaces */}
+        <Route path="/candidate/applications" element={<CandidateApplicationsPage />} />
+        <Route path="/candidate/profile" element={<CandidateProfilePage />} />
+        <Route path="/employer" element={<EmployerWorkspacePage />} />
+        <Route path="/admin" element={<AdminDashboardPage />} />
 
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
-    </Suspense>
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }
 

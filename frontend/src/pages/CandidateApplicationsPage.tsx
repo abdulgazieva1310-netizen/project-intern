@@ -76,19 +76,15 @@ function CandidateApplicationsContent() {
       setLoading(true);
       setLoadError(null);
       try {
-        const [appsPage, interviewsPage, docs, targetVacancy] = await Promise.all([
+        const [appsPage, interviewsPage, docs] = await Promise.all([
           loadCandidateApplications(1, signal),
           loadInterviews(1, signal),
           loadCandidateDocuments(signal),
-          applyVacancyId ? loadPublicVacancy(applyVacancyId, signal) : Promise.resolve(null),
         ]);
         setApplications(appsPage.results);
         setInterviews(interviewsPage.results);
         setDocuments(docs);
-        setApplyVacancy(targetVacancy);
-        if (docs.length > 0 && !selectedCvId) {
-          setSelectedCvId(String(docs[0].id));
-        }
+        setSelectedCvId((prev) => prev || (docs.length > 0 ? String(docs[0].id) : ""));
       } catch (reason) {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
         setLoadError(formatApiError(reason, "Could not load your applications and interviews."));
@@ -96,7 +92,7 @@ function CandidateApplicationsContent() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [applyVacancyId, selectedCvId],
+    [],
   );
 
   useEffect(() => {
@@ -104,6 +100,25 @@ function CandidateApplicationsContent() {
     fetchWorkspace(controller.signal);
     return () => controller.abort();
   }, [fetchWorkspace]);
+
+  useEffect(() => {
+    if (!applyVacancyId) {
+      setApplyVacancy(null);
+      return;
+    }
+    const controller = new AbortController();
+    loadPublicVacancy(applyVacancyId, controller.signal)
+      .then((vacancy) => {
+        if (!controller.signal.aborted) setApplyVacancy(vacancy);
+      })
+      .catch((reason) => {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (!controller.signal.aborted) {
+          setApplyError(formatApiError(reason, "Could not load the selected vacancy."));
+        }
+      });
+    return () => controller.abort();
+  }, [applyVacancyId]);
 
   const handleQuickUploadCv = async (file: File | undefined) => {
     if (!file) return;
