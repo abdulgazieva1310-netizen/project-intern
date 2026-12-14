@@ -1,0 +1,225 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "../App.tsx";
+import { AuthProvider } from "../context/AuthContext.tsx";
+import { ThemeProvider } from "../context/ThemeContext.tsx";
+import type { PublicVacancyDetail, PublicVacancySummary, SessionState } from "../services/apiTypes.ts";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const SAMPLE_VACANCY_SUMMARY: PublicVacancySummary = {
+  id: 11,
+  title: "Backend Python Intern",
+  opportunity_type: "internship",
+  experience_required: false,
+  salary_min: "200000.00",
+  salary_max: "300000.00",
+  salary_currency: "KZT",
+  city: "Almaty",
+  country: "Kazakhstan",
+  work_format: "on_site",
+  employment_type: "full_time",
+  application_deadline: "2026-12-30",
+  english_requirement: "intermediate",
+  position_count: 2,
+  company: { id: 4, name: "Steppe Tech" },
+};
+
+const SAMPLE_VACANCY_DETAIL: PublicVacancyDetail = {
+  ...SAMPLE_VACANCY_SUMMARY,
+  company_id: 4,
+  description: "Work with Django, PostgreSQL, and REST APIs.",
+  required_skills: ["Python", "Django"],
+  company: {
+    id: 4,
+    name: "Steppe Tech",
+    description: "Product engineering company in Almaty.",
+    website: "https://steppe.example.kz",
+    size: "51-200",
+    headquarters_city: "Almaty",
+    headquarters_country: "Kazakhstan",
+    locations: [],
+  },
+};
+
+function renderApp(initialEntries: string[], initialSession?: SessionState) {
+  return render(
+    <ThemeProvider>
+      <AuthProvider initialSession={initialSession ?? { authenticated: false, user: null }}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe("InternRadar Milestone 1 UI flows", () => {
+  it("renders search-first landing page, toggles light/dark theme, and opens/closes mobile menu with focus return", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        count: 1,
+        page: 1,
+        page_size: 6,
+        next: null,
+        previous: null,
+        results: [SAMPLE_VACANCY_SUMMARY],
+      }),
+    );
+
+    renderApp(["/"]);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: /find your first it opportunity/i }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+
+    // Theme toggle updates <meta name="color-scheme">
+    const themeBtn = screen.getAllByRole("button", { name: /switch to dark theme/i })[0];
+    fireEvent.click(themeBtn);
+    expect(
+      document.querySelector('meta[name="color-scheme"]')?.getAttribute("content"),
+    ).toBe("dark");
+
+    // Accessible mobile menu opens and returns focus to Menu trigger on Close
+    const menuBtn = screen.getByRole("button", { name: "Open menu" });
+    fireEvent.click(menuBtn);
+    expect(menuBtn).toHaveAttribute("aria-expanded", "true");
+    const closeBtn = screen.getByRole("button", { name: "Close menu" });
+    fireEvent.click(closeBtn);
+    expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(menuBtn);
+  });
+
+  it("handles vacancy search empty state (clear filters) and error state (retry retaining filters)", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?q=Nonexistent&work_format=on_site"]);
+
+    expect(await screen.findByText(/no matching vacancies/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/keyword/i)).toHaveValue("Nonexistent");
+    expect(screen.getByLabelText(/work format/i)).toHaveValue("on_site");
+
+    // Clear filters triggers fresh unfiltered search
+    const clearButtons = screen.getAllByRole("button", { name: /clear filters/i });
+    fireEvent.click(clearButtons[clearButtons.length - 1]);
+
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/vacancies/", expect.anything());
+  });
+
+  it("retains search inputs and offers Retry when vacancy search fails", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("Network offline"))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?q=Python"]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load search results/i);
+    expect(screen.getByLabelText(/keyword/i)).toHaveValue("Python");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+  });
+
+  it("shows transparency notice, runs live fit assessment, and keeps apply available if AI fails", async () => {
+    const candidateSession: SessionState = {
+      authenticated: true,
+      user: { id: 9, email: "alice@example.kz", role: "candidate" },
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL))
+      // First assessment click fails -> verify non-blocking unavailable state
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Service unavailable." }, 503))
+      // Retry succeeds -> verify matched skills & gaps
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-2" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          match_level: "moderate",
+          matched_skills: ["Python"],
+          skill_gaps: ["Django"],
+          explanation: "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
+          source: "rule_based",
+          notice: "This skills comparison is advisory and is not a hiring prediction.",
+        }),
+      );
+
+    renderApp(["/vacancies/11"], candidateSession);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Backend Python Intern" })).toBeInTheDocument();
+    expect(screen.getByText(/what data is used/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /apply with cv/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /check my fit/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/fit assessment unavailable/i);
+    // Vacancy details & Apply CTA remain accessible after AI error
+    expect(screen.getByRole("link", { name: /apply with cv/i })).toBeInTheDocument();
+    expect(screen.getByText(/work with django, postgresql/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/moderate skill overlap/i)).toBeInTheDocument();
+    expect(screen.getByText("✓ Python")).toBeInTheDocument();
+    expect(screen.getByText("? Django")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("preserves sign-in input on error and supports Show/Hide password toggle", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-auth" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Invalid email or password." }, 400));
+
+    renderApp(["/auth/sign-in"]);
+
+    const emailInput = screen.getByLabelText(/email address/i);
+    const passwordInput = screen.getByLabelText(/^password/i);
+    const toggleBtn = screen.getByRole("button", { name: /show password/i });
+
+    fireEvent.change(emailInput, { target: { value: "student@example.kz" } });
+    fireEvent.change(passwordInput, { target: { value: "wrongpass" } });
+
+    expect(passwordInput).toHaveAttribute("type", "password");
+    fireEvent.click(toggleBtn);
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/invalid email or password/i);
+    });
+    // Preserves entered email on failure
+    expect(emailInput).toHaveValue("student@example.kz");
+  });
+});

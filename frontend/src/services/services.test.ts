@@ -1,0 +1,190 @@
+import { describe, expect, it, vi } from "vitest";
+import { registerAccount, signInAccount, signOutAccount } from "./authService.ts";
+import { ApiError } from "./httpClient.ts";
+import { evaluateVacancyMatch } from "./matchingService.ts";
+import {
+  OPENAPI_CONTRACT_VERSION,
+  WORK_FORMAT_VALUES,
+} from "./openapi.generated.ts";
+import {
+  buildPublicVacancySearchParams,
+  formatSalary,
+  formatWorkFormat,
+  loadPublicVacancies,
+} from "./vacancyService.ts";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("OpenAPI generated contract & service layer", () => {
+  it("exports reconciled OpenAPI 3.1 work_format enum including on_site", () => {
+    expect(OPENAPI_CONTRACT_VERSION).toBe("3.1.0");
+    expect(WORK_FORMAT_VALUES).toEqual(["remote", "hybrid", "on_site"]);
+    expect(formatWorkFormat("on_site")).toBe("On-site");
+  });
+
+  it("serializes basic MVP vacancy filters cleanly", async () => {
+    const params = buildPublicVacancySearchParams(
+      {
+        q: "  Python ",
+        country: "Kazakhstan",
+        city: "Almaty",
+        work_format: "on_site",
+        opportunity_type: "internship",
+        experience_required: "false",
+      },
+      2,
+      10,
+    );
+
+    expect(params.get("q")).toBe("Python");
+    expect(params.get("work_format")).toBe("on_site");
+    expect(params.get("opportunity_type")).toBe("internship");
+    expect(params.get("experience_required")).toBe("false");
+    expect(params.get("page")).toBe("2");
+    expect(params.get("page_size")).toBe("10");
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({
+        count: 0,
+        page: 1,
+        page_size: 20,
+        next: null,
+        previous: null,
+        results: [],
+      }),
+    );
+
+    await loadPublicVacancies({ filters: { work_format: "on_site", q: "Django" } });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/vacancies/?q=Django&work_format=on_site",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+  });
+
+  it("fetches CSRF token and sends credentials on sign-in, register, and sign-out", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-123" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ user: { id: 1, email: "student@example.test", role: "candidate" } }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          authenticated: true,
+          user: { id: 1, email: "student@example.test", role: "candidate" },
+        }),
+      );
+
+    const session = await signInAccount({
+      email: "student@example.test",
+      password: "StrongPassword123!",
+    });
+
+    expect(session.authenticated).toBe(true);
+    expect(session.user?.email).toBe("student@example.test");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/auth/csrf/",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/auth/sign-in/",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({
+          "Content-Type": "application/json",
+          "X-CSRFToken": "csrf-123",
+        }),
+      }),
+    );
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-456" }))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 2, email: "e@test.kz", role: "employer" } }, 201));
+
+    const registered = await registerAccount({
+      email: "e@test.kz",
+      password: "StrongPassword123!",
+      role: "employer",
+    });
+    expect(registered.authenticated).toBe(false);
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-789" }))
+      .mockResolvedValueOnce(jsonResponse({ authenticated: false }))
+      .mockResolvedValueOnce(jsonResponse({ authenticated: false, user: null }));
+
+    const signedOut = await signOutAccount();
+    expect(signedOut.authenticated).toBe(false);
+  });
+
+  it("normalizes validation and rate-limit API errors cleanly", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ email: ["A user with this email address already exists."] }, 400),
+      );
+
+    await expect(
+      registerAccount({ email: "dup@example.test", password: "StrongPassword123!", role: "candidate" }),
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 400,
+      fieldErrors: { email: ["A user with this email address already exists."] },
+    });
+  });
+
+  it("calls POST /api/candidate/vacancies/{id}/match/ with CSRF and empty JSON body", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-match" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          match_level: "moderate",
+          matched_skills: ["Python"],
+          skill_gaps: ["Django"],
+          explanation: "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
+          source: "rule_based",
+          notice: "This skills comparison is advisory and is not a hiring prediction.",
+        }),
+      );
+
+    const match = await evaluateVacancyMatch(42);
+    expect(match.match_level).toBe("moderate");
+    expect(match.source).toBe("rule_based");
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/candidate/vacancies/42/match/",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({ "X-CSRFToken": "csrf-match" }),
+        body: "{}",
+      }),
+    );
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-match-2" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Request was throttled." }, 429));
+
+    try {
+      await evaluateVacancyMatch(42);
+      expect.unreachable("Expected rate limit error");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).isRateLimited).toBe(true);
+    }
+  });
+
+  it("formats salary ranges cleanly", () => {
+    expect(formatSalary("250000.00", "400000.00", "KZT")).toBe("250,000 – 400,000 KZT");
+    expect(formatSalary(null, null, "")).toBeNull();
+  });
+});
