@@ -71,8 +71,19 @@ class LocalConfigurationTests(SimpleTestCase):
                 "PORT": "5544",
                 "CONN_MAX_AGE": 60,
                 "CONN_HEALTH_CHECKS": True,
+                "DISABLE_SERVER_SIDE_CURSORS": False,
             },
         )
+
+    def test_pgbouncer_switch_disables_server_side_cursors(self):
+        config = database_config({
+            "DB_ENGINE": "django.db.backends.postgresql",
+            "DB_PORT": "6432",
+            "DB_BEHIND_PGBOUNCER": "true",
+        })
+
+        self.assertTrue(config["DISABLE_SERVER_SIDE_CURSORS"])
+        self.assertEqual(config["PORT"], "6432")
 
     def test_database_configuration_defaults_to_in_memory_sqlite(self):
         self.assertEqual(

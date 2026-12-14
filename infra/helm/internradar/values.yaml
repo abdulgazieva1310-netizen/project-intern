@@ -30,7 +30,9 @@ config:
 # Name of a Secret created outside this chart (Sealed Secrets or External
 # Secrets). It must hold DJANGO_SECRET_KEY, DB_HOST, DB_NAME, DB_USER,
 # DB_PASSWORD, CELERY_BROKER_URL, CELERY_RESULT_BACKEND, REDIS_CACHE_URL,
-# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values.
+# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values. The backup
+# CronJob also reads BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID
+# and BACKUP_S3_SECRET_ACCESS_KEY from it.
 secrets:
   existingSecret: internradar-secrets
 
@@ -107,3 +109,36 @@ ingress:
 rollout:
   maxUnavailable: 0
   maxSurge: 1
+
+# Connection pooler in front of PostgreSQL (#71). The API and worker connect to
+# it; migrations and backups go to the database directly.
+pgbouncer:
+  enabled: true
+  image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+  replicas: 2
+  poolMode: transaction
+  maxClientConn: 2000        # app-side connections (pods x workers), cheap
+  defaultPoolSize: 20        # real Postgres connections per database/user pair
+  reservePoolSize: 5
+  maxPreparedStatements: 200
+  queryWaitTimeout: 30       # seconds a query may wait for a free server connection
+  serverTlsSslmode: require  # managed Postgres only accepts TLS
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+# Daily pg_dump to S3-compatible storage (#71), see docs/infra/backup-restore-drill.md.
+backup:
+  enabled: true
+  schedule: "0 2 * * *"      # 02:00 in timeZone
+  timeZone: Asia/Almaty
+  retentionDays: 14
+  prefix: db-backups
+  sslmode: require
+  activeDeadlineSeconds: 1800
+  scratchSize: 2Gi
+  postgresImage: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+  mcImage: pgsty/mc:RELEASE.2026-12-07T07-00-00Z@sha256:a06865b0188e26e91e710f38ade6025c71de209a90035607822f1518f949e6b9
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }

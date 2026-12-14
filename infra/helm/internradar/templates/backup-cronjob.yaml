@@ -1,0 +1,95 @@
+{{- if .Values.backup.enabled }}
+{{- $b := .Values.backup }}
+# Daily logical backup (#71): pg_dump in custom format, uploaded to S3-compatible
+# storage, old dumps pruned. This is on top of the managed database's own daily
+# backups, so a copy also lives outside the database provider.
+# Restore steps and the drill: docs/infra/backup-restore-drill.md.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "internradar.fullname" . }}-db-backup
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-backup
+spec:
+  schedule: {{ $b.schedule | quote }}
+  timeZone: {{ $b.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: {{ $b.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "internradar.selector" . | nindent 12 }}
+            app.kubernetes.io/component: db-backup
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # The dump goes straight to Postgres, not through PgBouncer.
+            - name: dump
+              image: {{ $b.postgresImage }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              envFrom:
+                - configMapRef:
+                    name: {{ include "internradar.fullname" . }}-config
+                - secretRef:
+                    name: {{ .Values.secrets.existingSecret }}
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  export PGPASSWORD="$DB_PASSWORD" PGSSLMODE="{{ $b.sslmode }}"
+                  pg_dump --host "$DB_HOST" --port "$DB_PORT" --username "$DB_USER" \
+                    --dbname "$DB_NAME" --format custom --no-owner --no-privileges \
+                    --file /backup/internradar.dump
+                  pg_restore --list /backup/internradar.dump > /dev/null
+                  ls -l /backup/internradar.dump
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          containers:
+            - name: upload
+              image: {{ $b.mcImage }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              envFrom:
+                - secretRef:
+                    name: {{ .Values.secrets.existingSecret }}
+              env:
+                - { name: MC_CONFIG_DIR, value: /tmp/mc }
+                - { name: BACKUP_PREFIX, value: {{ printf "%s/%s" $b.prefix .Values.environment | quote }} }
+                - { name: RETENTION_DAYS, value: {{ $b.retentionDays | quote }} }
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  mc alias set backup "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" > /dev/null
+                  name="internradar-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                  mc cp /backup/internradar.dump "backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX/$name"
+                  mc rm --recursive --force --older-than "${RETENTION_DAYS}d" "backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX/" || true
+                  mc ls "backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX/"
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: {{ $b.scratchSize }}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

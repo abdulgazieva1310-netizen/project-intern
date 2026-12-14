@@ -32,6 +32,20 @@ env:
     value: deployment.environment={{ .Values.environment }},service.version={{ .Values.image.tag }}
 {{- end -}}
 
+{{/* The API and worker reach Postgres through PgBouncer when it is enabled (#71).
+     The migration job keeps the direct connection from the Secret. */}}
+{{- define "internradar.appEnv" -}}
+{{ include "internradar.env" . }}
+{{- if .Values.pgbouncer.enabled }}
+  - name: DB_HOST
+    value: {{ include "internradar.fullname" . }}-pgbouncer
+  - name: DB_PORT
+    value: "6432"
+  - name: DB_BEHIND_PGBOUNCER
+    value: "true"
+{{- end }}
+{{- end -}}
+
 {{- define "internradar.volumes" -}}
 volumes:
   - name: tmp
