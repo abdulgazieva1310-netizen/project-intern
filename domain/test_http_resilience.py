@@ -1,10 +1,13 @@
 """Deterministic tests for timeouts, retries with jitter, and Redis circuit breakers (#62)."""
 
 from datetime import timedelta
+import http.client
 from io import BytesIO
 import json
 from pathlib import Path
 import re
+import threading
+import unittest
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -12,7 +15,8 @@ from urllib.request import Request
 from celery.exceptions import Retry
 from cryptography.fernet import Fernet
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import cache, caches
+from django.core.cache.backends.redis import RedisCache
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
@@ -31,9 +35,13 @@ from domain.http_resilience import (
     CircuitOpenError,
     ProviderPolicy,
     ResponseTooLargeError,
+    _acquire_probe_lock,
+    _probe_key,
+    _release_probe_lock,
     compute_backoff,
     get_circuit_state,
     get_policy,
+    is_request_retryable,
     reset_circuit,
     resilient_urlopen,
 )
@@ -518,6 +526,17 @@ class ProviderResilienceIntegrationTests(TestCase):
         self.assertEqual(mocked.call_count, 4)  # 2 calls * 2 attempts; 3rd short-circuited
         self.assertEqual(get_circuit_state("openai")["state"], "open")
 
+        # Truncated response (IncompleteRead) degrades cleanly to rule_based fallback
+        reset_circuit("openai")
+        with patch(
+            "domain.skills_matching.urlopen",
+            side_effect=http.client.IncompleteRead(b'{"partial":', 20),
+        ) as mocked:
+            truncated = self.client.post(url, {}, format="json")
+        self.assertEqual(truncated.status_code, 200)
+        self.assertEqual(truncated.data["source"], "rule_based")
+        self.assertEqual(mocked.call_count, 2)
+
         # 3) Reset / cooldown recovery restores AI responses
         reset_circuit("openai")
         with patch("domain.skills_matching.urlopen", return_value=FakeHTTPResponse(ai_payload)):
@@ -794,3 +813,463 @@ class ProviderResilienceIntegrationTests(TestCase):
         conn.refresh_from_db()
         self.assertEqual(conn.sync_status, "error")
         self.assertEqual(conn.last_sync_error, "provider_circuit_open")
+
+
+class HttpResilienceRegressionTests(TestCase):
+    """Regression tests for independent QA findings on #62."""
+
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_concurrent_failures_increment_atomically_without_lost_updates(self):
+        policy = ProviderPolicy(
+            provider="concurrent_cb",
+            max_attempts=1,
+            base_delay=0.0,
+            max_delay=0.0,
+            failure_threshold=10,
+            cooldown_seconds=30.0,
+        )
+        worker_count = 12
+        barrier = threading.Barrier(worker_count)
+        errors = []
+
+        def run_failure():
+            try:
+                barrier.wait(timeout=5)
+                try:
+                    resilient_urlopen(
+                        "concurrent_cb",
+                        Request("https://provider.example/fail"),
+                        policy=policy,
+                        opener=lambda _req, timeout=None: (_ for _ in ()).throw(TimeoutError("down")),
+                        sleep=lambda _: None,
+                    )
+                except (TimeoutError, CircuitOpenError):
+                    pass
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=run_failure) for _ in range(worker_count)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+
+        self.assertEqual(errors, [])
+        state = get_circuit_state("concurrent_cb", policy=policy)
+        self.assertEqual(state["state"], "open")
+        self.assertGreaterEqual(state["failures"], policy.failure_threshold)
+        self.assertLessEqual(state["failures"], worker_count)
+
+    def test_inflight_non_probe_success_does_not_close_concurrently_opened_circuit(self):
+        policy = ProviderPolicy(
+            provider="inflight_race",
+            max_attempts=1,
+            failure_threshold=1,
+            cooldown_seconds=30.0,
+        )
+        now = [2000.0]
+
+        def opener_while_other_worker_trips(_req, timeout=None):
+            # Simulate another worker failing and opening the circuit while this call is in flight
+            with self.assertRaises(TimeoutError):
+                resilient_urlopen(
+                    "inflight_race",
+                    Request("https://provider.example/other"),
+                    policy=policy,
+                    opener=lambda _r, timeout=None: (_ for _ in ()).throw(TimeoutError("boom")),
+                    wall_clock=lambda: now[0],
+                )
+            return FakeHTTPResponse(b"late-ok", status=200)
+
+        response = resilient_urlopen(
+            "inflight_race",
+            Request("https://provider.example/slow-ok"),
+            policy=policy,
+            opener=opener_while_other_worker_trips,
+            wall_clock=lambda: now[0],
+        )
+        self.assertEqual(response.body, b"late-ok")
+        self.assertEqual(
+            get_circuit_state("inflight_race", policy=policy, wall_clock=lambda: now[0])["state"],
+            "open",
+        )
+
+    def test_truncated_response_incomplete_read_and_short_content_length_retry_and_trip_breaker(self):
+        policy = ProviderPolicy(
+            provider="truncated_provider",
+            max_attempts=2,
+            base_delay=0.0,
+            max_delay=0.0,
+            failure_threshold=2,
+            cooldown_seconds=30.0,
+        )
+
+        # 1) Flapping IncompleteRead recovers on retry
+        calls = 0
+
+        def flapping_incomplete(_req, timeout=None):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise http.client.IncompleteRead(b"partial", 10)
+            return FakeHTTPResponse(b"complete", status=200, headers={"Content-Length": "8"})
+
+        recovered = resilient_urlopen(
+            "truncated_provider",
+            Request("https://provider.example/data"),
+            policy=policy,
+            opener=flapping_incomplete,
+            sleep=lambda _: None,
+        )
+        self.assertEqual(recovered.body, b"complete")
+        self.assertEqual(calls, 2)
+
+        # 2) Silent short read vs Content-Length raises IncompleteRead, retries, and trips breaker
+        short_calls = 0
+
+        def short_body(_req, timeout=None):
+            nonlocal short_calls
+            short_calls += 1
+            return FakeHTTPResponse(b"short", status=200, headers={"Content-Length": "50"})
+
+        for _ in range(2):
+            with self.assertRaises(http.client.IncompleteRead):
+                resilient_urlopen(
+                    "truncated_provider",
+                    Request("https://provider.example/short"),
+                    policy=policy,
+                    opener=short_body,
+                    sleep=lambda _: None,
+                )
+        self.assertEqual(short_calls, 4)
+        self.assertEqual(get_circuit_state("truncated_provider", policy=policy)["state"], "open")
+
+    def test_post_and_patch_without_idempotency_key_do_not_retry_by_default(self):
+        policy = ProviderPolicy(
+            provider="post_safety",
+            max_attempts=3,
+            base_delay=0.0,
+            max_delay=0.0,
+            failure_threshold=10,
+        )
+        unsafe_post = Request("https://provider.example/charge", data=b"{}", method="POST")
+        safe_idempotent_post = Request(
+            "https://provider.example/charge",
+            data=b"{}",
+            headers={"Idempotency-Key": "idem-123"},
+            method="POST",
+        )
+        unsafe_patch = Request("https://provider.example/item", data=b"{}", method="PATCH")
+        safe_get = Request("https://provider.example/item", method="GET")
+
+        self.assertFalse(is_request_retryable(unsafe_post, None))
+        self.assertTrue(is_request_retryable(safe_idempotent_post, None))
+        self.assertFalse(is_request_retryable(unsafe_patch, None))
+        self.assertTrue(is_request_retryable(safe_get, None))
+        self.assertTrue(is_request_retryable(unsafe_post, True))
+
+        # POST without Idempotency-Key makes exactly 1 attempt on 503
+        calls = 0
+
+        def always_503(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            raise make_http_error(req.full_url, 503)
+
+        with self.assertRaises(HTTPError) as raised:
+            resilient_urlopen(
+                "post_safety",
+                unsafe_post,
+                policy=policy,
+                opener=always_503,
+                sleep=lambda _: None,
+            )
+        raised.exception.close()
+        self.assertEqual(calls, 1)
+
+        # POST WITH Idempotency-Key retries across max_attempts
+        calls = 0
+        with self.assertRaises(HTTPError) as raised:
+            resilient_urlopen(
+                "post_safety",
+                safe_idempotent_post,
+                policy=policy,
+                opener=always_503,
+                sleep=lambda _: None,
+            )
+        raised.exception.close()
+        self.assertEqual(calls, 3)
+
+    def test_total_timeout_budget_clamps_attempt_timeouts_and_stops_retrying(self):
+        policy = ProviderPolicy(
+            provider="budget_test",
+            timeout=10.0,
+            total_timeout=12.0,
+            max_attempts=3,
+            base_delay=0.5,
+            max_delay=1.0,
+            failure_threshold=5,
+        )
+        mono = [100.0]
+        seen_timeouts = []
+        sleeps = []
+
+        def fake_sleep(seconds):
+            sleeps.append(seconds)
+            mono[0] += seconds
+
+        def slow_opener(req, timeout=None):
+            seen_timeouts.append(timeout)
+            if len(seen_timeouts) == 1:
+                mono[0] += 9.0  # 3.0s left in 12.0s budget
+                raise TimeoutError("attempt 1 slow")
+            # Attempt 2 receives clamped timeout (2.5s), takes 2.2s -> 0.3s left (< 1.0s backoff)
+            mono[0] += 2.2
+            raise make_http_error(req.full_url, 503)
+
+        with self.assertRaises(HTTPError) as raised:
+            resilient_urlopen(
+                "budget_test",
+                Request("https://provider.example/slow"),
+                policy=policy,
+                opener=slow_opener,
+                sleep=fake_sleep,
+                rng=lambda _low, high: high,  # deterministic cap: 0.5s then 1.0s
+                monotonic_clock=lambda: mono[0],
+            )
+        raised.exception.close()
+
+        # Attempt 1 got 10.0s; slept 0.5s -> 2.5s left -> Attempt 2 clamped to 2.5s;
+        # Attempt 3 skipped because 1.0s sleep >= 0.3s remaining budget!
+        self.assertEqual(seen_timeouts, [10.0, 2.5])
+        self.assertEqual(sleeps, [0.5])
+        self.assertLessEqual(mono[0] - 100.0, policy.total_timeout)
+        self.assertEqual(get_circuit_state("budget_test", policy=policy)["failures"], 1)
+
+        # Verify all default provider policies enforce bounded total_timeout <= 20s
+        for name in ("openai", "resend", "s3", "google_calendar", "microsoft_graph", "ats"):
+            default = get_policy(name)
+            self.assertIsNotNone(default.total_timeout)
+            self.assertLessEqual(default.total_timeout, 20.0)
+
+    def test_stale_probe_cannot_delete_new_owners_probe_lock_or_clobber_circuit(self):
+        policy = ProviderPolicy(
+            provider="probe_owner",
+            max_attempts=1,
+            failure_threshold=1,
+            cooldown_seconds=20.0,
+        )
+        now = [1000.0]
+
+        # Open the circuit
+        with self.assertRaises(TimeoutError):
+            resilient_urlopen(
+                "probe_owner",
+                Request("https://provider.example/down"),
+                policy=policy,
+                opener=lambda _r, timeout=None: (_ for _ in ()).throw(TimeoutError("down")),
+                wall_clock=lambda: now[0],
+            )
+        self.assertEqual(
+            get_circuit_state("probe_owner", policy=policy, wall_clock=lambda: now[0])["state"],
+            "open",
+        )
+
+        # Advance past cooldown; Worker A acquires probe lock, stalls, lock expires, Worker B acquires new token
+        now[0] += 25.0
+        worker_b_token = []
+
+        def slow_worker_a_opener(_req, timeout=None):
+            # Simulate lock expiration and Worker B acquiring a fresh probe token while A is still running
+            cache.delete(_probe_key("probe_owner"))
+            token_b = _acquire_probe_lock(cache, "probe_owner", ttl=30)
+            self.assertTrue(token_b)
+            worker_b_token.append(token_b)
+            return FakeHTTPResponse(b"stale-a-ok", status=200)
+
+        resilient_urlopen(
+            "probe_owner",
+            Request("https://provider.example/probe-a"),
+            policy=policy,
+            opener=slow_worker_a_opener,
+            wall_clock=lambda: now[0],
+        )
+
+        # Worker B's probe lock MUST still exist and circuit MUST NOT have been clobbered by stale Worker A
+        self.assertEqual(cache.get(_probe_key("probe_owner")), worker_b_token[0])
+        self.assertEqual(
+            get_circuit_state("probe_owner", policy=policy, wall_clock=lambda: now[0])["state"],
+            "half_open",
+        )
+
+        # Releasing with wrong token is a no-op; releasing with Worker B's token succeeds
+        self.assertFalse(_release_probe_lock(cache, "probe_owner", "wrong-token"))
+        self.assertEqual(cache.get(_probe_key("probe_owner")), worker_b_token[0])
+        self.assertTrue(_release_probe_lock(cache, "probe_owner", worker_b_token[0]))
+        self.assertIsNone(cache.get(_probe_key("probe_owner")))
+
+
+class _InMemoryRedisProtocol:
+    """Faithful in-memory subset of redis-py commands used by Django's RedisCacheClient."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._store = {}
+        self.eval_calls = []
+
+    def set(self, key, value, ex=None, nx=False):
+        with self._lock:
+            if nx and key in self._store:
+                return False
+            self._store[key] = value
+            return True
+
+    def get(self, key):
+        with self._lock:
+            return self._store.get(key)
+
+    def exists(self, key):
+        with self._lock:
+            return 1 if key in self._store else 0
+
+    def incr(self, key, delta=1):
+        with self._lock:
+            current = int(self._store[key])
+            updated = current + int(delta)
+            self._store[key] = str(updated).encode("ascii")
+            return updated
+
+    def expire(self, key, timeout):
+        with self._lock:
+            return key in self._store
+
+    def delete(self, *keys):
+        with self._lock:
+            removed = 0
+            for key in keys:
+                if key in self._store:
+                    del self._store[key]
+                    removed += 1
+            return removed
+
+    def eval(self, script, numkeys, key, expected_value):
+        self.eval_calls.append((key, expected_value))
+        with self._lock:
+            if self._store.get(key) == expected_value:
+                del self._store[key]
+                return 1
+            return 0
+
+
+class RedisCircuitBreakerBackendTests(TestCase):
+    """Verifies Django RedisCache atomic INCR and Lua compare-and-delete probe ownership."""
+
+    def test_django_redis_cache_backend_atomic_incr_and_lua_probe_release(self):
+        redis_cache = RedisCache("redis://127.0.0.1:6379/2", {"KEY_PREFIX": "internradar"})
+        fake_redis = _InMemoryRedisProtocol()
+        # Inject the in-memory redis-py client into Django's real RedisCacheClient
+        redis_cache._cache.get_client = lambda key=None, *, write=False: fake_redis
+
+        policy = ProviderPolicy(
+            provider="redis_proto",
+            max_attempts=1,
+            failure_threshold=2,
+            cooldown_seconds=15.0,
+        )
+        now = [5000.0]
+
+        with patch("domain.http_resilience._safe_cache", return_value=redis_cache):
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    resilient_urlopen(
+                        "redis_proto",
+                        Request("https://provider.example/redis"),
+                        policy=policy,
+                        opener=lambda _r, timeout=None: (_ for _ in ()).throw(TimeoutError("down")),
+                        wall_clock=lambda: now[0],
+                    )
+            self.assertEqual(
+                get_circuit_state("redis_proto", policy=policy, wall_clock=lambda: now[0])["state"],
+                "open",
+            )
+
+            # Advance past cooldown -> half-open probe acquires token and releases via Redis Lua EVAL
+            now[0] += 20.0
+            response = resilient_urlopen(
+                "redis_proto",
+                Request("https://provider.example/redis"),
+                policy=policy,
+                opener=lambda _r, timeout=None: FakeHTTPResponse(b"ok", status=200),
+                wall_clock=lambda: now[0],
+            )
+            self.assertEqual(response.body, b"ok")
+            self.assertEqual(
+                get_circuit_state("redis_proto", policy=policy, wall_clock=lambda: now[0])["state"],
+                "closed",
+            )
+            self.assertEqual(len(fake_redis.eval_calls), 1)
+
+            # Verify Lua compare-and-delete refuses to delete a mismatched owner token
+            token_owner = _acquire_probe_lock(redis_cache, "redis_proto", ttl=30)
+            self.assertTrue(token_owner)
+            self.assertFalse(_release_probe_lock(redis_cache, "redis_proto", "stale-other-token"))
+            self.assertEqual(redis_cache.get(_probe_key("redis_proto")), token_owner)
+            self.assertTrue(_release_probe_lock(redis_cache, "redis_proto", token_owner))
+            self.assertIsNone(redis_cache.get(_probe_key("redis_proto")))
+
+    @unittest.skipUnless(
+        bool(getattr(settings, "REDIS_CACHE_URL", "")),
+        "Live Redis server not configured (set REDIS_CACHE_URL to run live Redis integration test).",
+    )
+    def test_live_redis_circuit_breaker_and_probe_lock_ownership(self):
+        provider = "live_redis_probe"
+        reset_circuit(provider)
+        self.addCleanup(reset_circuit, provider)
+        policy = ProviderPolicy(
+            provider=provider,
+            max_attempts=1,
+            failure_threshold=3,
+            cooldown_seconds=10.0,
+        )
+        now = [9000.0]
+
+        for _ in range(3):
+            with self.assertRaises(TimeoutError):
+                resilient_urlopen(
+                    provider,
+                    Request("https://provider.example/live-redis"),
+                    policy=policy,
+                    opener=lambda _r, timeout=None: (_ for _ in ()).throw(TimeoutError("down")),
+                    wall_clock=lambda: now[0],
+                )
+        self.assertEqual(
+            get_circuit_state(provider, policy=policy, wall_clock=lambda: now[0])["state"],
+            "open",
+        )
+
+        # Verify live Redis Lua compare-and-delete probe ownership
+        redis_cache = caches["default"]
+        token = _acquire_probe_lock(redis_cache, provider, ttl=30)
+        self.assertTrue(token)
+        self.assertFalse(_release_probe_lock(redis_cache, provider, "wrong-token"))
+        self.assertTrue(_release_probe_lock(redis_cache, provider, token))
+
+        # Half-open recovery closes circuit in live Redis
+        now[0] += 15.0
+        ok = resilient_urlopen(
+            provider,
+            Request("https://provider.example/live-redis"),
+            policy=policy,
+            opener=lambda _r, timeout=None: FakeHTTPResponse(b"ok", status=200),
+            wall_clock=lambda: now[0],
+        )
+        self.assertEqual(ok.body, b"ok")
+        self.assertEqual(
+            get_circuit_state(provider, policy=policy, wall_clock=lambda: now[0])["state"],
+            "closed",
+        )
