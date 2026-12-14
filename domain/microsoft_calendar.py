@@ -180,13 +180,16 @@ def _access_token(connection):
     credentials = _decrypt(connection)
     if credentials.get("expires_at", 0) > time.time() + 60:
         return credentials["access_token"]
+    # Microsoft Entra ID rotates refresh tokens on use (single-use / reuse
+    # detection); retrying POST /token after an ambiguous timeout risks
+    # invalid_grant and unintended connection revocation.
     status, renewed = _form_post(f"{_authority()}/token", {
         "client_id": settings.MICROSOFT_GRAPH_CLIENT_ID,
         "client_secret": settings.MICROSOFT_GRAPH_CLIENT_SECRET,
         "refresh_token": credentials["refresh_token"],
         "grant_type": "refresh_token",
         "scope": MICROSOFT_SCOPES,
-    }, retryable=True)
+    }, retryable=False)
     if status != 200 or not renewed.get("access_token"):
         if status in (400, 401):
             connection.state = CalendarConnection.State.REVOKED

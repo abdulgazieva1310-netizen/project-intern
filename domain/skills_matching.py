@@ -160,9 +160,10 @@ def request_structured_output(payload):
         method="POST",
     )
     try:
-        # OpenAI Responses requests use store=False (stateless), so retrying on
-        # transient transport/5xx errors is safe and bounded by total_timeout.
-        response = resilient_urlopen("openai", request, opener=urlopen, retryable=True)
+        # OpenAI Responses POST has no Idempotency-Key and returns 429 for both
+        # rate limits and insufficient_quota; keep retries disabled (single
+        # bounded attempt + circuit breaker) and fall back to rule-based match.
+        response = resilient_urlopen("openai", request, opener=urlopen, retryable=False)
         result = json.loads(response.body)
     except CircuitOpenError:
         raise SkillsMatchError("provider_circuit_open") from None

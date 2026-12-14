@@ -168,12 +168,14 @@ def _access_token(connection):
     credentials = _decrypt_credentials(connection)
     if credentials.get("expires_at", 0) > time.time() + 60:
         return credentials, credentials["access_token"]
+    # OAuth POST /token has no Idempotency-Key and RFC 6749 permits token
+    # rotation; disable HTTP-level retries and let Celery retry transient errors.
     status, renewed = _form_post(TOKEN_URL, {
         "client_id": settings.GOOGLE_CALENDAR_CLIENT_ID,
         "client_secret": settings.GOOGLE_CALENDAR_CLIENT_SECRET,
         "refresh_token": credentials["refresh_token"],
         "grant_type": "refresh_token",
-    }, retryable=True)
+    }, retryable=False)
     if status != 200 or not renewed.get("access_token"):
         if status in (400, 401):
             connection.state = CalendarConnection.State.REVOKED

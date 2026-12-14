@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 import http.client
+import io
 from io import BytesIO
 import json
 from pathlib import Path
@@ -417,7 +418,7 @@ class HttpResilienceUnitTests(TestCase):
         policy = get_policy("openai")
         self.assertEqual(policy.timeout, 4.0)
         self.assertEqual(policy.failure_threshold, 2)
-        self.assertEqual(policy.max_attempts, 2)
+        self.assertEqual(policy.max_attempts, 1)
 
     def test_all_implemented_provider_modules_route_through_resilient_urlopen(self):
         root = Path(__file__).resolve().parent.parent
@@ -482,9 +483,9 @@ class ProviderResilienceIntegrationTests(TestCase):
 
     @override_settings(
         OPENAI_API_KEY="server-side-test-key",
-        HTTP_RESILIENCE_POLICIES={"openai": {"max_attempts": 2, "base_delay": 0.0, "max_delay": 0.0, "failure_threshold": 2, "cooldown_seconds": 30.0}},
+        HTTP_RESILIENCE_POLICIES={"openai": {"max_attempts": 3, "base_delay": 0.0, "max_delay": 0.0, "failure_threshold": 2, "cooldown_seconds": 30.0}},
     )
-    def test_openai_flapping_recovers_and_outage_falls_back_with_circuit_breaker(self):
+    def test_openai_does_not_retry_unsafe_post_falls_back_and_trips_circuit_breaker(self):
         ai_payload = json.dumps({
             "output": [{
                 "type": "message",
@@ -500,16 +501,17 @@ class ProviderResilienceIntegrationTests(TestCase):
             }],
         }).encode("utf-8")
 
-        # 1) Flapping OpenAI: timeout on attempt 1, succeeds on attempt 2
+        # 1) OpenAI POST never retries on timeout (even if max_attempts > 1) and degrades immediately to rule_based
         with patch(
             "domain.skills_matching.urlopen",
             side_effect=[TimeoutError("slow"), FakeHTTPResponse(ai_payload)],
         ) as mocked:
-            flapping_result = match_candidate_to_vacancy(["Python"], ["Python", "Django"])
-        self.assertEqual(flapping_result["source"], "ai")
-        self.assertEqual(mocked.call_count, 2)
+            timed_out_result = match_candidate_to_vacancy(["Python"], ["Python", "Django"])
+        self.assertEqual(timed_out_result["source"], "rule_based")
+        self.assertEqual(mocked.call_count, 1)
 
         # 2) Down OpenAI: trips circuit after 2 failed calls and falls back cleanly on API endpoint
+        reset_circuit("openai")
         self.client.force_authenticate(self.candidate)
         url = reverse("candidate-vacancy-match", args=(self.vacancy.pk,))
         with patch("domain.skills_matching.urlopen", side_effect=TimeoutError("outage")) as mocked:
@@ -523,10 +525,10 @@ class ProviderResilienceIntegrationTests(TestCase):
         self.assertEqual(third.status_code, 200)
         self.assertEqual(first.data["source"], "rule_based")
         self.assertEqual(third.data["source"], "rule_based")
-        self.assertEqual(mocked.call_count, 4)  # 2 calls * 2 attempts; 3rd short-circuited
+        self.assertEqual(mocked.call_count, 2)  # 2 single-attempt calls; 3rd short-circuited
         self.assertEqual(get_circuit_state("openai")["state"], "open")
 
-        # Truncated response (IncompleteRead) degrades cleanly to rule_based fallback
+        # Truncated response (IncompleteRead) degrades cleanly to rule_based fallback without retrying POST
         reset_circuit("openai")
         with patch(
             "domain.skills_matching.urlopen",
@@ -535,7 +537,7 @@ class ProviderResilienceIntegrationTests(TestCase):
             truncated = self.client.post(url, {}, format="json")
         self.assertEqual(truncated.status_code, 200)
         self.assertEqual(truncated.data["source"], "rule_based")
-        self.assertEqual(mocked.call_count, 2)
+        self.assertEqual(mocked.call_count, 1)
 
         # 3) Reset / cooldown recovery restores AI responses
         reset_circuit("openai")
@@ -752,6 +754,29 @@ class ProviderResilienceIntegrationTests(TestCase):
             recovered_disconnect = self.client.delete(disconnect_url)
         self.assertEqual(recovered_disconnect.status_code, 204)
 
+        # Refresh-token POST must NOT retry on transient 503/timeout
+        from domain.google_calendar import _access_token as google_access_token
+
+        expired_conn = CalendarConnection.objects.create(
+            user=self.employer,
+            provider=CalendarConnection.Provider.GOOGLE,
+            provider_account_id="sub-refresh",
+            state=CalendarConnection.State.ACTIVE,
+            encrypted_credentials=cipher.encrypt(json.dumps({
+                "access_token": "old",
+                "refresh_token": "ref-1",
+                "expires_at": 0,
+            }).encode("utf-8")),
+        )
+        with patch(
+            "domain.google_calendar.urlopen",
+            side_effect=make_http_error("https://oauth2.googleapis.com/token", 503),
+        ) as mocked:
+            with self.assertRaises(GoogleCalendarError) as raised:
+                google_access_token(expired_conn)
+        self.assertEqual(raised.exception.code, "token_refresh_failed")
+        self.assertEqual(mocked.call_count, 1)
+
     @override_settings(
         MICROSOFT_GRAPH_CLIENT_ID="ms-id",
         MICROSOFT_GRAPH_CLIENT_SECRET="ms-secret",
@@ -813,6 +838,27 @@ class ProviderResilienceIntegrationTests(TestCase):
         conn.refresh_from_db()
         self.assertEqual(conn.sync_status, "error")
         self.assertEqual(conn.last_sync_error, "provider_circuit_open")
+
+        # Microsoft refresh-token POST rotates tokens on use -> must NEVER retry on timeout/503
+        from domain.microsoft_calendar import _access_token as ms_access_token
+
+        reset_circuit("microsoft_graph")
+        expired_ms = CalendarConnection.objects.create(
+            user=self.employer,
+            provider=CalendarConnection.Provider.MICROSOFT,
+            provider_account_id="ms-sub-refresh",
+            state=CalendarConnection.State.ACTIVE,
+            encrypted_credentials=cipher.encrypt(json.dumps({
+                "access_token": "old",
+                "refresh_token": "ms-ref-1",
+                "expires_at": 0,
+            }).encode("utf-8")),
+        )
+        with patch("domain.microsoft_calendar.urlopen", side_effect=TimeoutError("ms slow")) as mocked:
+            with self.assertRaises(MicrosoftCalendarError) as raised:
+                ms_access_token(expired_ms)
+        self.assertEqual(raised.exception.code, "provider_unavailable")
+        self.assertEqual(mocked.call_count, 1)
 
 
 class HttpResilienceRegressionTests(TestCase):
@@ -1056,6 +1102,40 @@ class HttpResilienceRegressionTests(TestCase):
             default = get_policy(name)
             self.assertIsNotNone(default.total_timeout)
             self.assertLessEqual(default.total_timeout, 20.0)
+
+    def test_slow_drip_chunked_response_aborts_when_total_timeout_budget_exceeded(self):
+        policy = ProviderPolicy(
+            provider="slow_drip",
+            timeout=5.0,
+            total_timeout=6.0,
+            max_attempts=1,
+            failure_threshold=2,
+        )
+        mono = [100.0]
+
+        class SlowDripStream(io.RawIOBase):
+            status = 200
+            headers = {}
+
+            def __init__(self):
+                self._chunks = [b"chunk1-", b"chunk2-", b"chunk3-"]
+
+            def readable(self):
+                return True
+
+            def read(self, size=-1):
+                mono[0] += 3.5  # Each chunk finishes under socket timeout (5s) but 2 chunks exceed 6s total
+                return self._chunks.pop(0) if self._chunks else b""
+
+        with self.assertRaises(TimeoutError):
+            resilient_urlopen(
+                "slow_drip",
+                Request("https://provider.example/drip"),
+                policy=policy,
+                opener=lambda _r, timeout=None: SlowDripStream(),
+                monotonic_clock=lambda: mono[0],
+            )
+        self.assertEqual(get_circuit_state("slow_drip", policy=policy)["failures"], 1)
 
     def test_stale_probe_cannot_delete_new_owners_probe_lock_or_clobber_circuit(self):
         policy = ProviderPolicy(

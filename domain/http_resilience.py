@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import http.client
+import io
 import logging
 import random
 import threading
@@ -105,15 +106,18 @@ class ProviderPolicy:
 
 
 DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
-    # Synchronous candidate-facing endpoint: stay strictly inside web worker
-    # latency budgets and degrade quickly to rule-based matching on outage.
+    # Synchronous candidate-facing endpoint: OpenAI Responses POST has no
+    # Idempotency-Key (retrying after timeout risks duplicate token billing) and
+    # returns 429 for non-transient insufficient_quota as well as rate limits.
+    # Enforce one bounded attempt + Redis circuit breaker and fall back
+    # immediately to deterministic rule-based matching.
     "openai": ProviderPolicy(
         provider="openai",
         timeout=12.0,
-        total_timeout=18.0,
-        max_attempts=2,
-        base_delay=0.25,
-        max_delay=1.0,
+        total_timeout=12.0,
+        max_attempts=1,
+        base_delay=0.0,
+        max_delay=0.0,
         failure_threshold=5,
         cooldown_seconds=30.0,
     ),
@@ -511,6 +515,54 @@ def _record_failure(
             )
 
 
+def _read_body_within_budget(
+    handle: Any,
+    *,
+    provider: str,
+    max_bytes: int | None,
+    deadline: float | None,
+    monotonic_clock: Callable[[], float],
+    chunk_size: int = 64 * 1024,
+) -> bytes:
+    """Read a non-streaming response body with optional byte cap and deadline checks.
+
+    For real HTTPResponse / io.IOBase streams, reads incrementally in bounded
+    chunks so a slow-drip response that resets per-recv socket timeouts still
+    aborts once ``deadline`` is exceeded. Test doubles that do not subclass
+    ``io.IOBase`` (such as MagicMock or simple stub classes) fall back to a
+    single read() call followed by a deadline check.
+    """
+    if isinstance(handle, (http.client.HTTPResponse, io.IOBase)):
+        chunks = []
+        total = 0
+        while True:
+            if deadline is not None and float(monotonic_clock()) >= deadline:
+                raise TimeoutError(f"Provider response body exceeded total timeout budget ({provider}).")
+            to_read = chunk_size
+            if max_bytes is not None:
+                to_read = min(chunk_size, (max_bytes + 1) - total)
+            chunk = handle.read(to_read)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+            if max_bytes is not None and total > max_bytes:
+                raise ResponseTooLargeError(provider, max_bytes)
+        if deadline is not None and float(monotonic_clock()) >= deadline:
+            raise TimeoutError(f"Provider response body exceeded total timeout budget ({provider}).")
+        return b"".join(chunks)
+
+    if max_bytes is not None:
+        body = handle.read(max_bytes + 1)
+        if len(body) > max_bytes:
+            raise ResponseTooLargeError(provider, max_bytes)
+    else:
+        body = handle.read()
+    if deadline is not None and float(monotonic_clock()) >= deadline:
+        raise TimeoutError(f"Provider response body exceeded total timeout budget ({provider}).")
+    return body
+
+
 def _can_retry_within_budget(
     delay: float,
     deadline: float | None,
@@ -611,13 +663,17 @@ def resilient_urlopen(
                 _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
                 return response
             with response as handle:
-                if max_bytes is not None:
-                    body = handle.read(max_bytes + 1)
-                    if len(body) > max_bytes:
-                        _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
-                        raise ResponseTooLargeError(resolved.provider, max_bytes)
-                else:
-                    body = handle.read()
+                try:
+                    body = _read_body_within_budget(
+                        handle,
+                        provider=resolved.provider,
+                        max_bytes=max_bytes,
+                        deadline=deadline,
+                        monotonic_clock=monotonic_clock,
+                    )
+                except ResponseTooLargeError:
+                    _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
+                    raise
                 raw_status = getattr(handle, "status", None)
                 if not isinstance(raw_status, int) and hasattr(handle, "getcode"):
                     raw_status = handle.getcode()
