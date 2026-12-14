@@ -153,6 +153,11 @@ def database_config(environ=os.environ):
             "PASSWORD": environ.get("DB_PASSWORD", ""),
             "HOST": environ.get("DB_HOST", "localhost"),
             "PORT": environ.get("DB_PORT", "5432"),
+            # Keep a worker's connection open between requests instead of opening a
+            # new one (a new Postgres backend process) for every request (#70).
+            # Set DB_CONN_MAX_AGE=0 behind PgBouncer in session mode if needed.
+            "CONN_MAX_AGE": int(environ.get("DB_CONN_MAX_AGE", "60")),
+            "CONN_HEALTH_CHECKS": True,
         }
     return {"ENGINE": engine, "NAME": environ.get("DB_NAME", ":memory:")}
 
@@ -237,12 +242,18 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.ScopedRateThrottle",
     ],
+    # Each rate can be raised per environment with THROTTLE_<SCOPE>, e.g.
+    # THROTTLE_PUBLIC_SEARCH=100000/minute in the load-test environment (#70),
+    # where every k6 virtual user comes from the same few IP addresses.
     "DEFAULT_THROTTLE_RATES": {
-        "sign_in": "10/minute",
-        "registration": "5/hour",
-        "account_recovery": "5/hour",
-        "public_search": "120/minute",
-        "matching": "10/minute",
+        scope: os.environ.get(f"THROTTLE_{scope.upper()}", rate)
+        for scope, rate in {
+            "sign_in": "10/minute",
+            "registration": "5/hour",
+            "account_recovery": "5/hour",
+            "public_search": "120/minute",
+            "matching": "10/minute",
+        }.items()
     },
     "UNAUTHENTICATED_USER": None,
 }

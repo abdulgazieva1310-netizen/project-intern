@@ -6,6 +6,8 @@ Commands
 - `uv run python manage.py makemigrations --check --dry-run` - CI fails if a model change has no migration
 - `uv run python manage.py export_openapi` - rewrite `openapi.yaml` from `config/api_schema.py`;
   `--check` fails if they differ (CI runs it)
+- `LOAD_TEST_PASSWORD=... uv run python manage.py seed_load_test` - synthetic data for load tests;
+  `k6 run -e TIER=10k load-testing/k6/protocol.js` - one load tier (see `load-testing/README.md`)
 
 Rules
 
@@ -15,6 +17,8 @@ Rules
   and commit messages reference it, e.g. `Add CI (#41)`. No direct pushes to `main`
 - `config/api_schema.py` is the API contract. When an endpoint changes, update it,
   run `export_openapi` and commit `openapi.yaml` in the same PR
+- A new filter or ordering on a large table needs an index; check it with `EXPLAIN ANALYZE`
+  on the seeded load-test data (`docs/load-testing/REPORT.md` has examples)
 
 Specs
 

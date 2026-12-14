@@ -355,6 +355,9 @@ class Vacancy(models.Model):
             models.Index(fields=("country",), name="domain_vac_country_idx"),
             models.Index(fields=("city",), name="domain_vac_city_idx"),
             models.Index(fields=("application_deadline",), name="domain_vac_deadline_idx"),
+            # The public feed orders by newest first (#70); PostgreSQL also gets a GIN
+            # index for the skills filter in migration 0017.
+            models.Index(fields=("-created_at", "-id"), name="domain_vac_newest_idx"),
         ]
 
 
