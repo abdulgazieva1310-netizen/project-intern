@@ -1,3 +1,4 @@
+import { LoadMore, usePagedList } from "../components/LoadMore.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -46,8 +47,10 @@ function CandidateApplicationsContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [applications, setApplications] = useState<readonly CandidateApplication[]>([]);
-  const [interviews, setInterviews] = useState<readonly InterviewItem[]>([]);
+  const applicationList = usePagedList<CandidateApplication>();
+  const interviewList = usePagedList<InterviewItem>();
+  const { results: applications, replace: setApplications } = applicationList;
+  const { results: interviews, replace: setInterviews } = interviewList;
   const [documents, setDocuments] = useState<readonly CandidateDocument[]>([]);
 
   // Apply panel state when ?apply=<id>
@@ -55,6 +58,7 @@ function CandidateApplicationsContent() {
   const [selectedCvId, setSelectedCvId] = useState<string>("");
   const [portfolioText, setPortfolioText] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [failedCv, setFailedCv] = useState<File | null>(null);
   const [uploadingCv, setUploadingCv] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
   const [submittedConfirmation, setSubmittedConfirmation] = useState<CandidateApplication | null>(
@@ -81,8 +85,9 @@ function CandidateApplicationsContent() {
           loadInterviews(1, signal),
           loadCandidateDocuments(signal),
         ]);
-        setApplications(appsPage.results);
-        setInterviews(interviewsPage.results);
+        if (signal?.aborted) return;
+        setApplications(appsPage);
+        setInterviews(interviewsPage);
         setDocuments(docs);
         setSelectedCvId((prev) => prev || (docs.length > 0 ? String(docs[0].id) : ""));
       } catch (reason) {
@@ -92,7 +97,7 @@ function CandidateApplicationsContent() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [],
+    [setApplications, setInterviews],
   );
 
   useEffect(() => {
@@ -103,6 +108,7 @@ function CandidateApplicationsContent() {
 
   useEffect(() => {
     setApplyVacancy(null);
+    setFailedCv(null);
     setApplyError(null);
     if (!applyVacancyId) return;
     const controller = new AbortController();
@@ -126,6 +132,7 @@ function CandidateApplicationsContent() {
 
   const handleQuickUploadCv = async (file: File | undefined) => {
     if (!file) return;
+    setFailedCv(null);
     setUploadingCv(true);
     setApplyError(null);
     try {
@@ -134,6 +141,7 @@ function CandidateApplicationsContent() {
       setSelectedCvId(String(uploaded.id));
       if (quickUploadRef.current) quickUploadRef.current.value = "";
     } catch (reason) {
+      setFailedCv(file);
       setApplyError(
         formatApiError(reason, "CV upload failed. Upload a valid PDF or DOCX up to 10 MB."),
       );
@@ -165,7 +173,7 @@ function CandidateApplicationsContent() {
         portfolio_links: links,
       });
       setSubmittedConfirmation(created);
-      setApplications((prev) => [created, ...prev]);
+      applicationList.prepend(created);
       setPortfolioText("");
       const nextParams = new URLSearchParams(searchParams);
       nextParams.delete("apply");
@@ -209,7 +217,7 @@ function CandidateApplicationsContent() {
     setInterviewError(null);
     try {
       const updated = await respondToInterview(interviewId, decision);
-      setInterviews((prev) => prev.map((item) => (item.id === interviewId ? updated : item)));
+      interviewList.update(interviewId, updated);
     } catch (reason) {
       setInterviewError(formatApiError(reason, "Could not update interview response."));
     } finally {
@@ -304,7 +312,7 @@ function CandidateApplicationsContent() {
             </Link>
           </div>
 
-          {applyError && <ErrorBanner title="Application submission issue" message={applyError} />}
+          {applyError && <ErrorBanner title="Application submission issue" message={applyError} onRetry={failedCv ? () => handleQuickUploadCv(failedCv) : undefined} />}
 
           <form className="form-stack" onSubmit={handleApplySubmit}>
             <FormField
@@ -343,7 +351,10 @@ function CandidateApplicationsContent() {
                 aria-label="Upload PDF or DOCX CV"
                 accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                 className="visually-hidden"
-                onChange={(e) => handleQuickUploadCv(e.target.files?.[0])}
+                onChange={(e) => {
+                  void handleQuickUploadCv(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
               />
               <Button
                 type="button"
@@ -376,7 +387,7 @@ function CandidateApplicationsContent() {
                 type="submit"
                 variant="primary"
                 loading={submitting}
-                disabled={documents.length === 0}
+                disabled={uploadingCv || documents.length === 0}
               >
                 Submit application
               </Button>
@@ -405,7 +416,7 @@ function CandidateApplicationsContent() {
           className={`workspace-tab${tab === "applications" ? " is-active" : ""}`}
           onClick={() => setTab("applications")}
         >
-          Applications ({applications.length})
+          Applications ({applicationList.count})
         </button>
         <button
           type="button"
@@ -414,9 +425,9 @@ function CandidateApplicationsContent() {
           className={`workspace-tab${tab === "interviews" ? " is-active" : ""}`}
           onClick={() => setTab("interviews")}
         >
-          Interviews ({interviews.length})
+          Interviews ({interviewList.count})
           {pendingInterviews > 0 && (
-            <span className="tab-pill-count tabular-nums">{pendingInterviews} pending</span>
+            <span className="tab-pill-count tabular-nums">{pendingInterviews}{interviewList.next ? "+" : ""} pending</span>
           )}
         </button>
       </div>
@@ -506,6 +517,12 @@ function CandidateApplicationsContent() {
               })}
             </ul>
           )}
+          <LoadMore
+            label="applications"
+            next={applicationList.next}
+            load={loadCandidateApplications}
+            append={applicationList.append}
+          />
         </section>
       )}
 
@@ -608,6 +625,12 @@ function CandidateApplicationsContent() {
               ))}
             </ul>
           )}
+          <LoadMore
+            label="interviews"
+            next={interviewList.next}
+            load={loadInterviews}
+            append={interviewList.append}
+          />
         </section>
       )}
     </div>

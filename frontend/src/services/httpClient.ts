@@ -29,7 +29,8 @@ export class ApiError extends Error {
   }
 
   get isUnauthenticated(): boolean {
-    return this.status === 401;
+    return this.status === 401 ||
+      (this.status === 403 && this.detail === "Authentication credentials were not provided.");
   }
 
   get isForbidden(): boolean {
@@ -182,6 +183,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export function formatApiError(error: unknown, fallback = "Something went wrong. Please try again."): string {
   if (error instanceof ApiError) {
+    if (error.isUnauthenticated) {
+      return "Sign in again with the same account in a new tab, then return here and retry.";
+    }
+    if (error.isForbidden && error.detail.startsWith("CSRF Failed:")) {
+      return "The security check failed. Retry to request a fresh security token.";
+    }
     return error.message || fallback;
   }
   if (error instanceof Error && error.message) {

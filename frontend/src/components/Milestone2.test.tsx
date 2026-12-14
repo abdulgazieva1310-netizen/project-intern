@@ -116,6 +116,9 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
   });
 
   it("submits direct candidate application with CV and accepts pending interview", async () => {
+    let uploadAttempts = 0;
+    let submitAttempts = 0;
+    let token = 0;
     const createdApplication = {
       id: 44,
       status: "applied",
@@ -173,7 +176,11 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
         });
       }
       if (url === "/api/candidate/documents/") {
-        return jsonResponse([createdApplication.cv_document]);
+        if (init?.method === "POST") {
+          if (++uploadAttempts === 1) return jsonResponse({ detail: "Upload unavailable" }, 503);
+          return jsonResponse(createdApplication.cv_document, 201);
+        }
+        return jsonResponse([]);
       }
       if (url === "/api/vacancies/11/") {
         return jsonResponse({
@@ -194,9 +201,13 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
         });
       }
       if (url === "/api/auth/csrf/") {
-        return jsonResponse({ csrfToken: "csrf-app" });
+        return jsonResponse({ csrfToken: `csrf-app-${++token}` });
       }
       if (url === "/api/candidate/applications/" && init?.method === "POST") {
+        if (++submitAttempts === 1) return jsonResponse({ detail: "CSRF Failed: Token incorrect." }, 403);
+        if (new Headers(init.headers).get("X-CSRFToken") !== "csrf-app-4") {
+          return jsonResponse({ detail: "Stale token" }, 403);
+        }
         return jsonResponse(createdApplication, 201);
       }
       if (url === "/api/interviews/7/respond/" && init?.method === "POST") {
@@ -214,7 +225,18 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       await screen.findByRole("heading", { level: 2, name: /apply to backend python intern/i }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /submit application/i }));
+    const portfolio = screen.getByLabelText(/portfolio or github links/i);
+    fireEvent.change(portfolio, { target: { value: "https://github.com/amina" } });
+    fireEvent.change(screen.getByLabelText("Upload PDF or DOCX CV"), {
+      target: { files: [new File(["synthetic"], "amina_cv.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    const submit = screen.getByRole("button", { name: /submit application/i });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.click(submit);
+    expect(await screen.findByText(/fresh security token/i)).toBeInTheDocument();
+    expect(portfolio).toHaveValue("https://github.com/amina");
+    fireEvent.click(submit);
     expect(await screen.findByText(/application submitted/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /interviews/i }));
@@ -237,6 +259,43 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(await screen.findByText(/direct applications are unavailable/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /back to vacancy/i })).toHaveAttribute("href", "/vacancies/11");
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+  });
+
+  it("keeps the saved draft and entered fields when moderation fails", async () => {
+    const writes: string[] = [];
+    const draft = { id: 41, title: "Python intern", status: "draft", required_skills: [] };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST" || init?.method === "PATCH") writes.push(init.method);
+      switch (url) {
+        case "/api/employer/companies/":
+          return jsonResponse([{ id: 7, name: "Labs", can_manage: true, locations: [],
+            verification_status: "verified", approval_status: "approved" }]);
+        case "/api/interviews/":
+        case "/api/employer/companies/7/applications/": return jsonResponse({ count: 0, results: [] });
+        case "/api/auth/csrf/": return jsonResponse({ csrfToken: "token" });
+        case "/api/employer/companies/7/vacancies/":
+          return init?.method === "POST" ? jsonResponse(draft, 201) : jsonResponse([]);
+        case "/api/employer/companies/7/vacancies/41/": return jsonResponse(draft);
+        case "/api/employer/companies/7/vacancies/41/submit/":
+          return writes.length === 2 ? jsonResponse({ detail: "Please retry." }, 503)
+            : jsonResponse({ ...draft, status: "pending_review" });
+        default: throw new Error(url);
+      }
+    });
+    renderWithSession(["/employer"], {
+      authenticated: true,
+      user: { id: 2, email: "owner@example.org", role: "employer" },
+    });
+    const title = await screen.findByLabelText(/vacancy title/i);
+    fireEvent.change(title, { target: { value: draft.title } });
+    const submit = screen.getByRole("button", { name: /submit for moderation/i });
+    fireEvent.click(submit);
+    expect(await screen.findByText("Please retry.")).toBeInTheDocument();
+    expect(title).toHaveValue(draft.title);
+    fireEvent.click(submit);
+    expect(await screen.findByText(/submitted for administrator moderation/i)).toBeInTheDocument();
+    expect(writes).toEqual(["POST", "POST", "PATCH", "POST"]);
   });
 
   it("keeps publishing gated through a failed verification and successful retry", async () => {
@@ -295,6 +354,7 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       approval_status: "approved",
     };
 
+    let filterAttempts = 0;
     const reviewApp = {
       id: 55,
       status: "applied",
@@ -316,6 +376,14 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       const url = String(input);
       if (url === "/api/employer/companies/") return jsonResponse([company]);
       if (url === "/api/employer/companies/1/vacancies/") return jsonResponse([{ id: 11, title: "Backend Python Intern", description: "APIs", required_skills: ["Python"], opportunity_type: "internship", experience_required: false, salary_min: null, salary_max: null, salary_currency: "", city: "Almaty", country: "Kazakhstan", work_format: "hybrid", employment_type: "full_time", application_deadline: null, english_requirement: "intermediate", position_count: 1, status: "approved", moderation_reason: "", created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" }]);
+      if (url === "/api/employer/companies/1/applications/?vacancy_id=11") {
+        if (++filterAttempts === 1) return jsonResponse({ detail: "Try later" }, 503);
+        return jsonResponse({ count: 2, page: 1, page_size: 1, next: 2, previous: null, results: [reviewApp] });
+      }
+      if (url === "/api/employer/companies/1/applications/?vacancy_id=11&page=2") {
+        return jsonResponse({ count: 2, page: 2, page_size: 1, next: null, previous: 1,
+          results: [{ ...reviewApp, id: 56 }] });
+      }
       if (url === "/api/employer/companies/1/applications/") {
         return jsonResponse({ count: 1, page: 1, page_size: 20, next: null, previous: null, results: [reviewApp] });
       }
@@ -340,6 +408,12 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     await waitFor(() => {
       expect(screen.getByText(/updated to "under review"/i)).toBeInTheDocument();
     });
+    fireEvent.change(screen.getByLabelText("Vacancy"), { target: { value: "11" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    expect(await screen.findByLabelText("Vacancy")).toHaveValue("11");
+    fireEvent.click(screen.getByRole("button", { name: "Load more applications" }));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /move to under review/i })).toHaveLength(2));
+    expect(screen.queryByText("Load more applications")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Post vacancy" }));
     expect(screen.getByRole("button", { name: "Save as draft" })).toBeEnabled();
     expect(screen.getByRole("button", { name: /submit for moderation/i })).toBeEnabled();

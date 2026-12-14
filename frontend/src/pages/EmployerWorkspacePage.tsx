@@ -1,3 +1,4 @@
+import { LoadMore, usePagedList } from "../components/LoadMore.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
@@ -94,8 +95,11 @@ function EmployerWorkspaceContent() {
   const [companies, setCompanies] = useState<readonly EmployerCompany[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null);
   const [vacancies, setVacancies] = useState<readonly EmployerVacancy[]>([]);
-  const [applications, setApplications] = useState<readonly EmployerApplicationReview[]>([]);
-  const [interviews, setInterviews] = useState<readonly InterviewItem[]>([]);
+  const applicationList = usePagedList<EmployerApplicationReview>();
+  const interviewList = usePagedList<InterviewItem>();
+  const { results: applications, replace: setApplications } = applicationList;
+  const { results: interviews, replace: setInterviews } = interviewList;
+  const [vacancyFilter, setVacancyFilter] = useState<number>();
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | "">("");
 
   const [tab, setTab] = useState<EmployerTab>("vacancies");
@@ -163,15 +167,16 @@ function EmployerWorkspaceContent() {
     async (company: EmployerCompany, filterStatus: ApplicationStatus | "", signal?: AbortSignal) => {
       const [vacList, appsPage, ivPage] = await Promise.all([
         loadEmployerVacancies(company.id, signal),
-        loadEmployerApplications(company.id, { status: filterStatus }, signal),
+        loadEmployerApplications(company.id, { status: filterStatus, vacancyId: vacancyFilter }, signal),
         loadInterviews(1, signal),
       ]);
+      if (signal?.aborted) return { vacList, appsCount: 0 };
       setVacancies(vacList);
-      setApplications(appsPage.results);
-      setInterviews(ivPage.results);
+      setApplications(appsPage);
+      setInterviews(ivPage);
       return { vacList, appsCount: appsPage.count };
     },
-    [],
+    [vacancyFilter, setApplications, setInterviews],
   );
 
   const fetchInitial = useCallback(
@@ -180,12 +185,14 @@ function EmployerWorkspaceContent() {
       setLoadError(null);
       try {
         const list = await loadEmployerCompanies(signal);
+        if (signal?.aborted) return;
         setCompanies(list);
         if (list.length > 0) {
           const primary = list.find((c) => c.id === selectedCompanyId) ?? list[0];
           setSelectedCompanyId(primary.id);
           hydrateCompanyEditor(primary);
           const { vacList, appsCount } = await fetchCompanyWorkspace(primary, statusFilter, signal);
+          if (signal?.aborted) return;
           // Approved Design Review contextual employer entry hierarchy:
           if (!didSetContextualTabRef.current) {
             if (appsCount > 0) {
@@ -352,6 +359,10 @@ function EmployerWorkspaceContent() {
         ? await updateEmployerVacancy(activeCompany.id, editingVacancyId, payload)
         : await createEmployerVacancy(activeCompany.id, payload);
 
+      // A failed moderation request must retry against the existing draft.
+      setEditingVacancyId(saved.id);
+      const draft = saved;
+      setVacancies((items) => [draft, ...items.filter((item) => item.id !== draft.id)]);
       if (submitAfterSave && saved.status !== "pending_review") {
         saved = await submitEmployerVacancy(activeCompany.id, saved.id);
         setVacMessage(`"${saved.title}" submitted for administrator moderation.`);
@@ -359,8 +370,7 @@ function EmployerWorkspaceContent() {
         setVacMessage(`Saved draft "${saved.title || "Untitled vacancy"}".`);
       }
 
-      const updatedList = await loadEmployerVacancies(activeCompany.id);
-      setVacancies(updatedList);
+      setVacancies((items) => items.map((item) => item.id === saved.id ? saved : item));
       resetVacancyForm();
       setTab("vacancies");
     } catch (reason) {
@@ -396,9 +406,11 @@ function EmployerWorkspaceContent() {
     setAppMessage(null);
     try {
       const updated = await updateEmployerApplicationStatus(activeCompany.id, app.id, nextStatus);
-      setApplications((prev) =>
-        prev.map((item) => (item.id === app.id ? { ...item, status: updated.status } : item)),
-      );
+      if (statusFilter) {
+        await fetchInitial();
+      } else {
+        applicationList.update(app.id, { status: updated.status });
+      }
       setAppMessage(
         `Application #${app.id} updated to "${formatApplicationStatus(updated.status)}".`,
       );
@@ -425,7 +437,7 @@ function EmployerWorkspaceContent() {
         location: ivLocation.trim() || undefined,
         notes: ivNotes.trim() || undefined,
       });
-      setInterviews((prev) => [created, ...prev]);
+      interviewList.prepend(created);
       setScheduleApp(null);
       setIvStart("");
       setIvEnd("");
@@ -446,7 +458,7 @@ function EmployerWorkspaceContent() {
     setIvError(null);
     try {
       const updated = await cancelEmployerInterview(activeCompany.id, interviewId);
-      setInterviews((prev) => prev.map((item) => (item.id === interviewId ? updated : item)));
+      interviewList.update(interviewId, updated);
     } catch (reason) {
       setIvError(formatApiError(reason, "Could not cancel interview."));
     } finally {
@@ -580,7 +592,7 @@ function EmployerWorkspaceContent() {
             </h1>
             <p className="muted text-sm" style={{ margin: "4px 0 0" }}>
               {vacancies.length} {vacancies.length === 1 ? "vacancy" : "vacancies"} ·{" "}
-              {applications.length} {applications.length === 1 ? "application" : "applications"}
+              {applicationList.count} {applicationList.count === 1 ? "application" : "applications"}
             </p>
           </div>
         </div>
@@ -595,6 +607,11 @@ function EmployerWorkspaceContent() {
               onChange={(e) => {
                 const next = companies.find((c) => c.id === Number(e.target.value));
                 if (next) {
+                  setVacancyFilter(undefined);
+                  setStatusFilter("");
+                  setScheduleApp(null);
+                  resetVacancyForm();
+                  didSetContextualTabRef.current = false;
                   setSelectedCompanyId(next.id);
                   hydrateCompanyEditor(next);
                 }
@@ -642,7 +659,7 @@ function EmployerWorkspaceContent() {
           className={`workspace-tab${tab === "applicants" ? " is-active" : ""}`}
           onClick={() => setTab("applicants")}
         >
-          Applicants ({applications.length})
+          Applicants ({applicationList.count})
         </button>
         <button
           type="button"
@@ -669,7 +686,7 @@ function EmployerWorkspaceContent() {
           className={`workspace-tab${tab === "interviews" ? " is-active" : ""}`}
           onClick={() => setTab("interviews")}
         >
-          Interviews ({interviews.length})
+          Interviews ({interviewList.count})
         </button>
         <button
           type="button"
@@ -688,6 +705,19 @@ function EmployerWorkspaceContent() {
           <div className="section-header-row">
             <h2 className="section-title">Applicant review</h2>
             <div className="meta-row">
+              <label htmlFor="emp-vacancy-filter" className="text-sm muted">Vacancy</label>
+              <select
+                id="emp-vacancy-filter"
+                className="select"
+                style={{ width: "auto", maxWidth: "100%", minBlockSize: 38 }}
+                value={vacancyFilter ?? ""}
+                onChange={(event) => setVacancyFilter(Number(event.target.value) || undefined)}
+              >
+                <option value="">All vacancies</option>
+                {vacancies.map((vacancy) => (
+                  <option key={vacancy.id} value={vacancy.id}>{vacancy.title}</option>
+                ))}
+              </select>
               <label htmlFor="emp-status-filter" className="text-sm muted">
                 Status:
               </label>
@@ -806,7 +836,16 @@ function EmployerWorkspaceContent() {
             </section>
           )}
 
-          {applications.length === 0 ? (
+          {applications.length === 0 && (statusFilter || vacancyFilter) ? (
+            <EmptyState
+              title="No matching applications"
+              description="Try another vacancy or status."
+              action={<Button variant="secondary" onClick={() => {
+                setStatusFilter("");
+                setVacancyFilter(undefined);
+              }}>Clear filters</Button>}
+            />
+          ) : applications.length === 0 ? (
             <EmptyState
               title="No applications received yet"
               description={
@@ -927,6 +966,12 @@ function EmployerWorkspaceContent() {
               })}
             </ul>
           )}
+          <LoadMore
+            label="applications"
+            next={applicationList.next}
+            load={(page, signal) => loadEmployerApplications(activeCompany.id, { status: statusFilter, vacancyId: vacancyFilter, page }, signal)}
+            append={applicationList.append}
+          />
         </section>
       )}
 
@@ -940,7 +985,7 @@ function EmployerWorkspaceContent() {
           )}
           {vacError && <ErrorBanner title="Vacancy action failed" message={vacError} />}
 
-          {vacancies.length > 0 && applications.length === 0 && (
+          {vacancies.length > 0 && !statusFilter && !vacancyFilter && applications.length === 0 && (
             <InlineNotice tone="info" title="Waiting for candidate applications">
               <span className="text-sm">
                 Once your vacancies are approved and published, incoming candidate applications and
@@ -1340,6 +1385,12 @@ function EmployerWorkspaceContent() {
               ))}
             </ul>
           )}
+          <LoadMore
+            label="interviews"
+            next={interviewList.next}
+            load={loadInterviews}
+            append={interviewList.append}
+          />
         </section>
       )}
 
