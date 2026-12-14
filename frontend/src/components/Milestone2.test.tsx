@@ -266,7 +266,8 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       authenticated: true,
       user: { id: 2, email: "owner@example.org", role: "employer" },
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Go to verification" }));
+    expect(await screen.findByRole("button", { name: "Save as draft" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Go to verification" }));
     const domain = screen.getByPlaceholderText("steppetech.kz");
     fireEvent.change(domain, { target: { value: "example.org" } });
     const submit = screen.getByRole("button", { name: "Submit verification evidence" });
@@ -288,8 +289,8 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       headquarters_city: "Almaty",
       headquarters_country: "Kazakhstan",
       locations: [],
-      membership_role: "owner",
-      can_manage: true,
+      membership_role: "recruiter",
+      can_manage: false,
       verification_status: "verified",
       approval_status: "approved",
     };
@@ -339,6 +340,11 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     await waitFor(() => {
       expect(screen.getByText(/updated to "under review"/i)).toBeInTheDocument();
     });
+    fireEvent.click(screen.getByRole("tab", { name: "Post vacancy" }));
+    expect(screen.getByRole("button", { name: "Save as draft" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /submit for moderation/i })).toBeEnabled();
+    fireEvent.click(screen.getByRole("tab", { name: /company & verification/i }));
+    expect(screen.getByDisplayValue("Steppe Digital")).toBeDisabled();
   });
 
   it("loads administrator summary counts and approves a pending vacancy", async () => {

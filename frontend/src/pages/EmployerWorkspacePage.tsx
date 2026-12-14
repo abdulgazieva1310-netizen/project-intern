@@ -214,6 +214,7 @@ function EmployerWorkspaceContent() {
     return () => controller.abort();
   }, [fetchInitial]);
 
+  // Vacancy writes require active membership. can_manage governs company edits and verification.
   const isCompanyEligible =
     activeCompany?.verification_status === "verified" &&
     activeCompany?.approval_status === "approved";
@@ -624,7 +625,7 @@ function EmployerWorkspaceContent() {
         <InlineNotice tone="warning" title="Company verification required to publish vacancies">
           <p className="text-sm" style={{ margin: "0 0 8px" }}>
             Only verified and administrator-approved companies can create and submit vacancies.
-            Submit your company domain or work email in the <strong>Company &amp; verification</strong>{" "}
+            An owner or admin can submit a company domain or work email in the <strong>Company &amp; verification</strong>{" "}
             tab.
           </p>
           <Button type="button" variant="secondary" size="sm" onClick={() => setTab("company")}>
@@ -986,7 +987,7 @@ function EmployerWorkspaceContent() {
                     </div>
 
                     <div className="notice-actions" style={{ marginTop: 0 }}>
-                      {vac.status !== "expired" && activeCompany.can_manage && (
+                      {vac.status !== "expired" && isCompanyEligible && (
                         <Button
                           type="button"
                           variant="secondary"
@@ -997,7 +998,7 @@ function EmployerWorkspaceContent() {
                         </Button>
                       )}
                       {(vac.status === "draft" || vac.status === "rejected") &&
-                        activeCompany.can_manage && (
+                        isCompanyEligible && (
                           <Button
                             type="button"
                             variant="primary"
@@ -1263,7 +1264,7 @@ function EmployerWorkspaceContent() {
                 type="button"
                 variant="primary"
                 loading={vacBusy}
-                disabled={!isCompanyEligible || !activeCompany.can_manage}
+                disabled={!isCompanyEligible}
                 onClick={(e) => handleSaveVacancy(e as unknown as FormEvent<HTMLFormElement>, true)}
               >
                 Save &amp; submit for moderation
@@ -1272,7 +1273,7 @@ function EmployerWorkspaceContent() {
                 type="submit"
                 variant="secondary"
                 loading={vacBusy}
-                disabled={!isCompanyEligible || !activeCompany.can_manage}
+                disabled={!isCompanyEligible}
               >
                 Save as draft
               </Button>
