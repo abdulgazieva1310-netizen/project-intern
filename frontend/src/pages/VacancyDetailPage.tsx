@@ -1,0 +1,330 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
+import { FitAssessmentPanel } from "../components/FitAssessmentPanel.tsx";
+import {
+  BriefcaseIcon,
+  BuildingIcon,
+  ChevronLeftIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  MapPinIcon,
+} from "../components/Icons.tsx";
+import {
+  Button,
+  EmptyState,
+  ErrorBanner,
+  InlineNotice,
+  LoadingState,
+  StatusBadge,
+  useDocumentTitle,
+} from "../components/ui.tsx";
+import { useAuth } from "../context/AuthContext.tsx";
+import type { PublicVacancyDetail } from "../services/apiTypes.ts";
+import { addCandidateFavorite, removeCandidateFavorite } from "../services/candidateService.ts";
+import { ApiError, formatApiError } from "../services/httpClient.ts";
+import {
+  formatDeadlineDate,
+  formatEmploymentType,
+  formatEnglishRequirement,
+  formatLocation,
+  formatOpportunityType,
+  formatSalary,
+  formatWorkFormat,
+  loadPublicVacancy,
+  requiresExternalApplication,
+} from "../services/vacancyService.ts";
+
+export function VacancyDetailPage() {
+  const { vacancyId } = useParams();
+  const { session } = useAuth();
+  const numericId = Number(vacancyId);
+
+  const [vacancy, setVacancy] = useState<PublicVacancyDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [savingBookmark, setSavingBookmark] = useState(false);
+
+  useDocumentTitle(vacancy ? vacancy.title : "Vacancy Details");
+
+  const fetchDetail = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!Number.isInteger(numericId) || numericId <= 0) {
+        setNotFound(true);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setNotFound(false);
+      setError(null);
+      try {
+        const detail = await loadPublicVacancy(numericId, signal);
+        setVacancy(detail);
+      } catch (reason) {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        if (reason instanceof ApiError && reason.isNotFound) {
+          setNotFound(true);
+        } else {
+          setError(formatApiError(reason, "Could not load this vacancy right now."));
+        }
+      } finally {
+        if (!signal?.aborted) setLoading(false);
+      }
+    },
+    [numericId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchDetail(controller.signal);
+    return () => controller.abort();
+  }, [fetchDetail]);
+
+  if (loading) {
+    return (
+      <div className="form-stack">
+        <Link to="/vacancies" className="text-sm back-link">
+          <ChevronLeftIcon size={16} />
+          <span>Back to vacancies</span>
+        </Link>
+        <LoadingState label="Loading vacancy details..." />
+      </div>
+    );
+  }
+
+  if (notFound) {
+    return (
+      <div className="form-stack">
+        <h1 id="main-content" tabIndex={-1} className="page-title">
+          Vacancy unavailable
+        </h1>
+        <EmptyState
+          title="This vacancy could not be found"
+          description="It may have expired, been closed by the employer, or never been published."
+          action={
+            <Link to="/vacancies" className="btn btn-primary">
+              Browse open vacancies
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  if (error || !vacancy) {
+    return (
+      <div className="form-stack">
+        <Link to="/vacancies" className="text-sm back-link">
+          <ChevronLeftIcon size={16} />
+          <span>Back to vacancies</span>
+        </Link>
+        <h1 id="main-content" tabIndex={-1} className="page-title">
+          Vacancy details
+        </h1>
+        <ErrorBanner
+          title="Could not load vacancy"
+          message={error ?? "An unexpected error occurred."}
+          onRetry={() => fetchDetail()}
+        />
+      </div>
+    );
+  }
+
+  const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
+  const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
+  const deadline = formatDeadlineDate(vacancy.application_deadline);
+  const isCandidate = session.authenticated && session.user?.role === "candidate";
+  const externalOnly = requiresExternalApplication(vacancy);
+  const sourceUrl = vacancy.source_url && /^https?:\/\//i.test(vacancy.source_url)
+    && URL.canParse(vacancy.source_url) ? vacancy.source_url : null;
+
+  return (
+    <div className="form-stack">
+      <Link to="/vacancies" className="text-sm back-link">
+        <ChevronLeftIcon size={16} />
+        <span>Back to vacancies</span>
+      </Link>
+
+      <div className="detail-layout">
+        <article className="surface-card form-stack" style={{ gap: "var(--space-6)" }}>
+          <div className="detail-hero-header">
+            <div className="detail-hero-lead">
+              <CompanyAvatar name={vacancy.company.name} size="lg" />
+              <div>
+                <div className="meta-row" style={{ marginBottom: "var(--space-2)" }}>
+                  <StatusBadge tone="accent">
+                    {formatOpportunityType(vacancy.opportunity_type)}
+                  </StatusBadge>
+                  <StatusBadge>
+                    {vacancy.work_format === "remote" ? (
+                      <GlobeIcon size={13} />
+                    ) : (
+                      <BuildingIcon size={13} />
+                    )}
+                    <span>{formatWorkFormat(vacancy.work_format)}</span>
+                  </StatusBadge>
+                  <StatusBadge>
+                    <BriefcaseIcon size={13} />
+                    <span>{formatEmploymentType(vacancy.employment_type)}</span>
+                  </StatusBadge>
+                </div>
+                <h1 id="main-content" tabIndex={-1} className="page-title">
+                  {vacancy.title}
+                </h1>
+                <div className="vacancy-card-subline" style={{ marginTop: 6 }}>
+                  <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
+                    {vacancy.company.name}
+                  </Link>
+                  <span className="inline-meta">
+                    <MapPinIcon size={14} />
+                    <span>{location}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="vacancy-card-right detail-hero-cta">
+              {salary ? (
+                <span className="salary-figure salary-figure-lg tabular-nums">{salary}</span>
+              ) : (
+                <span className="text-sm muted">Salary not stated</span>
+              )}
+              <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
+                {externalOnly && sourceUrl ? (
+                  <a
+                    href={sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                  >
+                    <span>Open original listing</span>
+                    <ExternalLinkIcon size={15} />
+                  </a>
+                ) : externalOnly ? null : isCandidate ? (
+                  <>
+                    <Link
+                      to={`/candidate/applications?apply=${vacancy.id}`}
+                      className="btn btn-primary"
+                    >
+                      Apply with CV
+                    </Link>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      loading={savingBookmark}
+                      aria-pressed={saved}
+                      onClick={async () => {
+                        setSavingBookmark(true);
+                        try {
+                          if (saved) {
+                            await removeCandidateFavorite(vacancy.id);
+                            setSaved(false);
+                          } else {
+                            await addCandidateFavorite(vacancy.id);
+                            setSaved(true);
+                          }
+                        } catch {
+                          // Non-blocking bookmark error
+                        } finally {
+                          setSavingBookmark(false);
+                        }
+                      }}
+                    >
+                      {saved ? "Saved" : "Save"}
+                    </Button>
+                  </>
+                ) : (
+                  <Link to="/auth/sign-in" className="btn btn-primary">
+                    Sign in to apply
+                  </Link>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {externalOnly && (
+            <InlineNotice tone="warning" title="External source listing">
+              <span className="text-sm">
+                This listing was collected from {vacancy.source_name ?? "an external ATS source"}.
+                Direct application delivery to this employer inside InternRadar has not been
+                verified. {sourceUrl ? "Use the original source link to apply." : "The original listing link is unavailable."}
+              </span>
+            </InlineNotice>
+          )}
+
+          {/* Non-duplicated, high-signal facts bar (Location & Salary already prominent in header) */}
+          <dl className="detail-facts detail-facts-quad">
+            <div>
+              <dt>Experience</dt>
+              <dd>{vacancy.experience_required ? "Prior experience" : "None required"}</dd>
+            </div>
+            <div>
+              <dt>English</dt>
+              <dd>{formatEnglishRequirement(vacancy.english_requirement)}</dd>
+            </div>
+            <div>
+              <dt>Open positions</dt>
+              <dd className="tabular-nums">{vacancy.position_count}</dd>
+            </div>
+            <div>
+              <dt>Application deadline</dt>
+              <dd className="tabular-nums">{deadline ?? "Open until filled"}</dd>
+            </div>
+          </dl>
+
+          <section aria-labelledby="skills-heading" className="form-stack">
+            <h2 id="skills-heading" className="card-title">
+              Required skills
+            </h2>
+            {vacancy.required_skills.length > 0 ? (
+              <ul className="skill-tags" role="list">
+                {vacancy.required_skills.map((skill) => (
+                  <li key={skill}>
+                    <span className="skill-pill">{skill}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted text-sm" style={{ margin: 0 }}>
+                No structured skill tags listed on this vacancy.
+              </p>
+            )}
+          </section>
+
+          <section aria-labelledby="description-heading" className="form-stack">
+            <h2 id="description-heading" className="card-title">
+              Role description
+            </h2>
+            <p className="detail-description">{vacancy.description}</p>
+          </section>
+
+          <hr className="divider" />
+
+          <section aria-labelledby="company-summary-heading" className="form-stack">
+            <div className="section-header-row">
+              <h2 id="company-summary-heading" className="card-title">
+                About {vacancy.company.name}
+              </h2>
+              <Link to={`/companies/${vacancy.company.id}`} className="section-link">
+                View company profile
+              </Link>
+            </div>
+            {vacancy.company.description ? (
+              <p className="muted text-sm step-copy" style={{ maxWidth: "65ch" }}>
+                {vacancy.company.description}
+              </p>
+            ) : (
+              <p className="muted text-sm" style={{ margin: 0 }}>
+                {vacancy.source_type === "ats" ? "External listing." : "Verified employer on InternRadar."}
+              </p>
+            )}
+          </section>
+        </article>
+
+        <FitAssessmentPanel vacancy={vacancy} />
+      </div>
+    </div>
+  );
+}

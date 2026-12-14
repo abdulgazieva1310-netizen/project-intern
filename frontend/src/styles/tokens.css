@@ -1,0 +1,205 @@
+/* Approved InternRadar design tokens (docs/product/design-review.md)
+ * Color scheme follows Modern Web Guidance: <meta name="color-scheme"> drives
+ * CSS color-scheme without requiring JS to render the user's OS preference. */
+
+/* Metric-adjusted fallback prevents layout shift (CLS) when Inter webfont loads */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial");
+  ascent-override: 90.2%;
+  descent-override: 22.48%;
+  line-gap-override: 0%;
+  size-adjust: 107.4%;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Light Palette — crisp near-white canvas, pure white surfaces, rich commercial brand blue */
+  --bg: #f6f8fa;
+  --surface: #ffffff;
+  --surface-quiet: #f7f9fc;
+  --surface-subtle: #eff3f7;
+  --surface-elevated: #ffffff;
+  --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 95%);
+  --header-bg: rgb(246 248 250 / 88%);
+  --text-primary: #172a3a;
+  --text-secondary: #4b5f70;
+  --accent: #075985;
+  --accent-hover: #044982;
+  --accent-active: #033a68;
+  --accent-contrast: #ffffff;
+  --accent-soft: #e6f2fc;
+  --accent-tint: rgb(7 89 133 / 12%);
+  --accent-glow: rgb(7 89 133 / 6.5%);
+  --radar-line: rgb(7 89 133 / 15%);
+  --border: #ccd6de;
+  --border-subtle: #e4eaf0;
+  --border-strong: #94a7b8;
+  --hairline: rgb(23 42 58 / 7%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%234B5F70' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
+
+  /* Elevation — soft, diffused, intentional SaaS shadows */
+  --shadow-xs: 0 1px 2px rgb(15 29 44 / 3.5%);
+  --shadow-sm: 0 2px 6px -1px rgb(15 29 44 / 4.5%), 0 1px 2px rgb(15 29 44 / 3%);
+  --shadow-md: 0 12px 28px -12px rgb(15 29 44 / 9%), 0 2px 6px -1px rgb(15 29 44 / 3.5%);
+  --shadow-lg: 0 24px 52px -18px rgb(6 40 74 / 12%), 0 4px 14px -2px rgb(15 29 44 / 4%);
+
+  /* Semantic state tokens (always paired with text/icons, never color alone) */
+  --success: #166534;
+  --success-bg: #ecfdf3;
+  --success-border: #86efac;
+  --warning: #92400e;
+  --warning-bg: #fffbeb;
+  --warning-border: #fcd34d;
+  --danger: #991b1b;
+  --danger-bg: #fef2f2;
+  --danger-border: #fca5a5;
+
+  /* Harmonized non-gray company monogram tones */
+  --avatar-ocean-bg: #e6f2fc;
+  --avatar-ocean-fg: #075985;
+  --avatar-emerald-bg: #e3f7eb;
+  --avatar-emerald-fg: #145a32;
+  --avatar-teal-bg: #dcf4f2;
+  --avatar-teal-fg: #0f5a57;
+  --avatar-cobalt-bg: #e4ecfa;
+  --avatar-cobalt-fg: #1d4282;
+
+  /* Typography */
+  --font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-page: clamp(1.625rem, 1.35rem + 1.1vw, 2rem);
+  --text-section: 1.375rem;
+  --text-card: 1.03125rem;
+  --text-body: 1rem;
+  --text-sm: 0.875rem;
+
+  /* 4px spacing scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Layout & crisp architectural radii */
+  --max-width: 1200px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+}
+
+/* Intentional Dark Palette — layered luminance with crisp top-edge highlights */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --bg: #101821;
+    --surface: #1a2632;
+    --surface-quiet: #141f2a;
+    --surface-subtle: #223140;
+    --surface-elevated: #1e2d3b;
+    --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 6%);
+    --header-bg: rgb(16 24 33 / 86%);
+    --text-primary: #f1f5f8;
+    --text-secondary: #b9c7d1;
+    --accent: #7dd3fc;
+    --accent-hover: #bae6fd;
+    --accent-active: #e0f2fe;
+    --accent-contrast: #0b1926;
+    --accent-soft: #123147;
+    --accent-tint: rgb(125 211 252 / 14%);
+    --accent-glow: rgb(125 211 252 / 8%);
+    --radar-line: rgb(125 211 252 / 16%);
+    --border: #506373;
+    --border-subtle: #2a3c4c;
+    --border-strong: #6d8396;
+    --hairline: rgb(241 245 248 / 8%);
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23B9C7D1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
+
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 26%);
+    --shadow-sm: 0 2px 10px rgb(0 0 0 / 30%);
+    --shadow-md: 0 14px 32px -10px rgb(0 0 0 / 48%);
+    --shadow-lg: 0 24px 54px -16px rgb(0 0 0 / 56%);
+
+    --success: #86efac;
+    --success-bg: #112a1f;
+    --success-border: #22543d;
+    --warning: #fcd34d;
+    --warning-bg: #2d2310;
+    --warning-border: #785914;
+    --danger: #fca5a5;
+    --danger-bg: #31171a;
+    --danger-border: #882222;
+
+    --avatar-ocean-bg: #123147;
+    --avatar-ocean-fg: #7dd3fc;
+    --avatar-emerald-bg: #123325;
+    --avatar-emerald-fg: #86efac;
+    --avatar-teal-bg: #123438;
+    --avatar-teal-fg: #7ee2d8;
+    --avatar-cobalt-bg: #192d4a;
+    --avatar-cobalt-fg: #93c5fd;
+  }
+}
+
+/* Explicit dark override via <meta name="color-scheme" content="dark"> */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --bg: #101821;
+  --surface: #1a2632;
+  --surface-quiet: #141f2a;
+  --surface-subtle: #223140;
+  --surface-elevated: #1e2d3b;
+  --surface-highlight: inset 0 1px 0 rgb(255 255 255 / 6%);
+  --header-bg: rgb(16 24 33 / 86%);
+  --text-primary: #f1f5f8;
+  --text-secondary: #b9c7d1;
+  --accent: #7dd3fc;
+  --accent-hover: #bae6fd;
+  --accent-active: #e0f2fe;
+  --accent-contrast: #0b1926;
+  --accent-soft: #123147;
+  --accent-tint: rgb(125 211 252 / 14%);
+  --accent-glow: rgb(125 211 252 / 8%);
+  --radar-line: rgb(125 211 252 / 16%);
+  --border: #506373;
+  --border-subtle: #2a3c4c;
+  --border-strong: #6d8396;
+  --hairline: rgb(241 245 248 / 8%);
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%23B9C7D1' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 7.75 10 12.25l4.5-4.5'/%3E%3C/svg%3E");
+
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 26%);
+  --shadow-sm: 0 2px 10px rgb(0 0 0 / 30%);
+  --shadow-md: 0 14px 32px -10px rgb(0 0 0 / 48%);
+  --shadow-lg: 0 24px 54px -16px rgb(0 0 0 / 56%);
+
+  --success: #86efac;
+  --success-bg: #112a1f;
+  --success-border: #22543d;
+  --warning: #fcd34d;
+  --warning-bg: #2d2310;
+  --warning-border: #785914;
+  --danger: #fca5a5;
+  --danger-bg: #31171a;
+  --danger-border: #882222;
+
+  --avatar-ocean-bg: #123147;
+  --avatar-ocean-fg: #7dd3fc;
+  --avatar-emerald-bg: #123325;
+  --avatar-emerald-fg: #86efac;
+  --avatar-teal-bg: #123438;
+  --avatar-teal-fg: #7ee2d8;
+  --avatar-cobalt-bg: #192d4a;
+  --avatar-cobalt-fg: #93c5fd;
+}
+
+/* Explicit light override via <meta name="color-scheme" content="light"> */
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}

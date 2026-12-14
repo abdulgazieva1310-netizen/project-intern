@@ -1,0 +1,424 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { describe, expect, it, vi } from "vitest";
+import { AppRoutes } from "../App.tsx";
+import { AuthProvider } from "../context/AuthContext.tsx";
+import { ThemeProvider } from "../context/ThemeContext.tsx";
+import type { PublicVacancyDetail, PublicVacancySummary, SessionState } from "../services/apiTypes.ts";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+const SAMPLE_VACANCY_SUMMARY: PublicVacancySummary = {
+  id: 11,
+  title: "Backend Python Intern",
+  opportunity_type: "internship",
+  experience_required: false,
+  salary_min: "200000.00",
+  salary_max: "300000.00",
+  salary_currency: "KZT",
+  city: "Almaty",
+  country: "Kazakhstan",
+  work_format: "on_site",
+  employment_type: "full_time",
+  application_deadline: "2026-12-30",
+  english_requirement: "intermediate",
+  position_count: 2,
+  company: { id: 4, name: "Steppe Tech" },
+};
+
+const SAMPLE_VACANCY_DETAIL: PublicVacancyDetail = {
+  ...SAMPLE_VACANCY_SUMMARY,
+  company_id: 4,
+  description: "Work with Django, PostgreSQL, and REST APIs.",
+  required_skills: ["Python", "Django"],
+  company: {
+    id: 4,
+    name: "Steppe Tech",
+    description: "Product engineering company in Almaty.",
+    website: "https://steppe.example.kz",
+    size: "51-200",
+    headquarters_city: "Almaty",
+    headquarters_country: "Kazakhstan",
+    locations: [],
+  },
+};
+
+function renderApp(initialEntries: string[], initialSession?: SessionState) {
+  return render(
+    <ThemeProvider>
+      <AuthProvider initialSession={initialSession ?? { authenticated: false, user: null }}>
+        <MemoryRouter initialEntries={initialEntries}>
+          <AppRoutes />
+        </MemoryRouter>
+      </AuthProvider>
+    </ThemeProvider>,
+  );
+}
+
+describe("InternRadar Milestone 1 UI flows", () => {
+  it("renders search-first landing page, toggles light/dark theme, and opens/closes mobile menu with focus return", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        count: 1,
+        page: 1,
+        page_size: 6,
+        next: null,
+        previous: null,
+        results: [SAMPLE_VACANCY_SUMMARY],
+      }),
+    );
+
+    renderApp(["/"]);
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: /find your first it opportunity/i }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+
+    // Theme toggle updates <meta name="color-scheme">
+    const themeBtn = screen.getAllByRole("button", { name: /switch to dark theme/i })[0];
+    fireEvent.click(themeBtn);
+    expect(
+      document.querySelector('meta[name="color-scheme"]')?.getAttribute("content"),
+    ).toBe("dark");
+
+    // Accessible mobile menu opens and returns focus to Menu trigger on Close
+    const menuBtn = screen.getByRole("button", { name: "Open menu" });
+    fireEvent.click(menuBtn);
+    expect(menuBtn).toHaveAttribute("aria-expanded", "true");
+    const closeBtn = screen.getByRole("button", { name: "Close menu" });
+    fireEvent.click(closeBtn);
+    expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(menuBtn);
+  });
+
+  it("handles vacancy search empty state (clear filters) and error state (retry retaining filters)", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?q=Nonexistent&work_format=on_site"]);
+
+    expect(await screen.findByText(/no matching vacancies/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/keyword/i)).toHaveValue("Nonexistent");
+    expect(screen.getByLabelText(/work format/i)).toHaveValue("on_site");
+
+    // Clear filters triggers fresh unfiltered search
+    const clearButtons = screen.getAllByRole("button", { name: /clear filters/i });
+    fireEvent.click(clearButtons[clearButtons.length - 1]);
+
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/vacancies/", expect.anything());
+  });
+
+  it("retains search inputs and offers Retry when vacancy search fails", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new TypeError("Network offline"))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?q=Python"]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load search results/i);
+    expect(screen.getByLabelText(/keyword/i)).toHaveValue("Python");
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+  });
+
+  it("shows transparency notice, runs live fit assessment, and keeps apply available if AI fails", async () => {
+    const candidateSession: SessionState = {
+      authenticated: true,
+      user: { id: 9, email: "alice@example.kz", role: "candidate" },
+    };
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL))
+      // First assessment click fails -> verify non-blocking unavailable state
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Service unavailable." }, 503))
+      // Retry succeeds -> verify matched skills & gaps
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-2" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          match_level: "moderate",
+          matched_skills: ["Python"],
+          skill_gaps: ["Django"],
+          explanation: "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
+          source: "rule_based",
+          notice: "This skills comparison is advisory and is not a hiring prediction.",
+        }),
+      );
+
+    renderApp(["/vacancies/11"], candidateSession);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Backend Python Intern" })).toBeInTheDocument();
+    expect(screen.getByText(/what data is used/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /apply with cv/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /check my fit/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/fit assessment unavailable/i);
+    // Vacancy details & Apply CTA remain accessible after AI error
+    expect(screen.getByRole("link", { name: /apply with cv/i })).toBeInTheDocument();
+    expect(screen.getByText(/work with django, postgresql/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/moderate skill overlap/i)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: /matched skills/i })).getByText("Python"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: /gaps to review/i })).getByText("Django"),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it("preserves sign-in input on error and supports Show/Hide password toggle", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-auth" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Invalid email or password." }, 400));
+
+    renderApp(["/auth/sign-in"]);
+
+    const emailInput = await screen.findByLabelText(/email address/i);
+    const passwordInput = screen.getByLabelText(/^password/i);
+    const toggleBtn = screen.getByRole("button", { name: /show password/i });
+
+    fireEvent.change(emailInput, { target: { value: "student@example.kz" } });
+    fireEvent.change(passwordInput, { target: { value: "wrongpass" } });
+
+    expect(passwordInput).toHaveAttribute("type", "password");
+    fireEvent.click(toggleBtn);
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/invalid email or password/i);
+    });
+    // Preserves entered email on failure
+    expect(emailInput).toHaveValue("student@example.kz");
+  });
+
+  it("shows clearly labeled illustrative fit preview for guests without fabricated scores or duplicate CTAs", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL));
+
+    renderApp(["/vacancies/11"]);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Backend Python Intern" }),
+    ).toBeInTheDocument();
+    const fitPanel = screen.getByRole("complementary", { name: /fit assessment/i });
+    expect(within(fitPanel).getByText(/illustrative preview/i)).toBeInTheDocument();
+    expect(within(fitPanel).getByText(/not your personal score/i)).toBeInTheDocument();
+    expect(within(fitPanel).queryByRole("link", { name: /create account/i })).not.toBeInTheDocument();
+    expect(
+      within(fitPanel).getByRole("link", { name: /sign in to compare your skills/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows skeleton loading state and recovers via Retry when landing vacancies API fails", async () => {
+    let rejectFirst!: (reason?: unknown) => void;
+    const pendingFirst = new Promise<Response>((_, reject) => {
+      rejectFirst = reject;
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockReturnValueOnce(pendingFirst)
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 6,
+          next: null,
+          previous: null,
+          results: [{ ...SAMPLE_VACANCY_SUMMARY, required_skills: ["Python", "SQL", "Git", "Docker", "Linux"] }],
+        }),
+      );
+
+    renderApp(["/"]);
+
+    // Skeleton loading state visible while initial fetch is pending
+    expect(screen.getByRole("progressbar", { name: /loading published vacancies/i })).toBeInTheDocument();
+
+    rejectFirst(new TypeError("Offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load opportunities/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    // Optional skill preview renders up to 4 skills + "+1" overflow when present in payload
+    const skillPreview = screen.getByRole("list", { name: /required skills preview/i });
+    expect(within(skillPreview).getByText("Python")).toBeInTheDocument();
+    expect(within(skillPreview).getByText("+1")).toBeInTheDocument();
+  });
+
+  it.each([undefined, "javascript:alert(1)"])("withholds apply when the ATS URL is %s", async (source_url) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({ ...SAMPLE_VACANCY_DETAIL, source_type: "ats", source_url }),
+    );
+    renderApp(["/vacancies/11"]);
+    expect(await screen.findByText(/original listing link is unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /apply|open original listing/i })).toBeNull();
+  });
+  it("handles vacancy detail loading, 404 not found, API error with Retry, and ATS external source notice", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Not found." }, 404));
+
+    const { unmount } = renderApp(["/vacancies/9999"]);
+    expect(await screen.findByRole("heading", { level: 1, name: /vacancy unavailable/i })).toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Temporary error." }, 500))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          ...SAMPLE_VACANCY_DETAIL,
+          source_type: "ats",
+          source_name: "Greenhouse",
+          source_url: "https://boards.example.kz/job/11",
+          application_delivery_verified: false,
+        }),
+      );
+
+    renderApp(["/vacancies/11"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load vacancy/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/external source listing/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open original listing/i })).toHaveAttribute(
+      "href",
+      "https://boards.example.kz/job/11",
+    );
+  });
+
+  it("loads company profile, handles 404, and recovers on API error", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ detail: "Server error." }, 502))
+      .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL.company));
+
+    renderApp(["/companies/4"]);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load company profile/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Steppe Tech" })).toBeInTheDocument();
+    expect(screen.getByText("Approved company")).toBeInTheDocument();
+    expect(screen.queryByText("Verified employer")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open roles at steppe tech/i })).toBeInTheDocument();
+  });
+
+  it("supports active filter chip removal, mobile filter toggle, and pagination on search page", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 25,
+          page: 1,
+          page_size: 20,
+          next: 2,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 25,
+          page: 2,
+          page_size: 20,
+          next: null,
+          previous: 1,
+          results: [{ ...SAMPLE_VACANCY_SUMMARY, id: 12, title: "Frontend React Intern" }],
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [SAMPLE_VACANCY_SUMMARY],
+        }),
+      );
+
+    renderApp(["/vacancies?work_format=on_site"]);
+
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(screen.getByText(/page 1 of 2/i)).toBeInTheDocument();
+
+    const filterToggle = screen.getByRole("button", { name: /filters \(1\)/i });
+    expect(filterToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(filterToggle);
+    expect(filterToggle).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText("Frontend React Intern")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /remove on-site filter/i }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/vacancies/", expect.anything());
+  });
+
+  it("completes registration, email verification, password reset, and 404 route flows", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-reg" }))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201));
+
+    const r1 = renderApp(["/auth/register?role=employer"]);
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
+      target: { value: "new@example.kz" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByText(/check your email to verify your account/i)).toBeInTheDocument();
+    r1.unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-ver" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Email verified." }));
+    const r2 = renderApp(["/auth/verify-email?token=abc123"]);
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+    expect(await screen.findByText("Email verified.")).toBeInTheDocument();
+    r2.unmount();
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-rst" }))
+      .mockResolvedValueOnce(jsonResponse({ detail: "Recovery link sent." }));
+    const r3 = renderApp(["/auth/reset-password"]);
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
+      target: { value: "new@example.kz" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send recovery email" }));
+    expect(await screen.findByText("Recovery link sent.")).toBeInTheDocument();
+    r3.unmount();
+
+    renderApp(["/does-not-exist"]);
+    expect(screen.getByRole("heading", { level: 1, name: /page not found/i })).toBeInTheDocument();
+  });
+});
