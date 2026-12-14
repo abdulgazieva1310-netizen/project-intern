@@ -73,7 +73,7 @@ export function CompanyDetailPage() {
         </h1>
         <EmptyState
           title="Company profile not found"
-          description="Only verified and approved companies appear publicly on InternRadar."
+          description="Only approved companies appear publicly on InternRadar."
           action={
             <Link to="/vacancies" className="btn btn-primary">
               Browse vacancies
@@ -107,7 +107,7 @@ export function CompanyDetailPage() {
           <div className="detail-hero-lead">
             <CompanyAvatar name={company.name} size="lg" />
             <div>
-              <StatusBadge tone="success">Verified employer</StatusBadge>
+              <StatusBadge tone="success">Approved company</StatusBadge>
               <h1 id="main-content" tabIndex={-1} className="page-title" style={{ marginTop: 8 }}>
                 {company.name}
               </h1>

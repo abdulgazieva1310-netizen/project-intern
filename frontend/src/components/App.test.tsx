@@ -279,6 +279,14 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(within(skillPreview).getByText("+1")).toBeInTheDocument();
   });
 
+  it.each([undefined, "javascript:alert(1)"])("withholds apply when the ATS URL is %s", async (source_url) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({ ...SAMPLE_VACANCY_DETAIL, source_type: "ats", source_url }),
+    );
+    renderApp(["/vacancies/11"]);
+    expect(await screen.findByText(/original listing link is unavailable/i)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /apply|open original listing/i })).toBeNull();
+  });
   it("handles vacancy detail loading, 404 not found, API error with Retry, and ATS external source notice", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ detail: "Not found." }, 404));
@@ -320,6 +328,8 @@ describe("InternRadar Milestone 1 UI flows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Steppe Tech" })).toBeInTheDocument();
+    expect(screen.getByText("Approved company")).toBeInTheDocument();
+    expect(screen.queryByText("Verified employer")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open roles at steppe tech/i })).toBeInTheDocument();
   });
 

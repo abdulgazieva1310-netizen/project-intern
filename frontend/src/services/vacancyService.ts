@@ -56,6 +56,10 @@ export function loadPublicVacancies(
   );
 }
 
+export function requiresExternalApplication(vacancy: PublicVacancyDetail): boolean {
+  return vacancy.source_type === "ats" && vacancy.application_delivery_verified !== true;
+}
+
 export function loadPublicVacancy(
   vacancyId: number,
   signal?: AbortSignal,

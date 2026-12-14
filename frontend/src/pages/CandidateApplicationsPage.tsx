@@ -33,7 +33,7 @@ import type {
   InterviewItem,
 } from "../services/candidateService.ts";
 import { formatApiError } from "../services/httpClient.ts";
-import { loadPublicVacancy } from "../services/vacancyService.ts";
+import { loadPublicVacancy, requiresExternalApplication } from "../services/vacancyService.ts";
 
 type CandidateTab = "applications" | "interviews";
 
@@ -102,14 +102,18 @@ function CandidateApplicationsContent() {
   }, [fetchWorkspace]);
 
   useEffect(() => {
-    if (!applyVacancyId) {
-      setApplyVacancy(null);
-      return;
-    }
+    setApplyVacancy(null);
+    setApplyError(null);
+    if (!applyVacancyId) return;
     const controller = new AbortController();
     loadPublicVacancy(applyVacancyId, controller.signal)
       .then((vacancy) => {
-        if (!controller.signal.aborted) setApplyVacancy(vacancy);
+        if (controller.signal.aborted) return;
+        if (requiresExternalApplication(vacancy)) {
+          setApplyError("Direct applications are unavailable for this external listing.");
+          return;
+        }
+        setApplyVacancy(vacancy);
       })
       .catch((reason) => {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
@@ -277,6 +281,12 @@ function CandidateApplicationsContent() {
       )}
 
       {/* Direct Application Submission Panel (triggered by Apply with CV on Vacancy Detail) */}
+      {applyVacancyId && !applyVacancy && applyError && (
+        <div>
+          <ErrorBanner title="Cannot open application" message={applyError} />
+          <Link to={`/vacancies/${applyVacancyId}`}>Back to vacancy</Link>
+        </div>
+      )}
       {applyVacancy && (
         <section className="surface-card auth-card form-stack" aria-labelledby="apply-heading">
           <div className="section-header-row">

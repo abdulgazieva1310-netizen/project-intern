@@ -32,6 +32,7 @@ import {
   formatSalary,
   formatWorkFormat,
   loadPublicVacancy,
+  requiresExternalApplication,
 } from "../services/vacancyService.ts";
 
 export function VacancyDetailPage() {
@@ -135,8 +136,9 @@ export function VacancyDetailPage() {
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const deadline = formatDeadlineDate(vacancy.application_deadline);
   const isCandidate = session.authenticated && session.user?.role === "candidate";
-  const isImportedUnverifiedDelivery =
-    vacancy.source_type === "ats" && vacancy.application_delivery_verified !== true;
+  const externalOnly = requiresExternalApplication(vacancy);
+  const sourceUrl = vacancy.source_url && /^https?:\/\//i.test(vacancy.source_url)
+    && URL.canParse(vacancy.source_url) ? vacancy.source_url : null;
 
   return (
     <div className="form-stack">
@@ -190,9 +192,9 @@ export function VacancyDetailPage() {
                 <span className="text-sm muted">Salary not stated</span>
               )}
               <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
-                {isImportedUnverifiedDelivery && vacancy.source_url ? (
+                {externalOnly && sourceUrl ? (
                   <a
-                    href={vacancy.source_url}
+                    href={sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="btn btn-primary"
@@ -200,7 +202,7 @@ export function VacancyDetailPage() {
                     <span>Open original listing</span>
                     <ExternalLinkIcon size={15} />
                   </a>
-                ) : isCandidate ? (
+                ) : externalOnly ? null : isCandidate ? (
                   <>
                     <Link
                       to={`/candidate/applications?apply=${vacancy.id}`}
@@ -242,12 +244,12 @@ export function VacancyDetailPage() {
             </div>
           </div>
 
-          {isImportedUnverifiedDelivery && (
+          {externalOnly && (
             <InlineNotice tone="warning" title="External source listing">
               <span className="text-sm">
                 This listing was collected from {vacancy.source_name ?? "an external ATS source"}.
                 Direct application delivery to this employer inside InternRadar has not been
-                verified; use the original source link to apply.
+                verified. {sourceUrl ? "Use the original source link to apply." : "The original listing link is unavailable."}
               </span>
             </InlineNotice>
           )}
@@ -315,7 +317,7 @@ export function VacancyDetailPage() {
               </p>
             ) : (
               <p className="muted text-sm" style={{ margin: 0 }}>
-                Verified employer on InternRadar.
+                {vacancy.source_type === "ats" ? "External listing." : "Verified employer on InternRadar."}
               </p>
             )}
           </section>

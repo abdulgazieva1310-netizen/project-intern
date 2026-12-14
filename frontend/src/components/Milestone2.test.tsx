@@ -223,6 +223,21 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(await screen.findByText("Accepted")).toBeInTheDocument();
   });
 
+  it("blocks direct tracker links for external listings without confirmed delivery", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/vacancies/11/") return jsonResponse({ id: 11, source_type: "ats" });
+      if (url.includes("documents")) return jsonResponse([]);
+      return jsonResponse({ count: 0, results: [] });
+    });
+    renderWithSession(["/candidate/applications?apply=11"], {
+      authenticated: true,
+      user: { id: 1, email: "student@example.org", role: "candidate" },
+    });
+    expect(await screen.findByText(/direct applications are unavailable/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /back to vacancy/i })).toHaveAttribute("href", "/vacancies/11");
+    expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
+  });
   it("leads employer workspace with Applicants when applications exist and updates applicant status", async () => {
     const company = {
       id: 1,
