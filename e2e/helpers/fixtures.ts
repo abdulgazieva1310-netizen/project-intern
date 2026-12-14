@@ -125,6 +125,11 @@ export async function waitForEmailLink(
   );
 }
 
+export function uniqueTag(prefix: string): string {
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${prefix}-${Date.now().toString(36)}-${rand}`;
+}
+
 export async function signInViaUi(page: Page, email: string, password: string): Promise<void> {
   await page.goto("/auth/sign-in");
   await expect(page.getByRole("heading", { level: 1, name: /sign in to internradar/i })).toBeVisible();
@@ -132,6 +137,39 @@ export async function signInViaUi(page: Page, email: string, password: string): 
   await page.locator("#signin-password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).not.toHaveURL(/\/auth\/sign-in/);
+}
+
+/**
+ * Register a fresh synthetic user through the browser UI, confirm their email via the
+ * real verification link written to the isolated E2E mailbox, and sign them in.
+ */
+export async function registerVerifyAndSignInViaUi(
+  page: Page,
+  options: { email: string; password: string; role: "candidate" | "employer" },
+): Promise<void> {
+  const registerUrl = options.role === "employer" ? "/auth/register?role=employer" : "/auth/register";
+  await page.goto(registerUrl);
+  await expect(page.getByRole("heading", { level: 1, name: /create your account/i })).toBeVisible();
+
+  await page.locator(`input[name="role"][value="${options.role}"]`).check();
+  await page.getByLabel("Email address").fill(options.email);
+  await page.locator("#register-password").fill(options.password);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText(/check your email to verify your account/i)).toBeVisible();
+
+  const verificationUrl = await waitForEmailLink(
+    options.email,
+    /https?:\/\/[^\s]+\/auth\/verify-email\?token=[^\s]+/,
+  );
+  const parsed = new URL(verificationUrl);
+  await page.goto(`${parsed.pathname}${parsed.search}`);
+  await expect(page.getByRole("heading", { level: 1, name: /verify your email/i })).toBeVisible();
+  await expect(page.getByLabel(/one-time verification token/i)).not.toHaveValue("");
+
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page.getByText(/email verified/i)).toBeVisible();
+
+  await signInViaUi(page, options.email, options.password);
 }
 
 /**

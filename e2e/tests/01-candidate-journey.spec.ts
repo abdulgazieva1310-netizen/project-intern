@@ -4,57 +4,44 @@ import {
   buildSyntheticPdf,
   getE2EPassword,
   loadSeedManifest,
+  registerVerifyAndSignInViaUi,
   signInViaUi,
+  uniqueTag,
   waitForEmailLink,
 } from "../helpers/fixtures.ts";
 
 test.describe("Candidate journey and isolation (#31, #63)", () => {
-  test("candidate signs up, verifies email, uploads CV, evaluates fit, applies, tracks status, and is isolated from other candidates", async ({
+  test("candidate signs up, verifies email, uploads CV, evaluates fit, applies, tracks status, resets password, and is isolated from other candidates", async ({
     browser,
   }) => {
     const manifest = loadSeedManifest();
     const password = getE2EPassword();
-    const candidateAEmail = `candidate-a-${manifest.run_id}-${Date.now()}@${manifest.domain}`;
-    const cvFilename = `candidate-a-cv-${manifest.run_id}.pdf`;
-    const portfolioUrl = `https://github.com/internradar-e2e-${manifest.run_id}`;
+    const attempt = uniqueTag(manifest.run_id);
+    const candidateAEmail = `cand-a-${attempt}@${manifest.domain}`;
+    const candidateBEmail = `cand-b-${attempt}@${manifest.domain}`;
+    const vaultCvFilename = `cand-a-vault-${attempt}.pdf`;
+    const applyCvFilename = `cand-a-apply-${attempt}.pdf`;
+    const portfolioUrl = `https://github.com/internradar-e2e-${attempt}`;
 
     const candidateAContext = await browser.newContext();
     const candidateBContext = await browser.newContext();
 
-    let uploadedCvId = 0;
+    let attachedCvId = 0;
     let createdApplicationId = 0;
 
     try {
       const page = await candidateAContext.newPage();
 
-      await test.step("1. Candidate A registers via UI and confirms email via real verification link", async () => {
-        await page.goto("/auth/register");
-        await expect(page.getByRole("heading", { level: 1, name: /create your account/i })).toBeVisible();
-
-        await page.locator('input[name="role"][value="candidate"]').check();
-        await page.getByLabel("Email address").fill(candidateAEmail);
-        await page.locator("#register-password").fill(password);
-        await page.getByRole("button", { name: "Create account" }).click();
-
-        await expect(page.getByText(/check your email to verify your account/i)).toBeVisible();
-
-        const verificationUrl = await waitForEmailLink(
-          candidateAEmail,
-          /https?:\/\/[^\s]+\/auth\/verify-email\?token=[^\s]+/,
-        );
-        const parsed = new URL(verificationUrl);
-        await page.goto(`${parsed.pathname}${parsed.search}`);
-        await expect(page.getByRole("heading", { level: 1, name: /verify your email/i })).toBeVisible();
-        await expect(page.getByLabel(/one-time verification token/i)).not.toHaveValue("");
-
-        await page.getByRole("button", { name: "Confirm email" }).click();
-        await expect(page.getByText(/email verified/i)).toBeVisible();
-
-        await signInViaUi(page, candidateAEmail, password);
+      await test.step("1. Candidate A registers via UI, confirms email via real link, and signs in", async () => {
+        await registerVerifyAndSignInViaUi(page, {
+          email: candidateAEmail,
+          password,
+          role: "candidate",
+        });
         await expect(page).toHaveURL(/\/vacancies/);
       });
 
-      await test.step("2. Candidate A updates skills/privacy and uploads a valid synthetic PDF CV (rejecting invalid file)", async () => {
+      await test.step("2. Candidate A updates profile skills and uploads a valid PDF CV (rejecting invalid file)", async () => {
         await page.goto("/candidate/profile");
         await expect(
           page.getByRole("heading", { level: 1, name: /candidate profile & cvs/i }),
@@ -77,7 +64,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         });
         await expect(page.getByRole("alert")).toContainText(/valid pdf or docx/i);
 
-        // Valid synthetic PDF is accepted and stored in private MinIO bucket
+        // Valid synthetic PDF is accepted and stored in private object storage
         const uploadResponsePromise = page.waitForResponse(
           (res) =>
             res.url().endsWith("/api/candidate/documents/") &&
@@ -85,50 +72,52 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
             res.status() === 201,
         );
         await page.locator("#cv-upload-input").setInputFiles({
-          name: cvFilename,
+          name: vaultCvFilename,
           mimeType: "application/pdf",
-          buffer: buildSyntheticPdf(`Candidate A ${manifest.run_id}`),
+          buffer: buildSyntheticPdf(`Candidate A Vault ${attempt}`),
         });
-        const uploadResp = await uploadResponsePromise;
-        const uploadedDoc = (await uploadResp.json()) as { id: number; filename: string };
-        uploadedCvId = uploadedDoc.id;
-        expect(uploadedCvId).toBeGreaterThan(0);
+        const uploadedDoc = (await (await uploadResponsePromise).json()) as { id: number };
+        expect(uploadedDoc.id).toBeGreaterThan(0);
 
-        await expect(page.getByText(cvFilename, { exact: true })).toBeVisible();
+        await expect(page.getByText(vaultCvFilename, { exact: true })).toBeVisible();
 
         // Verify Candidate A can stream their own CV bytes
         const selfDownload = await apiWithSession(
           candidateAContext,
           "GET",
-          `/api/candidate/documents/${uploadedCvId}/`,
+          `/api/candidate/documents/${uploadedDoc.id}/`,
         );
         expect(selfDownload.status()).toBe(200);
         expect(selfDownload.headers()["content-type"]).toContain("application/pdf");
         expect((await selfDownload.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
       });
 
-      await test.step("3. Candidate A tests search empty state, error/retry with retained inputs, and opens approved vacancy", async () => {
+      await test.step("3. Candidate A verifies search loading, empty state, error/retry with retained inputs, and opens approved vacancy", async () => {
         await page.goto("/vacancies");
         await expect(page.getByRole("heading", { level: 1, name: /search it vacancies/i })).toBeVisible();
 
         // Empty state + Clear filters recovery
-        await page.getByLabel("Keyword").fill(`NoMatchingRole-${manifest.run_id}-XYZ`);
+        await page.getByLabel("Keyword").fill(`NoMatchingRole-${attempt}-XYZ`);
         await page.getByRole("button", { name: "Apply filters" }).click();
         await expect(page.getByText(/no matching vacancies/i)).toBeVisible();
         await page.getByRole("button", { name: "Clear filters" }).last().click();
         await expect(page.getByText(manifest.vacancies.primary.title)).toBeVisible();
 
-        // Search error state retains entered keyword & filter and recovers on Retry
-        let failOnce = true;
+        // Search error state retains entered keyword & filter; Retry shows loading indicator then recovers
+        let searchPhase: "fail" | "delay" | "pass" = "fail";
         await page.route("**/api/vacancies/?*", async (route) => {
-          if (failOnce) {
-            failOnce = false;
+          if (searchPhase === "fail") {
+            searchPhase = "delay";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
               body: JSON.stringify({ detail: "Temporary search outage." }),
             });
             return;
+          }
+          if (searchPhase === "delay") {
+            searchPhase = "pass";
+            await new Promise((resolve) => setTimeout(resolve, 250));
           }
           await route.continue();
         });
@@ -143,13 +132,14 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         await expect(page.getByLabel("Work format")).toHaveValue("on_site");
 
         await page.getByRole("button", { name: "Retry" }).click();
-        await page.unroute("**/api/vacancies/?*");
+        await expect(page.getByRole("progressbar", { name: /searching vacancies/i })).toBeVisible();
 
         const targetVacancyLink = page.getByRole("link", {
           name: manifest.vacancies.primary.title,
           exact: true,
         });
         await expect(targetVacancyLink).toBeVisible();
+        await page.unroute("**/api/vacancies/?*");
         await targetVacancyLink.click();
 
         await expect(
@@ -188,18 +178,55 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         await expect(page.getByRole("list", { name: /gaps to review/i })).toContainText("Django");
       });
 
-      await test.step("5. Candidate A applies with CV (preserving form state on transient error) and tracks status across reload", async () => {
+      await test.step("5. Candidate A recovers from CV upload and application submission errors, tracks status, and sees attached CV deletion blocked", async () => {
         await page.getByRole("link", { name: /apply with cv/i }).click();
         await expect(
           page.getByRole("heading", {
             level: 2,
-            name: new RegExp(`apply to ${manifest.vacancies.primary.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"),
+            name: new RegExp(
+              `apply to ${manifest.vacancies.primary.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+              "i",
+            ),
           }),
         ).toBeVisible();
 
         await page.getByLabel(/portfolio or github links/i).fill(portfolioUrl);
 
-        // Simulate transient submission failure and assert portfolio input is retained
+        // Simulate CV upload failure and confirm portfolio links are retained + Retry succeeds
+        let failUploadOnce = true;
+        await page.route("**/api/candidate/documents/", async (route) => {
+          if (route.request().method() === "POST" && failUploadOnce) {
+            failUploadOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Storage temporarily unavailable." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        await page.locator('input[aria-label="Upload PDF or DOCX CV"]').setInputFiles({
+          name: applyCvFilename,
+          mimeType: "application/pdf",
+          buffer: buildSyntheticPdf(`Candidate A Apply ${attempt}`),
+        });
+        await expect(page.getByRole("alert")).toContainText(/storage temporarily unavailable/i);
+        await expect(page.getByLabel(/portfolio or github links/i)).toHaveValue(portfolioUrl);
+
+        await page.unroute("**/api/candidate/documents/");
+        const retryUploadDone = page.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/candidate/documents/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await page.getByRole("button", { name: "Retry" }).click();
+        attachedCvId = ((await (await retryUploadDone).json()) as { id: number }).id;
+        expect(attachedCvId).toBeGreaterThan(0);
+
+        // Simulate transient application submission failure and assert portfolio input is retained
         let failSubmitOnce = true;
         await page.route("**/api/candidate/applications/", async (route) => {
           if (route.request().method() === "POST" && failSubmitOnce) {
@@ -226,8 +253,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
             res.status() === 201,
         );
         await page.getByRole("button", { name: /submit application/i }).click();
-        const appResp = await createAppPromise;
-        const createdApp = (await appResp.json()) as { id: number; status: string };
+        const createdApp = (await (await createAppPromise).json()) as { id: number; status: string };
         createdApplicationId = createdApp.id;
         expect(createdApplicationId).toBeGreaterThan(0);
 
@@ -247,7 +273,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         // Duplicate application returns 409 Conflict
         const dupResp = await apiWithSession(candidateAContext, "POST", "/api/candidate/applications/", {
           vacancy_id: manifest.vacancies.primary.id,
-          cv_document_id: uploadedCvId,
+          cv_document_id: attachedCvId,
           portfolio_links: [],
           supporting_document_ids: [],
         });
@@ -265,11 +291,24 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
               n.event_type === "application_submitted" && n.application_id === createdApplicationId,
           ),
         ).toBe(true);
+
+        // Deleting a CV referenced by an application is blocked (409) in UI
+        await page.goto("/candidate/profile");
+        await page.getByRole("tab", { name: /private cv vault/i }).click();
+        const attachedRow = page.locator("li", { hasText: applyCvFilename });
+        await expect(attachedRow).toBeVisible();
+        await attachedRow.getByRole("button", { name: "Delete" }).click();
+        await expect(page.getByRole("alert")).toContainText(/attached to an application/i);
+        await expect(page.getByText(applyCvFilename, { exact: true })).toBeVisible();
       });
 
       await test.step("6. Different candidate cannot view Candidate A's application, CV, or notifications", async () => {
         const otherPage = await candidateBContext.newPage();
-        await signInViaUi(otherPage, manifest.users.candidate_other.email, password);
+        await registerVerifyAndSignInViaUi(otherPage, {
+          email: candidateBEmail,
+          password,
+          role: "candidate",
+        });
 
         await otherPage.goto("/candidate/applications");
         await expect(otherPage.getByText(/no applications submitted yet/i)).toBeVisible();
@@ -286,7 +325,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         const otherCvResp = await apiWithSession(
           candidateBContext,
           "GET",
-          `/api/candidate/documents/${uploadedCvId}/`,
+          `/api/candidate/documents/${attachedCvId}/`,
         );
         expect(otherCvResp.status()).toBe(404);
 
@@ -297,6 +336,35 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
           results: Array<{ application_id: number | null }>;
         };
         expect(otherNotifs.results.some((n) => n.application_id === createdApplicationId)).toBe(false);
+      });
+
+      await test.step("7. Sign-out clears session and password reset link works end to end", async () => {
+        await page.getByRole("button", { name: "Sign out" }).first().click();
+        await expect(page.getByRole("link", { name: "Sign in" }).first()).toBeVisible();
+
+        const meResp = await apiWithSession(candidateAContext, "GET", "/api/auth/me/");
+        expect(((await meResp.json()) as { authenticated: boolean }).authenticated).toBe(false);
+
+        await page.goto("/auth/reset-password");
+        await page.getByLabel("Email address").fill(candidateAEmail);
+        await page.getByRole("button", { name: "Send recovery email" }).click();
+        await expect(page.getByText(/recovery message has been sent/i)).toBeVisible();
+
+        const resetUrl = await waitForEmailLink(
+          candidateAEmail,
+          /https?:\/\/[^\s]+\/auth\/reset-password\?token=[^\s]+/,
+        );
+        const parsedReset = new URL(resetUrl);
+        const newPassword = `${password}-Rotated9`;
+
+        await page.goto(`${parsedReset.pathname}${parsedReset.search}`);
+        await expect(page.getByLabel(/one-time reset token/i)).not.toHaveValue("");
+        await page.locator("#reset-new-password").fill(newPassword);
+        await page.getByRole("button", { name: "Update password" }).click();
+        await expect(page.getByText(/password reset/i)).toBeVisible();
+
+        await signInViaUi(page, candidateAEmail, newPassword);
+        await expect(page).toHaveURL(/\/vacancies/);
       });
     } finally {
       await candidateAContext.close();

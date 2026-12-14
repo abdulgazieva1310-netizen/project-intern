@@ -8,20 +8,27 @@ under `@e2e.internradar.invalid`.
 
 - `tests/01-candidate-journey.spec.ts` (**#31**, **#63**, **#40**): candidate registration,
   real email verification link confirmation, sign-in, profile skills, private PDF CV upload
-  (including invalid-file rejection), search empty/error/retry with retained inputs, fit
-  assessment transparency notice & error recovery, direct application submission & retry,
-  direct reload on `/candidate/applications`, duplicate-application `409`, and cross-candidate
-  isolation for applications, CV downloads, and notifications.
-- `tests/02-employer-admin-journey.spec.ts` (**#32**, **#63**, **#40**): employer onboarding,
-  unverified publish gating, domain verification submission, administrator approval, vacancy
-  authoring with error/retry input retention, public visibility gating until admin approval,
-  applicant review contextual hierarchy, authorized CV download, status transitions, interview
-  scheduling across UTC / `Asia/Almaty` day boundaries with explicit timezone rendering,
-  candidate interview acceptance, notification recipient isolation, and cross-employer /
+  (including invalid-file rejection and protected attached-CV deletion `409`), search loading,
+  empty, and error/retry states with retained inputs, fit assessment transparency notice &
+  error recovery, CV upload and application submission error/retry retaining portfolio links,
+  direct reload on `/candidate/applications`, duplicate-application `409`, sign-out and
+  password-reset link flow, and cross-candidate isolation for applications, CV downloads, and
+  notifications.
+- `tests/02-employer-admin-journey.spec.ts` (**#32**, **#63**, **#40**): employer registration,
+  company onboarding, unverified publish gating, domain verification retry retaining input,
+  administrator approval, all three contextual employer entry states (post-first, vacancies-first
+  empty applicants, applicants-first), vacancy authoring with error/retry input retention, public
+  visibility gating until admin approval, candidate private-profile redaction, authorized CV
+  download, applicant filter error/retry, status transitions, interview scheduling across UTC /
+  `Asia/Almaty` day boundaries with explicit timezone rendering, candidate acceptance, repeated
+  response `409`, employer cancellation, notification recipient isolation, and cross-employer /
   cross-role authorization checks.
 - `tests/03-responsive-states-a11y.spec.ts` (**#63**, **#40**): landing hierarchy, theme toggle,
   retained sign-in input and password visibility toggle, direct SPA reloads, and mobile
   expandable navigation keyboard open/close with focus return.
+
+Each journey registers fresh per-attempt `@e2e.internradar.invalid` accounts so tests are
+order-independent and safe under Playwright retries.
 
 ## Run locally against the Compose stack
 
