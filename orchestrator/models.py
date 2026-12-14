@@ -1,0 +1,100 @@
+"""Persisted orchestration state and per-node accounting."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+import json
+import os
+import tempfile
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@dataclass
+class NodeLog:
+    node: str
+    attempt: int
+    started_at: str
+    ended_at: str
+    status: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    summary: str = ""
+    error: str | None = None
+
+
+@dataclass
+class RunState:
+    run_id: str
+    issue_number: int
+    issue_title: str
+    issue_url: str
+    issue_body_sha256: str
+    branch: str
+    base_ref: str
+    status: str
+    current_node: str
+    created_at: str
+    updated_at: str
+    max_qa_retries: int
+    max_tokens: int
+    max_usd: float
+    used_input_tokens: int = 0
+    used_output_tokens: int = 0
+    used_usd: float = 0.0
+    qa_retries: int = 0
+    pr_url: str | None = None
+    dev_deploy_status: str = "not_started"
+    escalation_reason: str | None = None
+    node_logs: list[NodeLog] = field(default_factory=list)
+    summaries: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def used_tokens(self) -> int:
+        return self.used_input_tokens + self.used_output_tokens
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "RunState":
+        values = dict(data)
+        values["node_logs"] = [NodeLog(**item) for item in values.get("node_logs", [])]
+        return cls(**values)
+
+
+class RunStore:
+    """Write run state atomically so interruption never leaves half a JSON file."""
+
+    def __init__(self, runs_dir: Path) -> None:
+        self.runs_dir = runs_dir
+
+    def path_for(self, run_id: str) -> Path:
+        return self.runs_dir / f"{run_id}.json"
+
+    def save(self, state: RunState) -> Path:
+        self.runs_dir.mkdir(parents=True, exist_ok=True)
+        state.updated_at = utc_now()
+        target = self.path_for(state.run_id)
+        fd, temporary = tempfile.mkstemp(prefix=f".{state.run_id}.", suffix=".tmp", dir=self.runs_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump(state.to_dict(), output, indent=2, sort_keys=True)
+                output.write("\n")
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return target
+
+    def load(self, run_id: str) -> RunState:
+        with self.path_for(run_id).open(encoding="utf-8") as source:
+            return RunState.from_dict(json.load(source))
