@@ -21,6 +21,7 @@ import { useAuth } from "../context/AuthContext.tsx";
 import type { PublicVacancyDetail } from "../services/apiTypes.ts";
 import { ApiError, formatApiError } from "../services/httpClient.ts";
 import {
+  formatDeadlineDate,
   formatEmploymentType,
   formatEnglishRequirement,
   formatLocation,
@@ -127,6 +128,7 @@ export function VacancyDetailPage() {
 
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
+  const deadline = formatDeadlineDate(vacancy.application_deadline);
   const isCandidate = session.authenticated && session.user?.role === "candidate";
   const isImportedUnverifiedDelivery =
     vacancy.source_type === "ats" && vacancy.application_delivery_verified !== true;
@@ -176,8 +178,12 @@ export function VacancyDetailPage() {
               </div>
             </div>
 
-            <div className="vacancy-card-right">
-              {salary && <span className="salary-highlight tabular-nums">{salary}</span>}
+            <div className="vacancy-card-right detail-hero-cta">
+              {salary ? (
+                <span className="salary-highlight tabular-nums">{salary}</span>
+              ) : (
+                <span className="text-sm muted">Salary not stated</span>
+              )}
               <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
                 {isImportedUnverifiedDelivery && vacancy.source_url ? (
                   <a
@@ -214,22 +220,15 @@ export function VacancyDetailPage() {
             </InlineNotice>
           )}
 
-          <dl className="detail-facts">
-            <div>
-              <dt>Location</dt>
-              <dd>{location}</dd>
-            </div>
+          {/* Non-duplicated, high-signal facts bar (Location & Salary already prominent in header) */}
+          <dl className="detail-facts detail-facts-quad">
             <div>
               <dt>Experience</dt>
-              <dd>{vacancy.experience_required ? "Experience required" : "No experience required"}</dd>
+              <dd>{vacancy.experience_required ? "Prior experience" : "None required"}</dd>
             </div>
             <div>
               <dt>English</dt>
               <dd>{formatEnglishRequirement(vacancy.english_requirement)}</dd>
-            </div>
-            <div>
-              <dt>Compensation</dt>
-              <dd className="tabular-nums">{salary ?? "Not stated"}</dd>
             </div>
             <div>
               <dt>Open positions</dt>
@@ -237,7 +236,7 @@ export function VacancyDetailPage() {
             </div>
             <div>
               <dt>Application deadline</dt>
-              <dd className="tabular-nums">{vacancy.application_deadline ?? "Open until filled"}</dd>
+              <dd className="tabular-nums">{deadline ?? "Open until filled"}</dd>
             </div>
           </dl>
 
@@ -279,7 +278,7 @@ export function VacancyDetailPage() {
               </Link>
             </div>
             {vacancy.company.description ? (
-              <p className="muted text-sm" style={{ margin: 0, maxWidth: "65ch" }}>
+              <p className="muted text-sm step-copy" style={{ maxWidth: "65ch" }}>
                 {vacancy.company.description}
               </p>
             ) : (

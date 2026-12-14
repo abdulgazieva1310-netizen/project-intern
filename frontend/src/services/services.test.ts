@@ -8,6 +8,7 @@ import {
 } from "./openapi.generated.ts";
 import {
   buildPublicVacancySearchParams,
+  formatDeadlineDate,
   formatSalary,
   formatWorkFormat,
   loadPublicVacancies,
@@ -183,8 +184,10 @@ describe("OpenAPI generated contract & service layer", () => {
     }
   });
 
-  it("formats salary ranges cleanly", () => {
+  it("formats salary ranges and natural deadline dates cleanly", () => {
     expect(formatSalary("250000.00", "400000.00", "KZT")).toBe("250,000 – 400,000 KZT");
     expect(formatSalary(null, null, "")).toBeNull();
+    expect(formatDeadlineDate("2027-01-04")).toBe("Jan 4, 2027");
+    expect(formatDeadlineDate(null)).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { PublicVacancySummary } from "../services/apiTypes.ts";
 import {
+  formatDeadlineDate,
   formatEmploymentType,
   formatLocation,
   formatOpportunityType,
@@ -21,6 +22,7 @@ import { StatusBadge } from "./ui.tsx";
 export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
+  const deadline = formatDeadlineDate(vacancy.application_deadline);
 
   return (
     <article className="vacancy-card">
@@ -47,10 +49,10 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
 
         <div className="vacancy-card-right">
           {salary && <span className="salary-highlight tabular-nums">{salary}</span>}
-          {vacancy.application_deadline && (
+          {deadline && (
             <span className="vacancy-deadline tabular-nums">
               <CalendarIcon size={14} />
-              <span>Apply by {vacancy.application_deadline}</span>
+              <span>Closes {deadline}</span>
             </span>
           )}
         </div>
@@ -85,7 +87,7 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
           aria-label={`View details for ${vacancy.title}`}
         >
           <span>View role</span>
-          <ChevronRightIcon size={15} />
+          <ChevronRightIcon size={15} className="view-role-chevron" />
         </Link>
       </div>
     </article>

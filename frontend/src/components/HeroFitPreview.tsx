@@ -8,13 +8,14 @@ import { AlertCircleIcon, CheckCircleIcon, ShieldCheckIcon, SparklesIcon } from 
 export function HeroFitPreview() {
   return (
     <div className="hero-preview-stage" aria-label="Example preview of InternRadar fit assessment">
+      <div className="hero-preview-glow" aria-hidden="true" />
       <div className="hero-preview-backplate" aria-hidden="true" />
 
       <div className="hero-preview-card">
         <div className="preview-top-bar">
           <span className="preview-kicker">
             <SparklesIcon size={15} />
-            <span>Fit assessment preview</span>
+            <span>Fit assessment</span>
           </span>
           <span className="preview-tag">Example view</span>
         </div>
@@ -23,29 +24,39 @@ export function HeroFitPreview() {
           <CompanyAvatar name="Alatau Labs" size="md" />
           <div className="preview-role-meta">
             <div className="preview-role-title">Junior Backend Intern</div>
-            <div className="preview-role-sub">Alatau Labs — Almaty, Hybrid</div>
+            <div className="preview-role-sub">Alatau Labs, Almaty — Hybrid</div>
           </div>
           <div className="preview-ring" aria-hidden="true">
-            <svg viewBox="0 0 52 52" width="52" height="52">
+            <svg viewBox="0 0 60 60" width="60" height="60">
               <circle
-                cx="26"
-                cy="26"
-                r="21"
+                cx="30"
+                cy="30"
+                r="24"
                 fill="none"
                 stroke="var(--border)"
                 strokeWidth="4.5"
               />
               <circle
-                cx="26"
-                cy="26"
-                r="21"
+                cx="30"
+                cy="30"
+                r="17"
+                fill="none"
+                stroke="var(--border)"
+                strokeOpacity="0.45"
+                strokeWidth="1"
+                strokeDasharray="2 3"
+              />
+              <circle
+                cx="30"
+                cy="30"
+                r="24"
                 fill="none"
                 stroke="var(--accent)"
                 strokeWidth="4.5"
                 strokeLinecap="round"
-                strokeDasharray="131.95"
-                strokeDashoffset="33"
-                transform="rotate(-90 26 26)"
+                strokeDasharray="150.8"
+                strokeDashoffset="37.7"
+                transform="rotate(-90 30 30)"
               />
             </svg>
             <span className="preview-ring-label tabular-nums">3/4</span>
@@ -54,7 +65,11 @@ export function HeroFitPreview() {
 
         <div className="preview-match-summary">
           <span className="badge badge-success">Strong skill overlap</span>
-          <span className="text-sm muted">3 of 4 stated skills matched</span>
+          <span className="text-sm muted tabular-nums">3 of 4 stated skills matched</span>
+        </div>
+
+        <div className="fit-progress-bar" aria-hidden="true">
+          <span className="fit-progress-fill" style={{ width: "75%" }} />
         </div>
 
         <div className="preview-skill-groups">

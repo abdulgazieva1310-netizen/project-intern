@@ -1,8 +1,11 @@
 import { Link, Outlet } from "react-router-dom";
+import { useAuth } from "../context/AuthContext.tsx";
 import { AppHeader } from "./AppHeader.tsx";
 import { BrandLogo } from "./BrandLogo.tsx";
 
 export function AppLayout() {
+  const { session } = useAuth();
+
   return (
     <div className="app-shell">
       <AppHeader />
@@ -27,12 +30,22 @@ export function AppLayout() {
             <li>
               <Link to="/employer">For Employers</Link>
             </li>
-            <li>
-              <Link to="/auth/sign-in">Sign in</Link>
-            </li>
-            <li>
-              <Link to="/auth/register">Create account</Link>
-            </li>
+            {session.authenticated ? (
+              session.user?.role === "candidate" ? (
+                <li>
+                  <Link to="/candidate/applications">My Applications</Link>
+                </li>
+              ) : null
+            ) : (
+              <>
+                <li>
+                  <Link to="/auth/sign-in">Sign in</Link>
+                </li>
+                <li>
+                  <Link to="/auth/register">Create account</Link>
+                </li>
+              </>
+            )}
           </ul>
         </div>
       </footer>

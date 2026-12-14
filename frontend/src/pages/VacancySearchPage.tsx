@@ -175,19 +175,26 @@ export function VacancySearchPage() {
                 <CloseIcon size={13} />
               </button>
             ))}
+            <button
+              type="button"
+              className="filter-clear-link"
+              onClick={handleClearFilters}
+            >
+              Clear all
+            </button>
           </div>
         )}
       </div>
 
       <div className="search-layout">
-        <search>
-          <form
-            className="filter-panel"
-            onSubmit={handleSubmit}
-            action="/vacancies"
-            method="GET"
-            aria-labelledby="filter-heading"
-          >
+        <form
+          role="search"
+          className="filter-panel"
+          onSubmit={handleSubmit}
+          action="/vacancies"
+          method="GET"
+          aria-labelledby="filter-heading"
+        >
             <h2 id="filter-heading" className="card-title filter-panel-title">
               <SlidersIcon size={17} />
               <span>Filters</span>
@@ -323,7 +330,6 @@ export function VacancySearchPage() {
               </Button>
             </div>
           </form>
-        </search>
 
         <section aria-labelledby="results-heading" className="form-stack">
           <div className="section-header-row">

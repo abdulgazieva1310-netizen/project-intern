@@ -96,6 +96,8 @@ export function SignInPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
               spellCheck={false}
               enterKeyHint="next"
               aria-invalid={Boolean(firstFieldError(fieldErrors, "email")) || undefined}
@@ -277,6 +279,8 @@ export function RegisterPage() {
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="username"
+                  autoCapitalize="none"
+                  autoCorrect="off"
                   spellCheck={false}
                   enterKeyHint="next"
                   aria-invalid={Boolean(firstFieldError(fieldErrors, "email")) || undefined}
@@ -393,9 +397,15 @@ export function VerifyEmailPage() {
   return (
     <div className="auth-container">
       <section className="surface-card form-stack" aria-labelledby="main-content">
-        <h1 id="main-content" tabIndex={-1} className="page-title">
-          Verify your email
-        </h1>
+        <div>
+          <span className="auth-brand-row">
+            <BrandLogo size={24} />
+            <span>InternRadar</span>
+          </span>
+          <h1 id="main-content" tabIndex={-1} className="page-title">
+            Verify your email
+          </h1>
+        </div>
 
         {statusMessage && (
           <InlineNotice tone="success" role="status">
@@ -436,6 +446,8 @@ export function VerifyEmailPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
               spellCheck={false}
               required
             />
@@ -511,9 +523,15 @@ export function ResetPasswordPage() {
   return (
     <div className="auth-container">
       <section className="surface-card form-stack" aria-labelledby="main-content">
-        <h1 id="main-content" tabIndex={-1} className="page-title">
-          Recover your account
-        </h1>
+        <div>
+          <span className="auth-brand-row">
+            <BrandLogo size={24} />
+            <span>InternRadar</span>
+          </span>
+          <h1 id="main-content" tabIndex={-1} className="page-title">
+            Recover your account
+          </h1>
+        </div>
 
         {statusMessage && (
           <InlineNotice tone="success" role="status">
@@ -533,6 +551,8 @@ export function ResetPasswordPage() {
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
               spellCheck={false}
               required
             />

@@ -21,26 +21,36 @@ const MATCH_LEVEL_META: Record<
   insufficient_data: { label: "Insufficient data", tone: "neutral" },
 };
 
-function SkillCoverageGauge({ matched, total }: { matched: number; total: number }) {
-  const radius = 24;
+function RadarCoverageGauge({ matched, total }: { matched: number; total: number }) {
+  const radius = 29;
   const circumference = 2 * Math.PI * radius;
   const ratio = total > 0 ? Math.min(1, Math.max(0, matched / total)) : 0;
   const offset = circumference * (1 - ratio);
 
   return (
     <div className="fit-gauge" aria-hidden="true">
-      <svg viewBox="0 0 60 60" width="60" height="60">
+      <svg viewBox="0 0 72 72" width="72" height="72">
         <circle
-          cx="30"
-          cy="30"
+          cx="36"
+          cy="36"
           r={radius}
           fill="none"
           stroke="var(--border)"
           strokeWidth="5"
         />
         <circle
-          cx="30"
-          cy="30"
+          cx="36"
+          cy="36"
+          r="21"
+          fill="none"
+          stroke="var(--border)"
+          strokeOpacity="0.45"
+          strokeWidth="1"
+          strokeDasharray="2 3"
+        />
+        <circle
+          cx="36"
+          cy="36"
           r={radius}
           fill="none"
           stroke="var(--accent)"
@@ -48,7 +58,8 @@ function SkillCoverageGauge({ matched, total }: { matched: number; total: number
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          transform="rotate(-90 30 30)"
+          transform="rotate(-90 36 36)"
+          className="fit-gauge-arc"
         />
       </svg>
       <span className="fit-gauge-label tabular-nums">
@@ -91,6 +102,8 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
   };
 
   const totalSkills = result ? result.matched_skills.length + result.skill_gaps.length : 0;
+  const matchPercent =
+    result && totalSkills > 0 ? Math.round((result.matched_skills.length / totalSkills) * 100) : 0;
 
   return (
     <aside className="fit-panel" aria-labelledby="fit-assessment-heading">
@@ -98,88 +111,22 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
         <span className="fit-panel-icon" aria-hidden="true">
           <SparklesIcon size={19} />
         </span>
-        <div>
+        <div style={{ flex: 1 }}>
           <h2 id="fit-assessment-heading" className="card-title">
             Fit assessment
           </h2>
-          <p className="muted text-sm" style={{ margin: "3px 0 0" }}>
-            See how your listed profile skills align with this role before applying.
+          <p className="muted text-sm" style={{ margin: "2px 0 0" }}>
+            Skill overlap against stated requirements.
           </p>
         </div>
+        {result && isCandidate && !result.is_dev_mock && (
+          <Button variant="ghost" size="sm" loading={loading} onClick={runLiveAssessment}>
+            Re-run
+          </Button>
+        )}
       </div>
 
-      {/* Approved Design Review transparency notice before requesting AI analysis */}
-      <div className="fit-trust-box">
-        <ShieldCheckIcon size={17} />
-        <div>
-          <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 2 }}>
-            What data is used
-          </strong>
-          <span>
-            Uses only your listed candidate profile skills and this vacancy&apos;s required skills.
-            Private profile fields and CV files are not sent in the baseline comparison. Advisory
-            only, never a hiring guarantee.
-          </span>
-        </div>
-      </div>
-
-      {!session.authenticated ? (
-        <div className="form-stack">
-          <p className="text-sm muted" style={{ margin: 0 }}>
-            Sign in with a candidate account to run a personalized skill comparison for this role.
-          </p>
-          <div className="notice-actions">
-            <Link to="/auth/sign-in" className="btn btn-primary btn-sm">
-              Sign in as candidate
-            </Link>
-            <Link to="/auth/register" className="btn btn-secondary btn-sm">
-              Create account
-            </Link>
-          </div>
-        </div>
-      ) : !isCandidate ? (
-        <p className="text-sm muted" style={{ margin: 0 }}>
-          Fit assessment is available to candidate accounts. Signed in as{" "}
-          <strong>{session.user?.role}</strong>.
-        </p>
-      ) : (
-        <div className="notice-actions">
-          <Button variant="primary" loading={loading} onClick={runLiveAssessment}>
-            <SparklesIcon size={16} />
-            <span>{result && !result.is_dev_mock ? "Re-run fit assessment" : "Check my fit"}</span>
-          </Button>
-          {showDevMockButton && (
-            <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
-              Preview #78 evidence (Dev mock)
-            </Button>
-          )}
-        </div>
-      )}
-
-      {!isCandidate && showDevMockButton && (
-        <div className="notice-actions">
-          <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
-            Preview #78 evidence (Dev mock)
-          </Button>
-        </div>
-      )}
-
-      {loading && (
-        <div className="loading-row text-sm" role="progressbar" aria-label="Analyzing fit">
-          <span className="spinner" aria-hidden="true" />
-          <span>Comparing listed skills against vacancy requirements...</span>
-        </div>
-      )}
-
-      {/* Approved AI-unavailable state: explain clearly while keeping vacancy details & applying usable */}
-      {error && (
-        <ErrorBanner
-          title="Fit assessment unavailable"
-          message={`${error} You can still read the full vacancy details and apply normally.`}
-          onRetry={isCandidate ? runLiveAssessment : undefined}
-        />
-      )}
-
+      {/* Primary result surface takes top visual priority once evaluated */}
       {result && (
         <div className="form-stack" role="status" aria-live="polite">
           {result.is_dev_mock && (
@@ -192,34 +139,40 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
           )}
 
           <div className="fit-score-card">
-            <SkillCoverageGauge matched={result.matched_skills.length} total={totalSkills} />
-            <div className="form-stack" style={{ gap: 6 }}>
-              <div className="meta-row">
-                <StatusBadge tone={MATCH_LEVEL_META[result.match_level].tone}>
-                  {MATCH_LEVEL_META[result.match_level].label}
-                </StatusBadge>
+            <div className="fit-score-top">
+              <RadarCoverageGauge matched={result.matched_skills.length} total={totalSkills} />
+              <div className="fit-score-meta">
+                <div className="meta-row">
+                  <StatusBadge tone={MATCH_LEVEL_META[result.match_level].tone}>
+                    {MATCH_LEVEL_META[result.match_level].label}
+                  </StatusBadge>
+                </div>
+                <span className="text-sm muted">
+                  {result.source === "ai" ? "AI comparison" : "Rule-based baseline"}
+                  {totalSkills > 0 ? ` · ${matchPercent}% skill overlap` : ""}
+                </span>
               </div>
-              <span className="text-sm muted">
-                {result.source === "ai" ? "AI comparison" : "Rule-based baseline"}
-              </span>
             </div>
+            {totalSkills > 0 && (
+              <div className="fit-progress-bar" aria-hidden="true">
+                <span className="fit-progress-fill" style={{ width: `${matchPercent}%` }} />
+              </div>
+            )}
           </div>
 
-          <p style={{ margin: 0 }} className="text-sm">
-            {result.explanation}
-          </p>
+          <p className="text-sm step-copy">{result.explanation}</p>
 
           <div className="fit-skill-section">
-            <h3 className="text-sm" style={{ margin: 0, fontWeight: 600 }}>
-              Matched skills ({result.matched_skills.length})
+            <h3 className="fit-section-label">
+              Matched skills <span className="tabular-nums">({result.matched_skills.length})</span>
             </h3>
             {result.matched_skills.length > 0 ? (
-              <ul className="skill-tags" role="list">
+              <ul className="skill-tags" role="list" aria-label="Matched skills">
                 {result.matched_skills.map((skill) => (
                   <li key={skill}>
                     <span className="skill-pill skill-pill-matched">
                       <CheckCircleIcon size={14} />
-                      <span>✓ {skill}</span>
+                      <span>{skill}</span>
                     </span>
                   </li>
                 ))}
@@ -232,16 +185,16 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
           </div>
 
           <div className="fit-skill-section">
-            <h3 className="text-sm" style={{ margin: 0, fontWeight: 600 }}>
-              Gaps / unverified skills ({result.skill_gaps.length})
+            <h3 className="fit-section-label">
+              Gaps to review <span className="tabular-nums">({result.skill_gaps.length})</span>
             </h3>
             {result.skill_gaps.length > 0 ? (
-              <ul className="skill-tags" role="list">
+              <ul className="skill-tags" role="list" aria-label="Gaps to review">
                 {result.skill_gaps.map((skill) => (
                   <li key={skill}>
                     <span className="skill-pill skill-pill-gap">
                       <AlertCircleIcon size={14} />
-                      <span>? {skill}</span>
+                      <span>{skill}</span>
                     </span>
                   </li>
                 ))}
@@ -256,9 +209,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
           {/* Additive #78 evidence-backed breakdown when returned by API or dev mock */}
           {result.evidence_items && result.evidence_items.length > 0 && (
             <div className="fit-skill-section">
-              <h3 className="text-sm" style={{ margin: 0, fontWeight: 600 }}>
-                Requirement evidence
-              </h3>
+              <h3 className="fit-section-label">Requirement evidence</h3>
               <ul className="evidence-list" role="list">
                 {result.evidence_items.map((item) => (
                   <li key={item.requirement} className="evidence-item text-sm">
@@ -305,6 +256,82 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
           </p>
         </div>
       )}
+
+      {/* Pre-request CTA block when no result yet */}
+      {!result && (
+        <>
+          {!session.authenticated ? (
+            <div className="form-stack">
+              <p className="text-sm muted" style={{ margin: 0 }}>
+                Sign in with a candidate account to check your skill overlap for this role.
+              </p>
+              <div className="notice-actions">
+                <Link to="/auth/sign-in" className="btn btn-primary btn-sm">
+                  Sign in as candidate
+                </Link>
+                <Link to="/auth/register" className="btn btn-secondary btn-sm">
+                  Create account
+                </Link>
+              </div>
+            </div>
+          ) : !isCandidate ? (
+            <p className="text-sm muted" style={{ margin: 0 }}>
+              Fit assessment is available to candidate accounts. Signed in as{" "}
+              <strong>{session.user?.role}</strong>.
+            </p>
+          ) : (
+            <div className="notice-actions">
+              <Button variant="primary" loading={loading} onClick={runLiveAssessment}>
+                <SparklesIcon size={16} />
+                <span>Check my fit</span>
+              </Button>
+              {showDevMockButton && (
+                <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
+                  Preview #78 evidence (Dev mock)
+                </Button>
+              )}
+            </div>
+          )}
+
+          {!isCandidate && showDevMockButton && (
+            <div className="notice-actions">
+              <Button variant="secondary" size="sm" onClick={runDevMockPreview}>
+                Preview #78 evidence (Dev mock)
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+
+      {loading && (
+        <div className="loading-row text-sm" role="progressbar" aria-label="Analyzing fit">
+          <span className="spinner" aria-hidden="true" />
+          <span>Comparing listed skills against vacancy requirements...</span>
+        </div>
+      )}
+
+      {/* Approved AI-unavailable state: explain clearly while keeping vacancy details & applying usable */}
+      {error && (
+        <ErrorBanner
+          title="Fit assessment unavailable"
+          message={`${error} You can still read the full vacancy details and apply normally.`}
+          onRetry={isCandidate ? runLiveAssessment : undefined}
+        />
+      )}
+
+      {/* Approved Design Review transparency notice — compact, always visible */}
+      <div className="fit-trust-box">
+        <ShieldCheckIcon size={16} />
+        <div>
+          <strong style={{ color: "var(--text-primary)", display: "block", marginBottom: 2 }}>
+            What data is used
+          </strong>
+          <span>
+            Uses only your listed profile skills and this vacancy&apos;s required skills. Private
+            profile fields and CVs are not sent in the baseline comparison.
+          </span>
+        </div>
+      </div>
     </aside>
   );
 }

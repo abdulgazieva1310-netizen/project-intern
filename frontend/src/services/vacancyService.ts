@@ -140,3 +140,18 @@ export function formatSalary(
   if (min) return `From ${formatNum(min)}${code ? ` ${code}` : ""}`;
   return `Up to ${formatNum(max!)}${code ? ` ${code}` : ""}`;
 }
+
+export function formatDeadlineDate(isoDate: string | null): string | null {
+  if (!isoDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return isoDate;
+  const [, y, m, d] = match;
+  const parsed = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(parsed);
+}

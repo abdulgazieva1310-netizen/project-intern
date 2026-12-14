@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App.tsx";
@@ -190,8 +190,12 @@ describe("InternRadar Milestone 1 UI flows", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/moderate skill overlap/i)).toBeInTheDocument();
-    expect(screen.getByText("✓ Python")).toBeInTheDocument();
-    expect(screen.getByText("? Django")).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: /matched skills/i })).getByText("Python"),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: /gaps to review/i })).getByText("Django"),
+    ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 

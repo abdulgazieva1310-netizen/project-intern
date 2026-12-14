@@ -86,14 +86,14 @@ export function LandingPage() {
 
   return (
     <div>
-      {/* Asymmetric hero with subtle architectural radar rings and interactive Fit Assessment preview */}
+      {/* Asymmetric hero with architectural radar arcs and custom AI Fit Assessment preview */}
       <section className="hero-canvas" aria-labelledby="main-content">
         <svg className="hero-radar-backdrop" viewBox="0 0 640 640" fill="none" aria-hidden="true">
-          <circle cx="380" cy="280" r="110" stroke="currentColor" strokeWidth="1" />
-          <circle cx="380" cy="280" r="190" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
-          <circle cx="380" cy="280" r="270" stroke="currentColor" strokeWidth="1" />
-          <line x1="380" y1="10" x2="380" y2="550" stroke="currentColor" strokeWidth="1" strokeOpacity="0.45" />
-          <line x1="110" y1="280" x2="640" y2="280" stroke="currentColor" strokeWidth="1" strokeOpacity="0.45" />
+          <circle cx="380" cy="270" r="105" stroke="currentColor" strokeWidth="1" />
+          <circle cx="380" cy="270" r="185" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+          <circle cx="380" cy="270" r="265" stroke="currentColor" strokeWidth="1" />
+          <line x1="380" y1="0" x2="380" y2="540" stroke="currentColor" strokeWidth="1" strokeOpacity="0.4" />
+          <line x1="100" y1="270" x2="640" y2="270" stroke="currentColor" strokeWidth="1" strokeOpacity="0.4" />
         </svg>
 
         <div className="hero-grid">
@@ -108,15 +108,16 @@ export function LandingPage() {
               </p>
             </div>
 
-            {/* Modern integrated job-search dock */}
-            <search>
-              <form
-                className="search-dock"
-                onSubmit={handleHeroSearch}
-                action="/vacancies"
-                method="GET"
-              >
-                <div className="search-dock-field">
+            {/* Two-tier modern job-search dock: full-width input row + spacious inline filter bar (zero truncation) */}
+            <form
+              role="search"
+              aria-label="Search vacancies"
+              className="search-dock"
+              onSubmit={handleHeroSearch}
+              action="/vacancies"
+              method="GET"
+            >
+                <div className="search-dock-field search-dock-query">
                   <SearchIcon size={18} className="search-dock-icon" />
                   <label className="visually-hidden" htmlFor="hero-q">
                     Role, skill, or company
@@ -128,57 +129,60 @@ export function LandingPage() {
                     className="search-dock-input"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Role, skill, or company"
+                    placeholder="Search by role, skill, or company"
                     enterKeyHint="search"
                     spellCheck={false}
                   />
                 </div>
 
-                <div className="search-dock-field">
-                  <BriefcaseIcon size={16} className="search-dock-icon" />
-                  <label className="visually-hidden" htmlFor="hero-opportunity">
-                    Opportunity type
-                  </label>
-                  <select
-                    id="hero-opportunity"
-                    name="opportunity_type"
-                    className="search-dock-select"
-                    value={opportunityType}
-                    onChange={(event) =>
-                      setOpportunityType(event.target.value as OpportunityType | "")
-                    }
-                  >
-                    <option value="">All levels</option>
-                    <option value="internship">Internship</option>
-                    <option value="trainee">Trainee</option>
-                    <option value="junior">Junior</option>
-                  </select>
+                <div className="search-dock-submit-wrap">
+                  <Button type="submit" variant="primary" className="search-dock-submit">
+                    Search vacancies
+                  </Button>
                 </div>
 
-                <div className="search-dock-field">
-                  <GlobeIcon size={16} className="search-dock-icon" />
-                  <label className="visually-hidden" htmlFor="hero-work-format">
-                    Work format
-                  </label>
-                  <select
-                    id="hero-work-format"
-                    name="work_format"
-                    className="search-dock-select"
-                    value={workFormat}
-                    onChange={(event) => setWorkFormat(event.target.value as WorkFormat | "")}
-                  >
-                    <option value="">Any format</option>
-                    <option value="remote">Remote</option>
-                    <option value="hybrid">Hybrid</option>
-                    <option value="on_site">On-site</option>
-                  </select>
-                </div>
+                <div className="search-dock-filters">
+                  <div className="search-dock-filter-cell">
+                    <BriefcaseIcon size={15} className="search-dock-icon" />
+                    <label className="visually-hidden" htmlFor="hero-opportunity">
+                      Opportunity type
+                    </label>
+                    <select
+                      id="hero-opportunity"
+                      name="opportunity_type"
+                      className="search-dock-select"
+                      value={opportunityType}
+                      onChange={(event) =>
+                        setOpportunityType(event.target.value as OpportunityType | "")
+                      }
+                    >
+                      <option value="">All levels</option>
+                      <option value="internship">Internship</option>
+                      <option value="trainee">Trainee</option>
+                      <option value="junior">Junior</option>
+                    </select>
+                  </div>
 
-                <Button type="submit" variant="primary" className="search-dock-submit">
-                  Search vacancies
-                </Button>
+                  <div className="search-dock-filter-cell">
+                    <GlobeIcon size={15} className="search-dock-icon" />
+                    <label className="visually-hidden" htmlFor="hero-work-format">
+                      Work format
+                    </label>
+                    <select
+                      id="hero-work-format"
+                      name="work_format"
+                      className="search-dock-select"
+                      value={workFormat}
+                      onChange={(event) => setWorkFormat(event.target.value as WorkFormat | "")}
+                    >
+                      <option value="">Any format</option>
+                      <option value="remote">Remote</option>
+                      <option value="hybrid">Hybrid</option>
+                      <option value="on_site">On-site</option>
+                    </select>
+                  </div>
+                </div>
               </form>
-            </search>
 
             <div className="quick-chips" aria-label="Quick search filters">
               <span className="quick-chip-label">Popular:</span>
@@ -199,8 +203,8 @@ export function LandingPage() {
                 </span>
               )}
               <span>Free for students and graduates</span>
-              <Link to="/employer" style={{ fontWeight: 600 }}>
-                Hiring early-career IT talent?
+              <Link to="/employer" className="hero-employer-link">
+                For employers
               </Link>
             </div>
           </div>
@@ -330,7 +334,7 @@ export function LandingPage() {
               <GraduationCapIcon size={20} />
             </span>
             <h3 className="card-title">Students and recent graduates</h3>
-            <p className="muted text-sm" style={{ margin: 0, maxWidth: "52ch" }}>
+            <p className="muted text-sm step-copy" style={{ maxWidth: "52ch" }}>
               Profiles stay private by default. Store PDF or DOCX CVs securely, compare your skills
               against stated requirements, and track every application in one place.
             </p>
@@ -346,7 +350,7 @@ export function LandingPage() {
               <BuildingIcon size={20} />
             </span>
             <h3 className="card-title">IT employers and recruiters</h3>
-            <p className="muted text-sm" style={{ margin: 0, maxWidth: "52ch" }}>
+            <p className="muted text-sm step-copy" style={{ maxWidth: "52ch" }}>
               Verify your company domain once, publish moderated early-career openings, review
               applicants with attached CVs, and schedule interviews internally.
             </p>
