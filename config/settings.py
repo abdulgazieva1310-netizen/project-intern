@@ -194,16 +194,32 @@ MICROSOFT_GRAPH_TENANT = os.environ.get("MICROSOFT_GRAPH_TENANT", "common")
 MICROSOFT_GRAPH_REDIRECT_URI = os.environ.get(
     "MICROSOFT_GRAPH_REDIRECT_URI", "http://localhost:8000/api/calendar/microsoft/callback/"
 )
-if DEBUG and os.environ.get("EMAIL_PROVIDER_BACKEND") == "django-test":
-    EMAIL_PROVIDER_BACKEND = "django-test"
-    EMAIL_BACKEND = os.environ.get(
-        "EMAIL_BACKEND", "django.core.mail.backends.locmem.EmailBackend"
-    )
-    if os.environ.get("EMAIL_FILE_PATH"):
-        EMAIL_FILE_PATH = os.environ["EMAIL_FILE_PATH"]
-else:
-    EMAIL_PROVIDER_BACKEND = "resend"
-CELERY_TASK_ALWAYS_EAGER = DEBUG and _env_bool(os.environ, "CELERY_TASK_ALWAYS_EAGER", False)
+def email_delivery_settings(environ=os.environ, *, debug=DEBUG):
+    """Allow local file/locmem email capture only when DEBUG is enabled."""
+    if debug and environ.get("EMAIL_PROVIDER_BACKEND") == "django-test":
+        result = {
+            "EMAIL_PROVIDER_BACKEND": "django-test",
+            "EMAIL_BACKEND": environ.get(
+                "EMAIL_BACKEND", "django.core.mail.backends.locmem.EmailBackend"
+            ),
+            "CELERY_TASK_ALWAYS_EAGER": _env_bool(environ, "CELERY_TASK_ALWAYS_EAGER", False),
+        }
+        if environ.get("EMAIL_FILE_PATH"):
+            result["EMAIL_FILE_PATH"] = environ["EMAIL_FILE_PATH"]
+        return result
+    return {
+        "EMAIL_PROVIDER_BACKEND": "resend",
+        "CELERY_TASK_ALWAYS_EAGER": debug and _env_bool(environ, "CELERY_TASK_ALWAYS_EAGER", False),
+    }
+
+
+_EMAIL_DELIVERY_SETTINGS = email_delivery_settings()
+EMAIL_PROVIDER_BACKEND = _EMAIL_DELIVERY_SETTINGS["EMAIL_PROVIDER_BACKEND"]
+if "EMAIL_BACKEND" in _EMAIL_DELIVERY_SETTINGS:
+    EMAIL_BACKEND = _EMAIL_DELIVERY_SETTINGS["EMAIL_BACKEND"]
+if "EMAIL_FILE_PATH" in _EMAIL_DELIVERY_SETTINGS:
+    EMAIL_FILE_PATH = _EMAIL_DELIVERY_SETTINGS["EMAIL_FILE_PATH"]
+CELERY_TASK_ALWAYS_EAGER = _EMAIL_DELIVERY_SETTINGS["CELERY_TASK_ALWAYS_EAGER"]
 DEFAULT_FROM_EMAIL = os.environ.get(
     "RESEND_FROM_EMAIL",
     os.environ.get("DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"),

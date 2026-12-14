@@ -46,7 +46,7 @@ chmod 777 e2e/.mail
 docker compose -f compose.yaml -f compose.e2e.yaml up -d --build --wait
 
 # 4. Seed isolated synthetic actors and vacancies
-export E2E_PASSWORD="Synthetic-E2E-Password-63!"
+export E2E_PASSWORD="replace-with-local-e2e-password"
 docker compose -f compose.yaml -f compose.e2e.yaml exec -T \
   -e E2E_PASSWORD="$E2E_PASSWORD" api \
   python manage.py seed_e2e --run-id local > e2e/.seed.json

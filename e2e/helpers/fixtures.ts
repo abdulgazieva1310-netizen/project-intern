@@ -103,7 +103,7 @@ export async function waitForEmailLink(
           const full = path.join(mailDir, name);
           return { full, mtimeMs: fs.statSync(full).mtimeMs };
         })
-        .sort((a, b) => b.mtimeMs - a.mtimeMs);
+        .sort((a, b) => b.mtimeMs - a.mtimeMs || b.full.localeCompare(a.full));
 
       for (const file of files) {
         const raw = fs.readFileSync(file.full, "utf-8");

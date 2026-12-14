@@ -13,18 +13,23 @@ import re
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from domain.models import (
     Application,
+    ApplicationStatusEvent,
     CandidateDocument,
     Company,
     EmailDelivery,
     EmployerMembership,
+    EmployerVerificationDecision,
+    EmployerVerificationSubmission,
     Interview,
     Notification,
     User,
     Vacancy,
+    VacancyModerationDecision,
 )
 
 E2E_DOMAIN = "e2e.internradar.invalid"
@@ -77,20 +82,45 @@ class Command(BaseCommand):
 
     def _clear(self):
         users = User.objects.filter(email__iendswith=f"@{E2E_DOMAIN}")
-        companies = Company.objects.filter(website__iendswith=E2E_DOMAIN) | Company.objects.filter(
-            memberships__user__in=users
+        companies = Company.objects.filter(
+            Q(website__iendswith=E2E_DOMAIN) | Q(memberships__user__in=users)
         )
         company_ids = list(companies.values_list("pk", flat=True).distinct())
 
-        Interview.objects.filter(application__candidate__in=users).delete()
-        Interview.objects.filter(application__vacancy__company_id__in=company_ids).delete()
-        Notification.objects.filter(recipient__in=users).delete()
+        Notification.objects.filter(
+            Q(recipient__in=users)
+            | Q(application__candidate__in=users)
+            | Q(application__vacancy__company_id__in=company_ids)
+            | Q(interview__application__candidate__in=users)
+            | Q(interview__application__vacancy__company_id__in=company_ids)
+        ).delete()
         EmailDelivery.objects.filter(recipient_email__iendswith=f"@{E2E_DOMAIN}").delete()
-        Application.objects.filter(candidate__in=users).delete()
-        Application.objects.filter(vacancy__company_id__in=company_ids).delete()
+        Interview.objects.filter(
+            Q(application__candidate__in=users)
+            | Q(application__vacancy__company_id__in=company_ids)
+            | Q(created_by__in=users)
+        ).delete()
+        ApplicationStatusEvent.objects.filter(
+            Q(application__candidate__in=users)
+            | Q(application__vacancy__company_id__in=company_ids)
+            | Q(actor__in=users)
+        ).delete()
+        Application.objects.filter(
+            Q(candidate__in=users) | Q(vacancy__company_id__in=company_ids)
+        ).delete()
         CandidateDocument.objects.filter(user__in=users).delete()
-        Vacancy.objects.filter(company_id__in=company_ids).delete()
-        Vacancy.objects.filter(created_by__in=users).delete()
+        VacancyModerationDecision.objects.filter(
+            Q(vacancy__company_id__in=company_ids)
+            | Q(vacancy__created_by__in=users)
+            | Q(actor__in=users)
+        ).delete()
+        Vacancy.objects.filter(Q(company_id__in=company_ids) | Q(created_by__in=users)).delete()
+        EmployerVerificationDecision.objects.filter(
+            Q(company_id__in=company_ids) | Q(actor__in=users)
+        ).delete()
+        EmployerVerificationSubmission.objects.filter(
+            Q(company_id__in=company_ids) | Q(submitted_by__in=users)
+        ).delete()
         Company.objects.filter(pk__in=company_ids).delete()
         users.delete()
 
