@@ -238,6 +238,46 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(screen.getByRole("link", { name: /back to vacancy/i })).toHaveAttribute("href", "/vacancies/11");
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
   });
+
+  it("keeps publishing gated through a failed verification and successful retry", async () => {
+    const company = {
+      id: 7, name: "Steppe", membership_role: "owner", can_manage: true,
+      verification_status: "unverified", approval_status: "pending",
+      description: "", website: "", size: "", headquarters_country: "Kazakhstan",
+      headquarters_city: "Almaty", locations: [],
+    };
+    const submissions: unknown[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      switch (String(input)) {
+        case "/api/employer/companies/": return jsonResponse([company]);
+        case "/api/employer/companies/7/vacancies/": return jsonResponse([]);
+        case "/api/interviews/":
+        case "/api/employer/companies/7/applications/": return jsonResponse({ count: 0, results: [] });
+        case "/api/auth/csrf/": return jsonResponse({ csrfToken: "token" });
+        case "/api/employer/companies/7/verification/":
+          submissions.push(JSON.parse(String(init?.body)));
+          return submissions.length === 1
+            ? jsonResponse({ detail: "Please retry." }, 503)
+            : jsonResponse({ id: 1 }, 201);
+        default: throw new Error(String(input));
+      }
+    });
+    renderWithSession(["/employer"], {
+      authenticated: true,
+      user: { id: 2, email: "owner@example.org", role: "employer" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Go to verification" }));
+    const domain = screen.getByPlaceholderText("steppetech.kz");
+    fireEvent.change(domain, { target: { value: "example.org" } });
+    const submit = screen.getByRole("button", { name: "Submit verification evidence" });
+    fireEvent.click(submit);
+    expect(await screen.findByText("Verification failed")).toBeInTheDocument();
+    expect(domain).toHaveValue("example.org");
+    fireEvent.click(submit);
+    expect(await screen.findByText(/evidence submitted for administrator review/i)).toBeInTheDocument();
+    expect(submissions).toEqual([{ domain: "example.org" }, { domain: "example.org" }]);
+    expect(screen.getByText("Company verification required to publish vacancies")).toBeInTheDocument();
+  });
   it("leads employer workspace with Applicants when applications exist and updates applicant status", async () => {
     const company = {
       id: 1,
