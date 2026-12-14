@@ -7,6 +7,7 @@ uses path-style requests, which work with the local MinIO configuration.
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import http.client
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
@@ -87,7 +88,7 @@ def _storage_request(method, key, body=b"", stream=False):
         error.close()
         provider_calls.add(1, {"provider": "s3", "outcome": "error", "code": code})
         raise ObjectStorageError(f"Private object storage {method} failed.") from error
-    except (URLError, TimeoutError, OSError) as error:
+    except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
         provider_calls.add(1, {"provider": "s3", "outcome": "error", "code": "s3_unavailable"})
         raise ObjectStorageError(f"Private object storage {method} failed.") from error
     provider_calls.add(1, {"provider": "s3", "outcome": "ok"})

@@ -1,11 +1,17 @@
 """Shared resilience primitives for outbound provider HTTP calls (#62).
 
 Provides:
-- Per-provider socket timeouts and bounded retry budgets
+- Per-provider socket timeouts and end-to-end total timeout budgets
+- Safe-by-default retry rules (only RFC-idempotent methods or requests with an
+  Idempotency-Key retry unless callers explicitly opt in with retryable=True)
 - Full-jitter exponential backoff (respecting bounded Retry-After headers)
-- Redis-backed circuit breaker state via Django's default cache (shared across
-  Gunicorn and Celery workers when REDIS_CACHE_URL is set, with deterministic
-  LocMemCache fallback in local unit tests and fail-open handling on cache errors)
+- Atomic Redis-backed circuit breaker state via Django's default cache:
+  - atomic failure counters (cache.add + cache.incr) to prevent lost updates
+  - token-owned half-open probe locks with atomic Lua compare-and-delete on
+    Redis (and lock-guarded compare-and-delete on LocMemCache)
+  - fail-open handling when the cache backend itself is transiently unavailable
+- Handling for truncated responses (http.client.IncompleteRead / HTTPException
+  and short Content-Length reads)
 - Custom opener support (e.g., module-level urlopen mocks or NoRedirect for ATS)
 - Request factory support (e.g., fresh AWS SigV4 signatures per S3 retry)
 - Optional streaming responses and bounded non-streaming response reads
@@ -14,12 +20,15 @@ Provides:
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import http.client
 import logging
 import random
+import threading
 import time
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen as stdlib_urlopen
+import uuid
 
 from django.conf import settings
 from django.core.cache import caches
@@ -29,7 +38,13 @@ from config.telemetry import provider_calls
 logger = logging.getLogger(__name__)
 
 TRANSIENT_HTTP_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+IDEMPOTENT_HTTP_METHODS = frozenset({"GET", "HEAD", "PUT", "DELETE", "OPTIONS"})
 BREAKER_KEY_PREFIX = "http_resilience:cb:"
+_LOCAL_CACHE_LOCK = threading.Lock()
+_LUA_COMPARE_AND_DELETE = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then "
+    "return redis.call('del', KEYS[1]) else return 0 end"
+)
 
 
 class CircuitOpenError(Exception):
@@ -65,6 +80,7 @@ class ProviderPolicy:
 
     provider: str
     timeout: float = 15.0
+    total_timeout: float | None = None
     max_attempts: int = 3
     base_delay: float = 0.2
     max_delay: float = 1.5
@@ -76,6 +92,8 @@ class ProviderPolicy:
     def __post_init__(self) -> None:
         if self.timeout <= 0:
             raise ValueError("timeout must be positive.")
+        if self.total_timeout is not None and self.total_timeout <= 0:
+            raise ValueError("total_timeout must be positive when set.")
         if self.max_attempts < 1:
             raise ValueError("max_attempts must be at least 1.")
         if self.base_delay < 0 or self.max_delay < 0:
@@ -87,11 +105,12 @@ class ProviderPolicy:
 
 
 DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
-    # Synchronous candidate-facing endpoint: stay well inside web worker latency
-    # budgets and degrade quickly to rule-based matching on outage.
+    # Synchronous candidate-facing endpoint: stay strictly inside web worker
+    # latency budgets and degrade quickly to rule-based matching on outage.
     "openai": ProviderPolicy(
         provider="openai",
-        timeout=15.0,
+        timeout=12.0,
+        total_timeout=18.0,
         max_attempts=2,
         base_delay=0.25,
         max_delay=1.0,
@@ -103,6 +122,7 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
     "resend": ProviderPolicy(
         provider="resend",
         timeout=10.0,
+        total_timeout=20.0,
         max_attempts=3,
         base_delay=0.2,
         max_delay=1.5,
@@ -112,7 +132,8 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
     # Private CV storage: PUT/GET/DELETE are idempotent and re-signed per attempt.
     "s3": ProviderPolicy(
         provider="s3",
-        timeout=15.0,
+        timeout=10.0,
+        total_timeout=20.0,
         max_attempts=3,
         base_delay=0.15,
         max_delay=1.0,
@@ -120,10 +141,11 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
         cooldown_seconds=20.0,
     ),
     # External calendars (post-MVP, implemented): bounded retries on idempotent
-    # API calls and refresh flows; single-use OAuth code exchange sets retryable=False.
+    # API calls and refresh flows; single-use OAuth code exchange never retries.
     "google_calendar": ProviderPolicy(
         provider="google_calendar",
-        timeout=15.0,
+        timeout=10.0,
+        total_timeout=20.0,
         max_attempts=3,
         base_delay=0.25,
         max_delay=1.5,
@@ -132,7 +154,8 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
     ),
     "microsoft_graph": ProviderPolicy(
         provider="microsoft_graph",
-        timeout=15.0,
+        timeout=10.0,
+        total_timeout=20.0,
         max_attempts=3,
         base_delay=0.25,
         max_delay=1.5,
@@ -143,6 +166,7 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
     "ats": ProviderPolicy(
         provider="ats",
         timeout=8.0,
+        total_timeout=20.0,
         max_attempts=3,
         base_delay=0.25,
         max_delay=2.0,
@@ -154,11 +178,12 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
 
 def get_policy(provider: str) -> ProviderPolicy:
     """Resolve a provider policy, applying optional Django setting overrides."""
-    base = DEFAULT_POLICIES.get(provider, ProviderPolicy(provider=provider))
+    base = DEFAULT_POLICIES.get(provider, ProviderPolicy(provider=provider, total_timeout=25.0))
     overrides = getattr(settings, "HTTP_RESILIENCE_POLICIES", None)
     if isinstance(overrides, dict) and isinstance(overrides.get(provider), dict):
         allowed = {
             "timeout",
+            "total_timeout",
             "max_attempts",
             "base_delay",
             "max_delay",
@@ -176,8 +201,12 @@ def get_policy(provider: str) -> ProviderPolicy:
     return base
 
 
-def _breaker_key(provider: str) -> str:
-    return f"{BREAKER_KEY_PREFIX}{provider}"
+def _failures_key(provider: str) -> str:
+    return f"{BREAKER_KEY_PREFIX}{provider}:failures"
+
+
+def _opened_at_key(provider: str) -> str:
+    return f"{BREAKER_KEY_PREFIX}{provider}:opened_at"
 
 
 def _probe_key(provider: str) -> str:
@@ -189,7 +218,8 @@ def _state_ttl(policy: ProviderPolicy) -> int:
 
 
 def _probe_ttl(policy: ProviderPolicy) -> int:
-    return max(int(policy.timeout) + 5, 10)
+    effective = min(policy.timeout, policy.total_timeout) if policy.total_timeout is not None else policy.timeout
+    return max(int(effective) + 5, 10)
 
 
 def _safe_cache(cache_alias: str):
@@ -205,45 +235,96 @@ def _read_breaker(cache, provider: str) -> dict[str, Any]:
     if cache is None:
         return default
     try:
-        raw = cache.get(_breaker_key(provider))
+        opened_at = cache.get(_opened_at_key(provider))
+        failures = cache.get(_failures_key(provider))
     except Exception:
         logger.warning("Circuit breaker read failed for provider=%s; failing open.", provider)
         return default
-    if isinstance(raw, dict) and raw.get("state") in ("closed", "open", "half_open"):
-        return {
-            "state": raw["state"],
-            "failures": int(raw.get("failures", 0)),
-            "opened_at": raw.get("opened_at"),
-        }
-    return default
+    failure_count = int(failures) if isinstance(failures, (int, float)) and not isinstance(failures, bool) else 0
+    if isinstance(opened_at, (int, float)) and not isinstance(opened_at, bool):
+        return {"state": "open", "failures": failure_count, "opened_at": float(opened_at)}
+    return {"state": "closed", "failures": failure_count, "opened_at": None}
 
 
-def _write_breaker(cache, provider: str, state: dict[str, Any], ttl: int) -> None:
+def _atomic_increment_failures(cache, provider: str, ttl: int) -> int:
+    """Increment consecutive failure count atomically on Redis and LocMemCache."""
     if cache is None:
-        return
+        return 0
+    key = _failures_key(provider)
     try:
-        cache.set(_breaker_key(provider), state, timeout=ttl)
+        for _ in range(3):
+            cache.add(key, 0, timeout=ttl)
+            try:
+                count = int(cache.incr(key))
+                cache.touch(key, ttl)
+                return count
+            except ValueError:
+                # Key expired or was cleared concurrently between add and incr; retry.
+                continue
+        cache.set(key, 1, timeout=ttl)
+        return 1
     except Exception:
-        logger.warning("Circuit breaker write failed for provider=%s; continuing fail-open.", provider)
+        logger.warning("Circuit breaker counter increment failed for provider=%s; continuing fail-open.", provider)
+        return 0
 
 
-def _acquire_probe_lock(cache, provider: str, ttl: int) -> bool:
+def _acquire_probe_lock(cache, provider: str, ttl: int) -> str | None:
+    """Acquire an ownership-tokenized half-open probe lock.
+
+    Returns:
+    - non-empty token string when this caller acquired the lock
+    - empty string "" when cache is unavailable (fail-open; no lock to release)
+    - None when another worker currently holds the probe lock
+    """
     if cache is None:
-        return True
+        return ""
+    token = uuid.uuid4().hex
     try:
-        return bool(cache.add(_probe_key(provider), 1, timeout=ttl))
+        if cache.add(_probe_key(provider), token, timeout=ttl):
+            return token
+        return None
     except Exception:
         logger.warning("Circuit breaker probe lock failed for provider=%s; failing open.", provider)
-        return True
+        return ""
 
 
-def _release_probe_lock(cache, provider: str) -> None:
+def _owns_probe_lock(cache, provider: str, token: str | None) -> bool:
+    if not token:
+        return cache is None
     if cache is None:
-        return
+        return True
     try:
-        cache.delete(_probe_key(provider))
+        return cache.get(_probe_key(provider)) == token
     except Exception:
-        pass
+        logger.warning("Circuit breaker probe ownership check failed for provider=%s; failing open.", provider)
+        return False
+
+
+def _release_probe_lock(cache, provider: str, token: str | None) -> bool:
+    """Release the half-open probe lock ONLY if the stored token matches."""
+    if cache is None or not token:
+        return False
+    probe_key = _probe_key(provider)
+    try:
+        backend_client = getattr(cache, "_cache", None)
+        if (
+            backend_client is not None
+            and hasattr(backend_client, "get_client")
+            and hasattr(backend_client, "_serializer")
+            and hasattr(cache, "make_and_validate_key")
+        ):
+            raw_key = cache.make_and_validate_key(probe_key)
+            redis_client = backend_client.get_client(raw_key, write=True)
+            encoded_token = backend_client._serializer.dumps(token)
+            return bool(redis_client.eval(_LUA_COMPARE_AND_DELETE, 1, raw_key, encoded_token))
+        with _LOCAL_CACHE_LOCK:
+            if cache.get(probe_key) == token:
+                cache.delete(probe_key)
+                return True
+            return False
+    except Exception:
+        logger.warning("Circuit breaker probe release failed for provider=%s.", provider)
+        return False
 
 
 def get_circuit_state(
@@ -271,10 +352,28 @@ def reset_circuit(provider: str, *, cache_alias: str = "default") -> None:
     if cache is None:
         return
     try:
-        cache.delete(_breaker_key(provider))
+        cache.delete(_failures_key(provider))
+        cache.delete(_opened_at_key(provider))
         cache.delete(_probe_key(provider))
     except Exception:
         pass
+
+
+def is_request_retryable(request: Request, retryable: bool | None) -> bool:
+    """Determine whether a request may be safely retried after transient failure.
+
+    When ``retryable`` is None (default), only RFC-idempotent methods
+    (GET, HEAD, PUT, DELETE, OPTIONS) or requests carrying an explicit
+    ``Idempotency-Key`` header are retried. Non-idempotent methods such as POST
+    and PATCH require either an ``Idempotency-Key`` header or explicit opt-in
+    via ``retryable=True``.
+    """
+    if retryable is not None:
+        return bool(retryable)
+    method = (request.get_method() or "GET").upper()
+    if method in IDEMPOTENT_HTTP_METHODS:
+        return True
+    return bool(request.get_header("Idempotency-key"))
 
 
 def _parse_retry_after(headers: Any) -> float | None:
@@ -284,13 +383,31 @@ def _parse_retry_after(headers: Any) -> float | None:
     if getter is None:
         return None
     raw = getter("Retry-After")
-    if raw is None:
+    if raw is None or not isinstance(raw, (int, float, str)) or isinstance(raw, bool):
         return None
     try:
         seconds = float(str(raw).strip())
     except ValueError:
         return None
     return seconds if seconds >= 0 else None
+
+
+def _expected_content_length(headers: Any, method: str, status_code: int) -> int | None:
+    if headers is None or method.upper() == "HEAD" or status_code in (204, 304):
+        return None
+    getter = getattr(headers, "get", None)
+    if getter is None:
+        return None
+    encoding = getter("Content-Encoding")
+    if isinstance(encoding, str) and encoding.strip() and encoding.strip().lower() != "identity":
+        return None
+    raw = getter("Content-Length")
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        return None
+    text = str(raw).strip()
+    if not text.isdigit():
+        return None
+    return int(text)
 
 
 def compute_backoff(
@@ -311,19 +428,39 @@ def compute_backoff(
     return min(max(0.0, jittered), policy.max_delay)
 
 
-def _record_success(cache, policy: ProviderPolicy, *, was_probe: bool) -> None:
-    state = _read_breaker(cache, policy.provider)
-    if was_probe or state["state"] != "closed" or state["failures"] != 0:
-        _write_breaker(
-            cache,
-            policy.provider,
-            {"state": "closed", "failures": 0, "opened_at": None},
-            _state_ttl(policy),
-        )
-        if was_probe or state["state"] != "closed":
-            logger.info("Provider circuit closed after recovery (provider=%s)", policy.provider)
+def _record_success(
+    cache,
+    policy: ProviderPolicy,
+    *,
+    was_probe: bool,
+    probe_token: str | None = None,
+) -> None:
+    if cache is None:
+        return
     if was_probe:
-        _release_probe_lock(cache, policy.provider)
+        if probe_token and not _owns_probe_lock(cache, policy.provider, probe_token):
+            logger.warning(
+                "Skipping stale half-open success after losing probe lock (provider=%s)",
+                policy.provider,
+            )
+            return
+        try:
+            cache.delete(_opened_at_key(policy.provider))
+            cache.delete(_failures_key(policy.provider))
+        except Exception:
+            logger.warning("Circuit breaker close failed for provider=%s; continuing fail-open.", policy.provider)
+        _release_probe_lock(cache, policy.provider, probe_token)
+        logger.info("Provider circuit closed after recovery (provider=%s)", policy.provider)
+        return
+
+    # Non-probe success must never silently close a circuit opened concurrently
+    # by other workers while this request was in flight.
+    state = _read_breaker(cache, policy.provider)
+    if state["state"] == "closed" and state["failures"] != 0:
+        try:
+            cache.delete(_failures_key(policy.provider))
+        except Exception:
+            logger.warning("Circuit breaker reset failed for provider=%s; continuing fail-open.", policy.provider)
 
 
 def _record_failure(
@@ -331,18 +468,26 @@ def _record_failure(
     policy: ProviderPolicy,
     *,
     was_probe: bool,
+    probe_token: str | None,
     wall_clock: Callable[[], float],
 ) -> None:
-    state = _read_breaker(cache, policy.provider)
+    if cache is None:
+        return
     now = float(wall_clock())
+    ttl = _state_ttl(policy)
     if was_probe:
-        _write_breaker(
-            cache,
-            policy.provider,
-            {"state": "open", "failures": max(state["failures"], policy.failure_threshold), "opened_at": now},
-            _state_ttl(policy),
-        )
-        _release_probe_lock(cache, policy.provider)
+        if probe_token and not _owns_probe_lock(cache, policy.provider, probe_token):
+            logger.warning(
+                "Skipping stale half-open failure after losing probe lock (provider=%s)",
+                policy.provider,
+            )
+            return
+        try:
+            cache.set(_opened_at_key(policy.provider), now, timeout=ttl)
+            cache.set(_failures_key(policy.provider), policy.failure_threshold, timeout=ttl)
+        except Exception:
+            logger.warning("Circuit breaker re-open failed for provider=%s; continuing fail-open.", policy.provider)
+        _release_probe_lock(cache, policy.provider, probe_token)
         logger.warning(
             "Provider circuit re-opened after failed half-open probe (provider=%s, cooldown=%ss)",
             policy.provider,
@@ -350,27 +495,31 @@ def _record_failure(
         )
         return
 
-    failures = state["failures"] + 1
+    failures = _atomic_increment_failures(cache, policy.provider, ttl)
     if failures >= policy.failure_threshold:
-        _write_breaker(
-            cache,
-            policy.provider,
-            {"state": "open", "failures": failures, "opened_at": now},
-            _state_ttl(policy),
-        )
-        logger.warning(
-            "Provider circuit opened (provider=%s, failures=%s, cooldown=%ss)",
-            policy.provider,
-            failures,
-            policy.cooldown_seconds,
-        )
-    else:
-        _write_breaker(
-            cache,
-            policy.provider,
-            {"state": "closed", "failures": failures, "opened_at": None},
-            _state_ttl(policy),
-        )
+        try:
+            opened = cache.add(_opened_at_key(policy.provider), now, timeout=ttl)
+        except Exception:
+            logger.warning("Circuit breaker open write failed for provider=%s; continuing fail-open.", policy.provider)
+            return
+        if opened:
+            logger.warning(
+                "Provider circuit opened (provider=%s, failures=%s, cooldown=%ss)",
+                policy.provider,
+                failures,
+                policy.cooldown_seconds,
+            )
+
+
+def _can_retry_within_budget(
+    delay: float,
+    deadline: float | None,
+    monotonic_clock: Callable[[], float],
+) -> bool:
+    if deadline is None:
+        return True
+    remaining = deadline - float(monotonic_clock())
+    return remaining > 0 and (remaining - delay) > 0
 
 
 def resilient_urlopen(
@@ -379,15 +528,16 @@ def resilient_urlopen(
     *,
     policy: ProviderPolicy | None = None,
     opener: Callable[..., Any] | None = None,
-    retryable: bool = True,
+    retryable: bool | None = None,
     stream: bool = False,
     max_bytes: int | None = None,
     sleep: Callable[[float], None] = time.sleep,
     rng: Callable[[float, float], float] = random.uniform,
     wall_clock: Callable[[], float] = time.time,
+    monotonic_clock: Callable[[], float] = time.monotonic,
     cache_alias: str = "default",
 ) -> Any:
-    """Execute an outbound HTTP call with timeout, retry+jitter, and circuit breaker.
+    """Execute an outbound HTTP call with timeout budget, safe retry+jitter, and circuit breaker.
 
     Parameters:
     - provider: Canonical provider name used for policy lookup, circuit breaker
@@ -397,9 +547,11 @@ def resilient_urlopen(
     - opener: Transport callable matching ``urlopen(request, timeout=...)``.
       Supports custom openers (such as ``build_opener(NoRedirect()).open`` for
       ATS) and deterministic test doubles.
-    - retryable: Set False for non-idempotent requests (e.g., single-use OAuth
-      authorization code exchanges) so only one attempt is made while still
-      enforcing timeouts and circuit breaking.
+    - retryable: When None (default), automatically allows retries only for
+      RFC-idempotent methods (GET, HEAD, PUT, DELETE, OPTIONS) or requests with
+      an ``Idempotency-Key`` header. Pass ``retryable=True`` to opt in for
+      application-level idempotent POST/PATCH calls, or ``retryable=False`` to
+      force a single attempt.
     - stream: When True, returns the open response object on 2xx without reading
       or closing it (caller owns closing). When False, reads the full body
       inside the retry loop and returns ``HttpResponse``.
@@ -411,6 +563,7 @@ def resilient_urlopen(
 
     state = _read_breaker(cache, resolved.provider)
     is_probe = False
+    probe_token: str | None = None
     if state["state"] == "open":
         opened_at = float(state["opened_at"] or 0.0)
         elapsed = float(wall_clock()) - opened_at
@@ -423,25 +576,45 @@ def resilient_urlopen(
                 retry_after,
             )
             raise CircuitOpenError(resolved.provider, retry_after=retry_after)
-        if not _acquire_probe_lock(cache, resolved.provider, _probe_ttl(resolved)):
+        probe_token = _acquire_probe_lock(cache, resolved.provider, _probe_ttl(resolved))
+        if probe_token is None:
             provider_calls.add(1, {"provider": resolved.provider, "outcome": "circuit_open", "code": "circuit_open"})
             raise CircuitOpenError(resolved.provider, retry_after=1.0)
         is_probe = True
 
-    attempts = 1 if (not retryable or is_probe) else resolved.max_attempts
+    deadline = (float(monotonic_clock()) + resolved.total_timeout) if resolved.total_timeout is not None else None
+    max_attempts = 1 if is_probe else resolved.max_attempts
 
-    for attempt in range(attempts):
+    for attempt in range(max_attempts):
         request = request_or_factory() if callable(request_or_factory) else request_or_factory
+        allow_retry = (not is_probe) and is_request_retryable(request, retryable)
+        effective_attempts = max_attempts if allow_retry else 1
+
+        if deadline is not None:
+            remaining = deadline - float(monotonic_clock())
+            if remaining <= 0:
+                _record_failure(
+                    cache,
+                    resolved,
+                    was_probe=is_probe,
+                    probe_token=probe_token,
+                    wall_clock=wall_clock,
+                )
+                raise TimeoutError(f"Provider request exceeded total timeout budget ({resolved.provider}).")
+            attempt_timeout = min(resolved.timeout, remaining)
+        else:
+            attempt_timeout = resolved.timeout
+
         try:
-            response = transport(request, timeout=resolved.timeout)
+            response = transport(request, timeout=attempt_timeout)
             if stream:
-                _record_success(cache, resolved, was_probe=is_probe)
+                _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
                 return response
             with response as handle:
                 if max_bytes is not None:
                     body = handle.read(max_bytes + 1)
                     if len(body) > max_bytes:
-                        _record_success(cache, resolved, was_probe=is_probe)
+                        _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
                         raise ResponseTooLargeError(resolved.provider, max_bytes)
                 else:
                     body = handle.read()
@@ -450,7 +623,10 @@ def resilient_urlopen(
                     raw_status = handle.getcode()
                 status_code = raw_status if isinstance(raw_status, int) else 200
                 headers = getattr(handle, "headers", None)
-            _record_success(cache, resolved, was_probe=is_probe)
+                expected_length = _expected_content_length(headers, request.get_method(), status_code)
+                if expected_length is not None and len(body) < expected_length:
+                    raise http.client.IncompleteRead(body, expected_length - len(body))
+            _record_success(cache, resolved, was_probe=is_probe, probe_token=probe_token)
             return HttpResponse(status=status_code, body=body, headers=headers)
         except ResponseTooLargeError:
             raise
@@ -458,54 +634,68 @@ def resilient_urlopen(
             status_code = error.code
             is_retry_status = status_code in resolved.retry_statuses
             is_breaker_status = status_code in resolved.breaker_statuses
-            if is_retry_status and attempt + 1 < attempts:
+            if is_retry_status and attempt + 1 < effective_attempts:
                 retry_after = _parse_retry_after(getattr(error, "headers", None))
-                error.close()
                 delay = compute_backoff(attempt, resolved, retry_after=retry_after, rng=rng)
-                provider_calls.add(
-                    1,
-                    {"provider": resolved.provider, "outcome": "retry", "code": f"http_{status_code}"},
-                )
-                logger.warning(
-                    "Retrying transient provider HTTP error (provider=%s, status=%s, attempt=%s/%s, delay=%.3fs)",
-                    resolved.provider,
-                    status_code,
-                    attempt + 1,
-                    attempts,
-                    delay,
-                )
-                if delay > 0:
-                    sleep(delay)
-                continue
+                if _can_retry_within_budget(delay, deadline, monotonic_clock):
+                    error.close()
+                    provider_calls.add(
+                        1,
+                        {"provider": resolved.provider, "outcome": "retry", "code": f"http_{status_code}"},
+                    )
+                    logger.warning(
+                        "Retrying transient provider HTTP error (provider=%s, status=%s, attempt=%s/%s, delay=%.3fs)",
+                        resolved.provider,
+                        status_code,
+                        attempt + 1,
+                        effective_attempts,
+                        delay,
+                    )
+                    if delay > 0:
+                        sleep(delay)
+                    continue
             if is_breaker_status:
-                _record_failure(cache, resolved, was_probe=is_probe, wall_clock=wall_clock)
+                _record_failure(
+                    cache,
+                    resolved,
+                    was_probe=is_probe,
+                    probe_token=probe_token,
+                    wall_clock=wall_clock,
+                )
             elif is_probe:
                 # Non-5xx HTTP response proves the provider is reachable again.
-                _record_success(cache, resolved, was_probe=True)
+                _record_success(cache, resolved, was_probe=True, probe_token=probe_token)
             raise
-        except (URLError, TimeoutError, OSError) as error:
-            if attempt + 1 < attempts:
+        except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+            if attempt + 1 < effective_attempts:
                 delay = compute_backoff(attempt, resolved, rng=rng)
-                provider_calls.add(
-                    1,
-                    {"provider": resolved.provider, "outcome": "retry", "code": type(error).__name__.lower()},
-                )
-                logger.warning(
-                    "Retrying transient provider transport failure (provider=%s, error=%s, attempt=%s/%s, delay=%.3fs)",
-                    resolved.provider,
-                    type(error).__name__,
-                    attempt + 1,
-                    attempts,
-                    delay,
-                )
-                if delay > 0:
-                    sleep(delay)
-                continue
-            _record_failure(cache, resolved, was_probe=is_probe, wall_clock=wall_clock)
+                if _can_retry_within_budget(delay, deadline, monotonic_clock):
+                    provider_calls.add(
+                        1,
+                        {"provider": resolved.provider, "outcome": "retry", "code": type(error).__name__.lower()},
+                    )
+                    logger.warning(
+                        "Retrying transient provider transport failure (provider=%s, error=%s, attempt=%s/%s, delay=%.3fs)",
+                        resolved.provider,
+                        type(error).__name__,
+                        attempt + 1,
+                        effective_attempts,
+                        delay,
+                    )
+                    if delay > 0:
+                        sleep(delay)
+                    continue
+            _record_failure(
+                cache,
+                resolved,
+                was_probe=is_probe,
+                probe_token=probe_token,
+                wall_clock=wall_clock,
+            )
             raise
         except Exception:
             if is_probe:
-                _release_probe_lock(cache, resolved.provider)
+                _release_probe_lock(cache, resolved.provider, probe_token)
             raise
 
     raise RuntimeError("resilient_urlopen exhausted attempts unexpectedly.")

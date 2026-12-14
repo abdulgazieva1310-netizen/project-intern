@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import secrets
@@ -61,7 +62,7 @@ def _decrypt_credentials(connection):
         raise GoogleCalendarError("credentials_unavailable") from error
 
 
-def _request(method, url, *, data=None, access_token=None, retryable=True):
+def _request(method, url, *, data=None, access_token=None, retryable=None):
     headers = {"Accept": "application/json"}
     payload = None
     if data is not None:
@@ -92,11 +93,11 @@ def _request(method, url, *, data=None, access_token=None, retryable=True):
         except (ValueError, TypeError):
             body = {}
         return error.code, body
-    except (URLError, TimeoutError, OSError) as error:
+    except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
         raise GoogleCalendarError("provider_unavailable") from error
 
 
-def _form_post(url, values, *, retryable=True):
+def _form_post(url, values, *, retryable=None):
     payload = urlencode(values).encode("ascii")
     request = Request(url, data=payload, headers={"Content-Type": "application/x-www-form-urlencoded"})
     try:
@@ -120,7 +121,7 @@ def _form_post(url, values, *, retryable=True):
         except (ValueError, TypeError):
             body = {}
         return error.code, body
-    except (URLError, TimeoutError, OSError) as error:
+    except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
         raise GoogleCalendarError("provider_unavailable") from error
 
 
@@ -172,7 +173,7 @@ def _access_token(connection):
         "client_secret": settings.GOOGLE_CALENDAR_CLIENT_SECRET,
         "refresh_token": credentials["refresh_token"],
         "grant_type": "refresh_token",
-    })
+    }, retryable=True)
     if status != 200 or not renewed.get("access_token"):
         if status in (400, 401):
             connection.state = CalendarConnection.State.REVOKED
@@ -193,7 +194,7 @@ def _access_token(connection):
 
 def revoke_connection(connection):
     credentials = _decrypt_credentials(connection)
-    status, _ = _form_post(REVOKE_URL, {"token": credentials["refresh_token"]})
+    status, _ = _form_post(REVOKE_URL, {"token": credentials["refresh_token"]}, retryable=True)
     if status not in (200, 400):
         raise GoogleCalendarError("revocation_failed", status)
     connection.state = CalendarConnection.State.REVOKED
@@ -221,13 +222,15 @@ def _event_body(interview):
 
 
 def _google_request(connection, method, url, *, data=None):
+    # POST to Google Calendar is retryable only when carrying a deterministic event id.
+    retryable = True if (method.upper() == "POST" and isinstance(data, dict) and data.get("id")) else None
     _, token = _access_token(connection)
-    status, body = _request(method, url, data=data, access_token=token)
+    status, body = _request(method, url, data=data, access_token=token, retryable=retryable)
     if status == 401:
         connection.encrypted_credentials = _encrypt_credentials({**_decrypt_credentials(connection), "expires_at": 0})
         connection.save(update_fields=("encrypted_credentials",))
         _, token = _access_token(connection)
-        status, body = _request(method, url, data=data, access_token=token)
+        status, body = _request(method, url, data=data, access_token=token, retryable=retryable)
     return status, body
 
 

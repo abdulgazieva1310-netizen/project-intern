@@ -1,5 +1,6 @@
 """Resend adapter and event-keyed transactional email queue."""
 
+import http.client
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -58,7 +59,7 @@ def send_with_resend(*, recipient, subject, body, idempotency_key):
         code = f"resend_http_{error.code}"
         provider_calls.add(1, {"provider": "resend", "outcome": "error", "code": code})
         raise EmailProviderError(code, transient=transient) from None
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
         provider_calls.add(1, {"provider": "resend", "outcome": "error", "code": "resend_unreachable"})
         raise EmailProviderError("resend_unreachable", transient=True) from None
     except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):

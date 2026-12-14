@@ -1,6 +1,7 @@
 """Microsoft OAuth and idempotent Outlook event synchronization."""
 
 import hashlib
+import http.client
 import json
 import logging
 import time
@@ -79,7 +80,7 @@ def microsoft_authorization_url(state):
     return f"{_authority()}/authorize?{urlencode(params)}"
 
 
-def _form_post(url, values, *, retryable=True):
+def _form_post(url, values, *, retryable=None):
     request = Request(
         url,
         data=urlencode(values).encode("ascii"),
@@ -108,11 +109,11 @@ def _form_post(url, values, *, retryable=True):
         except (ValueError, TypeError):
             body = {}
         return error.code, body
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
         raise MicrosoftCalendarError("provider_unavailable") from None
 
 
-def _request(method, url, *, access_token=None, data=None, retryable=True):
+def _request(method, url, *, access_token=None, data=None, retryable=None):
     headers = {"Accept": "application/json", "Prefer": 'IdType="ImmutableId"'}
     payload = None
     if data is not None:
@@ -143,7 +144,7 @@ def _request(method, url, *, access_token=None, data=None, retryable=True):
         except (ValueError, TypeError):
             body = {}
         return error.code, body
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
         raise MicrosoftCalendarError("provider_unavailable") from None
 
 
@@ -185,7 +186,7 @@ def _access_token(connection):
         "refresh_token": credentials["refresh_token"],
         "grant_type": "refresh_token",
         "scope": MICROSOFT_SCOPES,
-    })
+    }, retryable=True)
     if status != 200 or not renewed.get("access_token"):
         if status in (400, 401):
             connection.state = CalendarConnection.State.REVOKED
@@ -220,15 +221,23 @@ def disconnect_microsoft_connection(connection):
 
 
 def _graph_request(connection, method, url, *, data=None):
+    # Graph POST is retryable only with a deterministic transactionId; PATCH updates replace known fields.
+    upper_method = method.upper()
+    if upper_method == "POST":
+        retryable = True if (isinstance(data, dict) and data.get("transactionId")) else False
+    elif upper_method == "PATCH":
+        retryable = True
+    else:
+        retryable = None
     token = _access_token(connection)
-    status, body = _request(method, url, access_token=token, data=data)
+    status, body = _request(method, url, access_token=token, data=data, retryable=retryable)
     if status == 401:
         credentials = _decrypt(connection)
         credentials["expires_at"] = 0
         connection.encrypted_credentials = _encrypt(credentials)
         connection.save(update_fields=("encrypted_credentials",))
         token = _access_token(connection)
-        status, body = _request(method, url, access_token=token, data=data)
+        status, body = _request(method, url, access_token=token, data=data, retryable=retryable)
     return status, body
 
 

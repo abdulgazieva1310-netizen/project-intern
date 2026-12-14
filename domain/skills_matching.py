@@ -1,5 +1,6 @@
 """Privacy-minimized AI skills comparison with a deterministic fallback."""
 
+import http.client
 import json
 import logging
 from urllib.error import HTTPError, URLError
@@ -159,7 +160,9 @@ def request_structured_output(payload):
         method="POST",
     )
     try:
-        response = resilient_urlopen("openai", request, opener=urlopen)
+        # OpenAI Responses requests use store=False (stateless), so retrying on
+        # transient transport/5xx errors is safe and bounded by total_timeout.
+        response = resilient_urlopen("openai", request, opener=urlopen, retryable=True)
         result = json.loads(response.body)
     except CircuitOpenError:
         raise SkillsMatchError("provider_circuit_open") from None
@@ -167,7 +170,7 @@ def request_structured_output(payload):
         code = f"provider_http_{error.code}"
         error.close()
         raise SkillsMatchError(code) from None
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
         raise SkillsMatchError("provider_unavailable") from None
     except (ValueError, TypeError):
         raise SkillsMatchError("invalid_provider_response") from None
