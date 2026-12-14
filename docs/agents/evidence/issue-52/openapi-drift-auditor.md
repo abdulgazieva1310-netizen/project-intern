@@ -13,6 +13,12 @@ openapi.yaml matches the served schema.
 
 This confirms the checked-in `openapi.yaml` matches `config/api_schema.py`; it does not resolve route-to-schema drift.
 
-## PR #52 application
+## PR #86 application
 
-Pending PR creation. On the PR, rerun both commands, inspect route/schema changes and HTTP methods/security declarations, and append the exact result and disposition. If it is a skills-only PR, say so and document the no-route-change result while retaining the baseline findings separately.
+Applied this skill to [PR #86](https://github.com/abdulgazieva1310-netizen/project-intern/pull/86). Its diff changed no route, API view, schema, or generated OpenAPI file. Reran the path audit against the merged PR tree: 38 route-only paths and 0 schema-only paths, the same baseline findings recorded above. The helper exits 1 when path drift exists. Also reran the authoritative generated-file check:
+
+```text
+openapi.yaml matches the served schema.
+```
+
+The route-only paths remain documented findings; the successful export check confirms only that the generated file matches the maintained schema.
