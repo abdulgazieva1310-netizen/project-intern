@@ -61,7 +61,7 @@ The owner directs that existing specifications and issues remain unchanged durin
 
 For candidates, observe whether eligible participants can find a relevant vacancy, understand evidence for and against their fit, and decide whether to apply. Record completion, time, uncertainty, and comparison with their existing method. For employers, observe whether recruiters can review applicants and whether they shortlist or invite anyone, while recording screening time and relevant candidates missed.
 
-These are proposed observations, not measured results. Numerical success thresholds, employer interview quota, a continue/change threshold, and the exact basic filter set remain unresolved. No pilot readiness decision is implied.
+These are proposed observations, not measured results. Numerical success thresholds, employer interview quota, a continue/change threshold, and the exact basic filter set remain unresolved. At the time of this review no readiness decision was implied. The owner subsequently decided that the single functional MVP will be ready for launch once the identified implementation blockers are resolved; see `docs/product/review-changes.md` and issue #40. This does not claim that the blockers are resolved.
 
 ## Related specifications and issues to reconcile
 
