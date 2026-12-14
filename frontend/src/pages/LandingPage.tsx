@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { HeroFitPreview } from "../components/HeroFitPreview.tsx";
+import {
+  BriefcaseIcon,
+  BuildingIcon,
+  ChevronRightIcon,
+  GlobeIcon,
+  GraduationCapIcon,
+  SearchIcon,
+} from "../components/Icons.tsx";
 import { VacancyCard } from "../components/VacancyCard.tsx";
 import {
   Button,
@@ -15,9 +24,17 @@ import { buildPublicVacancySearchParams, loadPublicVacancies } from "../services
 
 const POPULAR_CATEGORIES = [
   { label: "Backend & Python", query: "Python", hint: "Django, FastAPI, PostgreSQL" },
-  { label: "Frontend & TypeScript", query: "React", hint: "React, TypeScript, HTML and CSS" },
-  { label: "QA & Testing", query: "QA", hint: "Automation, API contracts, manual QA" },
+  { label: "Frontend & TypeScript", query: "React", hint: "React, TypeScript, CSS" },
+  { label: "QA & Testing", query: "QA", hint: "Automation, API checks, manual QA" },
   { label: "Data & SQL", query: "SQL", hint: "SQL, Python, analytics tooling" },
+];
+
+const QUICK_SEARCHES = [
+  { label: "Python", to: "/vacancies?q=Python" },
+  { label: "React", to: "/vacancies?q=React" },
+  { label: "Remote", to: "/vacancies?work_format=remote" },
+  { label: "On-site", to: "/vacancies?work_format=on_site" },
+  { label: "No experience", to: "/vacancies?experience_required=false" },
 ];
 
 export function LandingPage() {
@@ -42,7 +59,9 @@ export function LandingPage() {
       setTotalCount(page.count);
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
-      setError(formatApiError(reason, "Could not load published vacancies. Check your connection and try again."));
+      setError(
+        formatApiError(reason, "Could not load published vacancies. Check your connection and try again."),
+      );
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
@@ -67,104 +86,143 @@ export function LandingPage() {
 
   return (
     <div>
-      {/* Calm, editorial search-first hero — single visual centerpiece without card-on-card clutter */}
-      <section className="hero-band" aria-labelledby="main-content">
-        <div className="hero-copy">
-          <h1 id="main-content" tabIndex={-1} className="hero-title">
-            Find your first IT opportunity in Kazakhstan
-          </h1>
-          <p className="hero-subtitle">
-            Search verified internships, trainee programs, and junior roles. Check how your listed
-            skills match stated requirements before you apply.
-          </p>
-        </div>
+      {/* Asymmetric hero with subtle architectural radar rings and interactive Fit Assessment preview */}
+      <section className="hero-canvas" aria-labelledby="main-content">
+        <svg className="hero-radar-backdrop" viewBox="0 0 640 640" fill="none" aria-hidden="true">
+          <circle cx="380" cy="280" r="110" stroke="currentColor" strokeWidth="1" />
+          <circle cx="380" cy="280" r="190" stroke="currentColor" strokeWidth="1" strokeDasharray="4 6" />
+          <circle cx="380" cy="280" r="270" stroke="currentColor" strokeWidth="1" />
+          <line x1="380" y1="10" x2="380" y2="550" stroke="currentColor" strokeWidth="1" strokeOpacity="0.45" />
+          <line x1="110" y1="280" x2="640" y2="280" stroke="currentColor" strokeWidth="1" strokeOpacity="0.45" />
+        </svg>
 
-        <search>
-          <form
-            className="hero-search-bar"
-            onSubmit={handleHeroSearch}
-            action="/vacancies"
-            method="GET"
-          >
-            <div className="form-field">
-              <label className="form-label" htmlFor="hero-q">
-                Role, skill, or company
-              </label>
-              <input
-                id="hero-q"
-                name="q"
-                type="search"
-                className="input"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Python, Frontend, QA, Almaty"
-                enterKeyHint="search"
-                spellCheck={false}
-              />
+        <div className="hero-grid">
+          <div className="hero-left">
+            <div>
+              <h1 id="main-content" tabIndex={-1} className="hero-title">
+                Find your first IT opportunity with clarity.
+              </h1>
+              <p className="hero-subtitle">
+                Discover verified internships, trainee programs, and junior roles across Kazakhstan
+                and see how your skills line up before you apply.
+              </p>
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="hero-opportunity">
-                Opportunity type
-              </label>
-              <select
-                id="hero-opportunity"
-                name="opportunity_type"
-                className="select"
-                value={opportunityType}
-                onChange={(event) => setOpportunityType(event.target.value as OpportunityType | "")}
+            {/* Modern integrated job-search dock */}
+            <search>
+              <form
+                className="search-dock"
+                onSubmit={handleHeroSearch}
+                action="/vacancies"
+                method="GET"
               >
-                <option value="">All levels</option>
-                <option value="internship">Internship</option>
-                <option value="trainee">Trainee</option>
-                <option value="junior">Junior</option>
-              </select>
+                <div className="search-dock-field">
+                  <SearchIcon size={18} className="search-dock-icon" />
+                  <label className="visually-hidden" htmlFor="hero-q">
+                    Role, skill, or company
+                  </label>
+                  <input
+                    id="hero-q"
+                    name="q"
+                    type="search"
+                    className="search-dock-input"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Role, skill, or company"
+                    enterKeyHint="search"
+                    spellCheck={false}
+                  />
+                </div>
+
+                <div className="search-dock-field">
+                  <BriefcaseIcon size={16} className="search-dock-icon" />
+                  <label className="visually-hidden" htmlFor="hero-opportunity">
+                    Opportunity type
+                  </label>
+                  <select
+                    id="hero-opportunity"
+                    name="opportunity_type"
+                    className="search-dock-select"
+                    value={opportunityType}
+                    onChange={(event) =>
+                      setOpportunityType(event.target.value as OpportunityType | "")
+                    }
+                  >
+                    <option value="">All levels</option>
+                    <option value="internship">Internship</option>
+                    <option value="trainee">Trainee</option>
+                    <option value="junior">Junior</option>
+                  </select>
+                </div>
+
+                <div className="search-dock-field">
+                  <GlobeIcon size={16} className="search-dock-icon" />
+                  <label className="visually-hidden" htmlFor="hero-work-format">
+                    Work format
+                  </label>
+                  <select
+                    id="hero-work-format"
+                    name="work_format"
+                    className="search-dock-select"
+                    value={workFormat}
+                    onChange={(event) => setWorkFormat(event.target.value as WorkFormat | "")}
+                  >
+                    <option value="">Any format</option>
+                    <option value="remote">Remote</option>
+                    <option value="hybrid">Hybrid</option>
+                    <option value="on_site">On-site</option>
+                  </select>
+                </div>
+
+                <Button type="submit" variant="primary" className="search-dock-submit">
+                  Search vacancies
+                </Button>
+              </form>
+            </search>
+
+            <div className="quick-chips" aria-label="Quick search filters">
+              <span className="quick-chip-label">Popular:</span>
+              {QUICK_SEARCHES.map((chip) => (
+                <Link key={chip.label} to={chip.to} className="quick-chip">
+                  {chip.label}
+                </Link>
+              ))}
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="hero-work-format">
-                Work format
-              </label>
-              <select
-                id="hero-work-format"
-                name="work_format"
-                className="select"
-                value={workFormat}
-                onChange={(event) => setWorkFormat(event.target.value as WorkFormat | "")}
-              >
-                <option value="">Any format</option>
-                <option value="remote">Remote</option>
-                <option value="hybrid">Hybrid</option>
-                <option value="on_site">On-site</option>
-              </select>
+            <div className="hero-meta-strip">
+              {totalCount !== null && (
+                <span className="hero-live-indicator tabular-nums">
+                  <span className="live-dot" aria-hidden="true" />
+                  <span>
+                    {totalCount} approved {totalCount === 1 ? "opening" : "openings"} live
+                  </span>
+                </span>
+              )}
+              <span>Free for students and graduates</span>
+              <Link to="/employer" style={{ fontWeight: 600 }}>
+                Hiring early-career IT talent?
+              </Link>
             </div>
+          </div>
 
-            <Button type="submit" variant="primary">
-              Search vacancies
-            </Button>
-          </form>
-        </search>
-
-        <div className="hero-footnote text-sm muted">
-          {totalCount !== null && (
-            <span className="tabular-nums">
-              <strong style={{ color: "var(--text-primary)" }}>{totalCount}</strong> approved{" "}
-              {totalCount === 1 ? "opening" : "openings"} live
-            </span>
-          )}
-          <span>Free for students and graduates</span>
-          <Link to="/employer">Hiring interns or juniors? Open employer workspace</Link>
+          <HeroFitPreview />
         </div>
       </section>
 
-      {/* Featured IT opportunities rendered as a crisp scannable row ledger */}
+      {/* Live Featured Vacancies */}
       <section className="section-block" aria-labelledby="featured-heading">
         <div className="section-header-row">
-          <h2 id="featured-heading" className="section-title">
-            Recent IT opportunities
-          </h2>
-          <Link to="/vacancies" className="text-sm">
-            Browse all vacancies
+          <div>
+            <h2 id="featured-heading" className="section-title">
+              Recent IT opportunities
+            </h2>
+            <p className="muted text-sm" style={{ margin: "4px 0 0" }}>
+              Moderated openings published by verified employers.
+            </p>
+          </div>
+          <Link to="/vacancies" className="section-link">
+            <span>Browse all vacancies</span>
+            <ChevronRightIcon size={16} />
           </Link>
         </div>
 
@@ -196,9 +254,9 @@ export function LandingPage() {
         )}
 
         {!loading && !error && featured.length > 0 && (
-          <ul className="vacancy-ledger" role="list">
+          <ul className="vacancy-feed" role="list">
             {featured.map((vacancy) => (
-              <li key={vacancy.id} className="vacancy-ledger-item">
+              <li key={vacancy.id}>
                 <VacancyCard vacancy={vacancy} />
               </li>
             ))}
@@ -206,7 +264,7 @@ export function LandingPage() {
         )}
       </section>
 
-      {/* Quiet track directory without identical card bloat */}
+      {/* IT Tracks */}
       <section className="section-block section-ruled" aria-labelledby="categories-heading">
         <h2 id="categories-heading" className="section-title">
           Explore IT tracks
@@ -218,14 +276,17 @@ export function LandingPage() {
               to={`/vacancies?q=${encodeURIComponent(category.query)}`}
               className="track-link"
             >
-              <strong className="card-title">{category.label}</strong>
-              <span className="muted text-sm">{category.hint}</span>
+              <span className="track-link-text">
+                <strong className="card-title">{category.label}</strong>
+                <span className="muted text-sm">{category.hint}</span>
+              </span>
+              <ChevronRightIcon size={18} className="track-link-chevron" />
             </Link>
           ))}
         </div>
       </section>
 
-      {/* Genuine 3-step sequence rendered cleanly with typographic rhythm */}
+      {/* 3-step Candidate Process */}
       <section className="section-block section-ruled" aria-labelledby="how-heading">
         <h2 id="how-heading" className="section-title">
           How InternRadar works
@@ -244,7 +305,7 @@ export function LandingPage() {
             <h3 className="card-title">Inspect fit before applying</h3>
             <p className="muted text-sm step-copy">
               Review matched skills, missing requirements, and clear advisory notices before
-              submitting an application.
+              spending time on an application.
             </p>
           </li>
           <li className="step-item">
@@ -258,15 +319,18 @@ export function LandingPage() {
         </ol>
       </section>
 
-      {/* Dual-sided paths separated cleanly by a hairline column divider */}
+      {/* Dual-sided paths */}
       <section className="section-block section-ruled" aria-labelledby="benefits-heading">
         <h2 id="benefits-heading" className="section-title">
           Built for candidates and hiring teams
         </h2>
         <div className="audience-split">
           <div className="audience-col form-stack">
+            <span className="audience-icon-badge" aria-hidden="true">
+              <GraduationCapIcon size={20} />
+            </span>
             <h3 className="card-title">Students and recent graduates</h3>
-            <p className="muted text-sm" style={{ margin: 0, maxWidth: "54ch" }}>
+            <p className="muted text-sm" style={{ margin: 0, maxWidth: "52ch" }}>
               Profiles stay private by default. Store PDF or DOCX CVs securely, compare your skills
               against stated requirements, and track every application in one place.
             </p>
@@ -278,8 +342,11 @@ export function LandingPage() {
           </div>
 
           <div className="audience-col form-stack">
+            <span className="audience-icon-badge" aria-hidden="true">
+              <BuildingIcon size={20} />
+            </span>
             <h3 className="card-title">IT employers and recruiters</h3>
-            <p className="muted text-sm" style={{ margin: 0, maxWidth: "54ch" }}>
+            <p className="muted text-sm" style={{ margin: 0, maxWidth: "52ch" }}>
               Verify your company domain once, publish moderated early-career openings, review
               applicants with attached CVs, and schedule interviews internally.
             </p>

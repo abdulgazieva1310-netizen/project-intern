@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
+import { CloseIcon, SlidersIcon } from "../components/Icons.tsx";
 import { VacancyCard } from "../components/VacancyCard.tsx";
 import {
   Button,
@@ -20,6 +21,8 @@ import type {
 import { formatApiError } from "../services/httpClient.ts";
 import {
   buildPublicVacancySearchParams,
+  formatOpportunityType,
+  formatWorkFormat,
   loadPublicVacancies,
 } from "../services/vacancyService.ts";
 
@@ -63,14 +66,34 @@ export function VacancySearchPage() {
     setDraftFilters(appliedFilters);
   }, [appliedFilters]);
 
-  const hasActiveFilters = Boolean(
-    appliedFilters.q ||
-      appliedFilters.country ||
-      appliedFilters.city ||
-      appliedFilters.work_format ||
-      appliedFilters.opportunity_type ||
-      appliedFilters.experience_required,
-  );
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: keyof BasicVacancyFilters; label: string }[] = [];
+    if (appliedFilters.q) chips.push({ key: "q", label: `Search: ${appliedFilters.q}` });
+    if (appliedFilters.country)
+      chips.push({ key: "country", label: `Country: ${appliedFilters.country}` });
+    if (appliedFilters.city) chips.push({ key: "city", label: `City: ${appliedFilters.city}` });
+    if (appliedFilters.work_format)
+      chips.push({
+        key: "work_format",
+        label: formatWorkFormat(appliedFilters.work_format),
+      });
+    if (appliedFilters.opportunity_type)
+      chips.push({
+        key: "opportunity_type",
+        label: formatOpportunityType(appliedFilters.opportunity_type),
+      });
+    if (appliedFilters.experience_required)
+      chips.push({
+        key: "experience_required",
+        label:
+          appliedFilters.experience_required === "false"
+            ? "No experience required"
+            : "Experience required",
+      });
+    return chips;
+  }, [appliedFilters]);
+
+  const hasActiveFilters = activeFilterChips.length > 0;
 
   const fetchVacancies = useCallback(
     async (signal?: AbortSignal) => {
@@ -89,7 +112,7 @@ export function VacancySearchPage() {
         setError(
           formatApiError(
             reason,
-            "We could not load vacancies right now. Your search terms and filters are preserved.",
+            "Could not load vacancies right now. Your search terms and filters are preserved.",
           ),
         );
       } finally {
@@ -115,20 +138,45 @@ export function VacancySearchPage() {
     setSearchParams(new URLSearchParams());
   };
 
+  const handleRemoveFilter = (key: keyof BasicVacancyFilters) => {
+    const next = { ...appliedFilters, [key]: "" };
+    setDraftFilters(next);
+    setSearchParams(buildPublicVacancySearchParams(next, 1));
+  };
+
   const goToPage = (nextPage: number) => {
     setSearchParams(buildPublicVacancySearchParams(appliedFilters, nextPage));
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
   return (
-    <div className="form-stack">
-      <div>
-        <h1 id="main-content" tabIndex={-1} className="page-title">
-          Search IT vacancies
-        </h1>
-        <p className="muted" style={{ margin: "6px 0 0" }}>
-          Filter approved internships, trainee programs, and junior IT positions.
-        </p>
+    <div className="form-stack" style={{ gap: "var(--space-6)" }}>
+      <div className="search-page-header">
+        <div>
+          <h1 id="main-content" tabIndex={-1} className="page-title">
+            Search IT vacancies
+          </h1>
+          <p className="muted" style={{ margin: "6px 0 0" }}>
+            Filter approved internships, trainee programs, and junior IT positions.
+          </p>
+        </div>
+
+        {hasActiveFilters && (
+          <div className="active-filters-bar" aria-label="Active filters">
+            {activeFilterChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                className="filter-chip-btn"
+                onClick={() => handleRemoveFilter(chip.key)}
+                aria-label={`Remove ${chip.label} filter`}
+              >
+                <span>{chip.label}</span>
+                <CloseIcon size={13} />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <div className="search-layout">
@@ -140,8 +188,9 @@ export function VacancySearchPage() {
             method="GET"
             aria-labelledby="filter-heading"
           >
-            <h2 id="filter-heading" className="card-title">
-              Basic filters
+            <h2 id="filter-heading" className="card-title filter-panel-title">
+              <SlidersIcon size={17} />
+              <span>Filters</span>
             </h2>
 
             <div className="form-field">
@@ -157,7 +206,7 @@ export function VacancySearchPage() {
                 onChange={(event) =>
                   setDraftFilters((prev) => ({ ...prev, q: event.target.value }))
                 }
-                placeholder="Role, company, or topic"
+                placeholder="Role, company, or skill"
                 enterKeyHint="search"
                 spellCheck={false}
               />
@@ -176,7 +225,7 @@ export function VacancySearchPage() {
                 onChange={(event) =>
                   setDraftFilters((prev) => ({ ...prev, country: event.target.value }))
                 }
-                placeholder="e.g. Kazakhstan"
+                placeholder="Kazakhstan"
               />
             </div>
 
@@ -193,7 +242,7 @@ export function VacancySearchPage() {
                 onChange={(event) =>
                   setDraftFilters((prev) => ({ ...prev, city: event.target.value }))
                 }
-                placeholder="e.g. Almaty, Astana"
+                placeholder="Almaty, Astana"
               />
             </div>
 
@@ -282,7 +331,7 @@ export function VacancySearchPage() {
               Results
             </h2>
             {!loading && data && (
-              <span className="text-sm muted" role="status" aria-live="polite">
+              <span className="text-sm muted tabular-nums" role="status" aria-live="polite">
                 {data.count} {data.count === 1 ? "vacancy" : "vacancies"} found
               </span>
             )}
@@ -320,9 +369,9 @@ export function VacancySearchPage() {
 
           {!loading && !error && data && data.results.length > 0 && (
             <>
-              <ul className="vacancy-ledger" role="list">
+              <ul className="vacancy-feed" role="list">
                 {data.results.map((vacancy) => (
-                  <li key={vacancy.id} className="vacancy-ledger-item">
+                  <li key={vacancy.id}>
                     <VacancyCard vacancy={vacancy} />
                   </li>
                 ))}
@@ -330,7 +379,7 @@ export function VacancySearchPage() {
 
               {(data.previous !== null || data.next !== null) && (
                 <nav className="pagination-bar" aria-label="Pagination">
-                  <span className="text-sm muted">
+                  <span className="text-sm muted tabular-nums">
                     Page {data.page} of {Math.max(1, Math.ceil(data.count / data.page_size))}
                   </span>
                   <div className="pagination-controls">

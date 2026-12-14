@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.tsx";
 import { useTheme } from "../context/ThemeContext.tsx";
+import { BrandLogo } from "./BrandLogo.tsx";
+import { CloseIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./Icons.tsx";
 import { Button } from "./ui.tsx";
 
 export function AppHeader() {
@@ -45,7 +47,6 @@ export function AppHeader() {
     }
   };
 
-  // Close mobile drawer when route changes.
   useEffect(() => {
     if (menuOpen) {
       closeMenu(false);
@@ -53,7 +54,6 @@ export function AppHeader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search]);
 
-  // Keep menuOpen synced when native dialog closes via Escape.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -86,8 +86,7 @@ export function AppHeader() {
   };
 
   const nextThemeLabel = resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme";
-  const currentThemeText = resolvedTheme === "dark" ? "Light theme" : "Dark theme";
-
+  const currentThemeText = resolvedTheme === "dark" ? "Light" : "Dark";
   const isOnVacancies = location.pathname.startsWith("/vacancies");
 
   return (
@@ -98,10 +97,11 @@ export function AppHeader() {
 
       <div className="container header-inner">
         <Link to="/" className="brand-link">
-          <span className="brand-mark" aria-hidden="true">
-            IR
+          <BrandLogo size={32} />
+          <span className="brand-wordmark">
+            <span>Intern</span>
+            <span className="brand-wordmark-accent">Radar</span>
           </span>
-          <span>InternRadar</span>
         </Link>
 
         <nav className="desktop-nav" aria-label="Primary">
@@ -140,13 +140,13 @@ export function AppHeader() {
             onClick={toggleTheme}
             aria-label={nextThemeLabel}
           >
-            <span aria-hidden="true">{resolvedTheme === "dark" ? "☀" : "☾"}</span>
+            {resolvedTheme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
             <span>{currentThemeText}</span>
           </Button>
 
           {session.authenticated && session.user ? (
             <>
-              <span className="text-sm muted" title={session.user.email}>
+              <span className="user-pill" title={session.user.email}>
                 {session.user.email}
               </span>
               <Button variant="secondary" size="sm" loading={signingOut} onClick={handleSignOut}>
@@ -165,11 +165,12 @@ export function AppHeader() {
           )}
         </div>
 
-        {/* Mobile: prioritize current primary task CTA + accessible expandable menu */}
+        {/* Mobile: keep primary task CTA visible + accessible expandable menu */}
         <div className="mobile-actions">
           {!isOnVacancies ? (
             <Link to="/vacancies" className="btn btn-primary btn-sm">
-              Search
+              <SearchIcon size={15} />
+              <span>Search</span>
             </Link>
           ) : !session.authenticated ? (
             <Link to="/auth/sign-in" className="btn btn-secondary btn-sm">
@@ -186,7 +187,8 @@ export function AppHeader() {
             aria-controls="mobile-nav-drawer"
             aria-label="Open menu"
           >
-            Menu
+            <MenuIcon size={16} />
+            <span>Menu</span>
           </Button>
         </div>
       </div>
@@ -204,7 +206,10 @@ export function AppHeader() {
       >
         <div className="mobile-drawer-inner">
           <div className="mobile-drawer-header">
-            <span style={{ fontWeight: 700 }}>Menu</span>
+            <span className="brand-link" style={{ minHeight: "auto", padding: 0 }}>
+              <BrandLogo size={26} />
+              <span>InternRadar</span>
+            </span>
             <Button
               ref={closeButtonRef}
               variant="secondary"
@@ -212,7 +217,8 @@ export function AppHeader() {
               onClick={() => closeMenu(true)}
               aria-label="Close menu"
             >
-              Close
+              <CloseIcon size={16} />
+              <span>Close</span>
             </Button>
           </div>
 
@@ -259,8 +265,8 @@ export function AppHeader() {
 
           <div className="mobile-drawer-footer">
             <Button variant="secondary" onClick={toggleTheme} aria-label={nextThemeLabel}>
-              <span aria-hidden="true">{resolvedTheme === "dark" ? "☀" : "☾"}</span>
-              <span>{currentThemeText}</span>
+              {resolvedTheme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+              <span>{resolvedTheme === "dark" ? "Light theme" : "Dark theme"}</span>
             </Button>
 
             {session.authenticated && session.user ? (

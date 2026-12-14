@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
+import { ChevronLeftIcon, MapPinIcon } from "../components/Icons.tsx";
 import {
   EmptyState,
   ErrorBanner,
@@ -92,20 +94,25 @@ export function CompanyDetailPage() {
   return (
     <div className="form-stack">
       <Link to="/vacancies" className="text-sm back-link">
-        Back to vacancies
+        <ChevronLeftIcon size={16} />
+        <span>Back to vacancies</span>
       </Link>
-      <article className="surface-card form-stack">
-        <div className="vacancy-row-main">
-          <div>
-            <StatusBadge tone="success">Verified employer</StatusBadge>
-            <h1 id="main-content" tabIndex={-1} className="page-title" style={{ marginTop: 8 }}>
-              {company.name}
-            </h1>
-            {hq && (
-              <p className="muted" style={{ margin: "4px 0 0" }}>
-                Headquarters: {hq}
-              </p>
-            )}
+      <article className="surface-card form-stack" style={{ gap: "var(--space-6)" }}>
+        <div className="detail-hero-header">
+          <div className="detail-hero-lead">
+            <CompanyAvatar name={company.name} size="lg" />
+            <div>
+              <StatusBadge tone="success">Verified employer</StatusBadge>
+              <h1 id="main-content" tabIndex={-1} className="page-title" style={{ marginTop: 8 }}>
+                {company.name}
+              </h1>
+              {hq && (
+                <p className="inline-meta text-sm" style={{ margin: "6px 0 0" }}>
+                  <MapPinIcon size={14} />
+                  <span>Headquarters: {hq}</span>
+                </p>
+              )}
+            </div>
           </div>
           <Link
             to={`/vacancies?q=${encodeURIComponent(company.name)}`}

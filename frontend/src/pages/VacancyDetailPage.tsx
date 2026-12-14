@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
 import { FitAssessmentPanel } from "../components/FitAssessmentPanel.tsx";
+import {
+  BriefcaseIcon,
+  BuildingIcon,
+  ChevronLeftIcon,
+  GlobeIcon,
+  MapPinIcon,
+} from "../components/Icons.tsx";
 import {
   EmptyState,
   ErrorBanner,
@@ -52,7 +60,7 @@ export function VacancyDetailPage() {
         if (reason instanceof ApiError && reason.isNotFound) {
           setNotFound(true);
         } else {
-          setError(formatApiError(reason, "We could not load this vacancy right now."));
+          setError(formatApiError(reason, "Could not load this vacancy right now."));
         }
       } finally {
         if (!signal?.aborted) setLoading(false);
@@ -70,8 +78,9 @@ export function VacancyDetailPage() {
   if (loading) {
     return (
       <div className="form-stack">
-        <Link to="/vacancies" className="text-sm">
-          ← Back to vacancies
+        <Link to="/vacancies" className="text-sm back-link">
+          <ChevronLeftIcon size={16} />
+          <span>Back to vacancies</span>
         </Link>
         <LoadingState label="Loading vacancy details..." />
       </div>
@@ -100,8 +109,9 @@ export function VacancyDetailPage() {
   if (error || !vacancy) {
     return (
       <div className="form-stack">
-        <Link to="/vacancies" className="text-sm">
-          ← Back to vacancies
+        <Link to="/vacancies" className="text-sm back-link">
+          <ChevronLeftIcon size={16} />
+          <span>Back to vacancies</span>
         </Link>
         <h1 id="main-content" tabIndex={-1} className="page-title">
           Vacancy details
@@ -124,57 +134,76 @@ export function VacancyDetailPage() {
   return (
     <div className="form-stack">
       <Link to="/vacancies" className="text-sm back-link">
-        Back to vacancies
+        <ChevronLeftIcon size={16} />
+        <span>Back to vacancies</span>
       </Link>
 
       <div className="detail-layout">
-        <article className="surface-card form-stack">
-          <div className="vacancy-row-main">
-            <div>
-              <div className="meta-row" style={{ marginBottom: "var(--space-2)" }}>
-                <StatusBadge tone="accent">
-                  {formatOpportunityType(vacancy.opportunity_type)}
-                </StatusBadge>
-                <StatusBadge>{formatWorkFormat(vacancy.work_format)}</StatusBadge>
-                <StatusBadge>{formatEmploymentType(vacancy.employment_type)}</StatusBadge>
-              </div>
-              <h1 id="main-content" tabIndex={-1} className="page-title">
-                {vacancy.title}
-              </h1>
-              <div className="vacancy-row-subline" style={{ marginTop: 6 }}>
-                <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
-                  {vacancy.company.name}
-                </Link>
-                <span className="vacancy-location">{location}</span>
+        <article className="surface-card form-stack" style={{ gap: "var(--space-6)" }}>
+          <div className="detail-hero-header">
+            <div className="detail-hero-lead">
+              <CompanyAvatar name={vacancy.company.name} size="lg" />
+              <div>
+                <div className="meta-row" style={{ marginBottom: "var(--space-2)" }}>
+                  <StatusBadge tone="accent">
+                    {formatOpportunityType(vacancy.opportunity_type)}
+                  </StatusBadge>
+                  <StatusBadge>
+                    {vacancy.work_format === "remote" ? (
+                      <GlobeIcon size={13} />
+                    ) : (
+                      <BuildingIcon size={13} />
+                    )}
+                    <span>{formatWorkFormat(vacancy.work_format)}</span>
+                  </StatusBadge>
+                  <StatusBadge>
+                    <BriefcaseIcon size={13} />
+                    <span>{formatEmploymentType(vacancy.employment_type)}</span>
+                  </StatusBadge>
+                </div>
+                <h1 id="main-content" tabIndex={-1} className="page-title">
+                  {vacancy.title}
+                </h1>
+                <div className="vacancy-card-subline" style={{ marginTop: 6 }}>
+                  <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
+                    {vacancy.company.name}
+                  </Link>
+                  <span className="inline-meta">
+                    <MapPinIcon size={14} />
+                    <span>{location}</span>
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div className="notice-actions">
-              {isImportedUnverifiedDelivery && vacancy.source_url ? (
-                <a
-                  href={vacancy.source_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary"
-                >
-                  Open original listing
-                </a>
-              ) : isCandidate ? (
-                <Link
-                  to={`/candidate/applications?apply=${vacancy.id}`}
-                  className="btn btn-primary"
-                >
-                  Apply with CV
-                </Link>
-              ) : (
-                <Link to="/auth/sign-in" className="btn btn-primary">
-                  Sign in to apply
-                </Link>
-              )}
+            <div className="vacancy-card-right">
+              {salary && <span className="salary-highlight tabular-nums">{salary}</span>}
+              <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
+                {isImportedUnverifiedDelivery && vacancy.source_url ? (
+                  <a
+                    href={vacancy.source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                  >
+                    Open original listing
+                  </a>
+                ) : isCandidate ? (
+                  <Link
+                    to={`/candidate/applications?apply=${vacancy.id}`}
+                    className="btn btn-primary"
+                  >
+                    Apply with CV
+                  </Link>
+                ) : (
+                  <Link to="/auth/sign-in" className="btn btn-primary">
+                    Sign in to apply
+                  </Link>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Honest #60 R1 disclosure if an imported listing lacks verified internal employer delivery */}
           {isImportedUnverifiedDelivery && (
             <InlineNotice tone="warning" title="External source listing">
               <span className="text-sm">
@@ -200,15 +229,15 @@ export function VacancyDetailPage() {
             </div>
             <div>
               <dt>Compensation</dt>
-              <dd>{salary ?? "Not stated"}</dd>
+              <dd className="tabular-nums">{salary ?? "Not stated"}</dd>
             </div>
             <div>
               <dt>Open positions</dt>
-              <dd>{vacancy.position_count}</dd>
+              <dd className="tabular-nums">{vacancy.position_count}</dd>
             </div>
             <div>
               <dt>Application deadline</dt>
-              <dd>{vacancy.application_deadline ?? "Open until filled"}</dd>
+              <dd className="tabular-nums">{vacancy.application_deadline ?? "Open until filled"}</dd>
             </div>
           </dl>
 
@@ -220,7 +249,7 @@ export function VacancyDetailPage() {
               <ul className="skill-tags" role="list">
                 {vacancy.required_skills.map((skill) => (
                   <li key={skill}>
-                    <StatusBadge>{skill}</StatusBadge>
+                    <span className="skill-pill">{skill}</span>
                   </li>
                 ))}
               </ul>
@@ -245,12 +274,12 @@ export function VacancyDetailPage() {
               <h2 id="company-summary-heading" className="card-title">
                 About {vacancy.company.name}
               </h2>
-              <Link to={`/companies/${vacancy.company.id}`} className="text-sm">
+              <Link to={`/companies/${vacancy.company.id}`} className="section-link">
                 View company profile
               </Link>
             </div>
             {vacancy.company.description ? (
-              <p className="muted text-sm" style={{ margin: 0 }}>
+              <p className="muted text-sm" style={{ margin: 0, maxWidth: "65ch" }}>
                 {vacancy.company.description}
               </p>
             ) : (
@@ -261,7 +290,6 @@ export function VacancyDetailPage() {
           </section>
         </article>
 
-        {/* Fit assessment placed beside requirements on desktop, directly below on mobile */}
         <FitAssessmentPanel vacancy={vacancy} />
       </div>
     </div>

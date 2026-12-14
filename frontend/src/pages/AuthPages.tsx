@@ -1,6 +1,8 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { BrandLogo } from "../components/BrandLogo.tsx";
+import { BuildingIcon, GraduationCapIcon } from "../components/Icons.tsx";
 import {
   Button,
   ErrorBanner,
@@ -65,6 +67,10 @@ export function SignInPage() {
     <div className="auth-container">
       <section className="surface-card form-stack" aria-labelledby="main-content">
         <div>
+          <span className="auth-brand-row">
+            <BrandLogo size={24} />
+            <span>InternRadar</span>
+          </span>
           <h1 id="main-content" tabIndex={-1} className="page-title">
             Sign in to InternRadar
           </h1>
@@ -184,6 +190,10 @@ export function RegisterPage() {
     <div className="auth-container">
       <section className="surface-card form-stack" aria-labelledby="main-content">
         <div>
+          <span className="auth-brand-row">
+            <BrandLogo size={24} />
+            <span>InternRadar</span>
+          </span>
           <h1 id="main-content" tabIndex={-1} className="page-title">
             Create your account
           </h1>
@@ -224,9 +234,12 @@ export function RegisterPage() {
                     onChange={() => setRole("candidate")}
                   />
                   <span>
-                    <strong>Candidate</strong>
-                    <span className="muted text-sm" style={{ display: "block" }}>
-                      Search IT roles, check skill fit, upload CVs, and track applications.
+                    <strong className="inline-meta" style={{ color: "var(--text-primary)" }}>
+                      <GraduationCapIcon size={15} />
+                      <span>Candidate</span>
+                    </strong>
+                    <span className="muted text-sm" style={{ display: "block", marginTop: 2 }}>
+                      Search IT roles, check fit, and track applications.
                     </span>
                   </span>
                 </label>
@@ -239,9 +252,12 @@ export function RegisterPage() {
                     onChange={() => setRole("employer")}
                   />
                   <span>
-                    <strong>Employer</strong>
-                    <span className="muted text-sm" style={{ display: "block" }}>
-                      Verify your company, publish moderated vacancies, and review applicants.
+                    <strong className="inline-meta" style={{ color: "var(--text-primary)" }}>
+                      <BuildingIcon size={15} />
+                      <span>Employer</span>
+                    </strong>
+                    <span className="muted text-sm" style={{ display: "block", marginTop: 2 }}>
+                      Verify company, publish roles, review applicants.
                     </span>
                   </span>
                 </label>

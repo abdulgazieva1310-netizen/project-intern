@@ -1,5 +1,6 @@
 import { Link, Outlet } from "react-router-dom";
 import { AppHeader } from "./AppHeader.tsx";
+import { BrandLogo } from "./BrandLogo.tsx";
 
 export function AppLayout() {
   return (
@@ -12,7 +13,13 @@ export function AppLayout() {
       </main>
       <footer className="site-footer">
         <div className="container footer-inner">
-          <span>InternRadar — Early-career IT opportunities in Kazakhstan</span>
+          <div className="footer-brand">
+            <BrandLogo size={24} />
+            <span>InternRadar</span>
+            <span className="muted" style={{ fontWeight: 400 }}>
+              Early-career IT opportunities in Kazakhstan
+            </span>
+          </div>
           <ul className="footer-links">
             <li>
               <Link to="/vacancies">Vacancies</Link>

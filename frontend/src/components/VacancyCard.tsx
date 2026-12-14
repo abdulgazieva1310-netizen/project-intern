@@ -7,6 +7,15 @@ import {
   formatSalary,
   formatWorkFormat,
 } from "../services/vacancyService.ts";
+import { CompanyAvatar } from "./CompanyAvatar.tsx";
+import {
+  BriefcaseIcon,
+  BuildingIcon,
+  CalendarIcon,
+  ChevronRightIcon,
+  GlobeIcon,
+  MapPinIcon,
+} from "./Icons.tsx";
 import { StatusBadge } from "./ui.tsx";
 
 export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
@@ -14,42 +23,70 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
 
   return (
-    <article className="vacancy-row">
-      <div className="vacancy-row-main">
-        <div className="vacancy-row-identity">
-          <h3 className="vacancy-row-heading">
-            <Link to={`/vacancies/${vacancy.id}`} className="vacancy-title-link">
-              {vacancy.title}
-            </Link>
-          </h3>
-          <div className="vacancy-row-subline">
-            <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
-              {vacancy.company.name}
-            </Link>
-            <span className="vacancy-location">{location}</span>
+    <article className="vacancy-card">
+      <div className="vacancy-card-top">
+        <div className="vacancy-card-lead">
+          <CompanyAvatar name={vacancy.company.name} size="md" />
+          <div className="vacancy-card-titles">
+            <h3 className="vacancy-row-heading">
+              <Link to={`/vacancies/${vacancy.id}`} className="vacancy-title-link">
+                {vacancy.title}
+              </Link>
+            </h3>
+            <div className="vacancy-card-subline">
+              <Link to={`/companies/${vacancy.company.id}`} className="vacancy-company-link">
+                {vacancy.company.name}
+              </Link>
+              <span className="inline-meta">
+                <MapPinIcon size={14} />
+                <span>{location}</span>
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="vacancy-row-aside">
-          {salary && <span className="vacancy-salary tabular-nums">{salary}</span>}
+        <div className="vacancy-card-right">
+          {salary && <span className="salary-highlight tabular-nums">{salary}</span>}
           {vacancy.application_deadline && (
             <span className="vacancy-deadline tabular-nums">
-              Apply by {vacancy.application_deadline}
+              <CalendarIcon size={14} />
+              <span>Apply by {vacancy.application_deadline}</span>
             </span>
           )}
         </div>
       </div>
 
-      <div className="vacancy-row-tags">
-        <StatusBadge tone="accent">{formatOpportunityType(vacancy.opportunity_type)}</StatusBadge>
-        <StatusBadge>{formatWorkFormat(vacancy.work_format)}</StatusBadge>
-        <StatusBadge>{formatEmploymentType(vacancy.employment_type)}</StatusBadge>
-        <span className="vacancy-exp-note">
-          {vacancy.experience_required ? "Prior experience requested" : "No experience required"}
-        </span>
-        {vacancy.source_type === "ats" && vacancy.source_name && (
-          <StatusBadge tone="warning">Source: {vacancy.source_name}</StatusBadge>
-        )}
+      <div className="vacancy-card-footer">
+        <div className="vacancy-row-tags">
+          <StatusBadge tone="accent">{formatOpportunityType(vacancy.opportunity_type)}</StatusBadge>
+          <StatusBadge>
+            {vacancy.work_format === "remote" ? (
+              <GlobeIcon size={13} />
+            ) : (
+              <BuildingIcon size={13} />
+            )}
+            <span>{formatWorkFormat(vacancy.work_format)}</span>
+          </StatusBadge>
+          <StatusBadge>
+            <BriefcaseIcon size={13} />
+            <span>{formatEmploymentType(vacancy.employment_type)}</span>
+          </StatusBadge>
+          <StatusBadge tone={vacancy.experience_required ? "neutral" : "success"}>
+            {vacancy.experience_required ? "Experience requested" : "No experience required"}
+          </StatusBadge>
+          {vacancy.source_type === "ats" && vacancy.source_name && (
+            <StatusBadge tone="warning">Source: {vacancy.source_name}</StatusBadge>
+          )}
+        </div>
+
+        <Link
+          to={`/vacancies/${vacancy.id}`}
+          className="vacancy-view-link"
+          aria-label={`View details for ${vacancy.title}`}
+        >
+          <span>View role</span>
+          <ChevronRightIcon size={15} />
+        </Link>
       </div>
     </article>
   );
