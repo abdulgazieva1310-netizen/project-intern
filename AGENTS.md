@@ -15,3 +15,11 @@ Rules
   and commit messages reference it, e.g. `Add CI (#41)`. No direct pushes to `main`
 - `config/api_schema.py` is the API contract. When an endpoint changes, update it,
   run `export_openapi` and commit `openapi.yaml` in the same PR
+
+Specs
+
+- `docs/specs/PRD.md` - product requirements, MVP vs. post-MVP status, and acceptance criteria
+- `docs/specs/ARCHITECTURE.md` - technical architecture, modules, workflows, and open decisions
+- `docs/specs/DATA_MODEL.md` - relational schema, constraints, and ER diagram from `domain/models.py`
+- `docs/adr/README.md` - Architecture Decision Records (`docs/adr/0001-*.md` …)
+- `docs/product/review-changes.md` - approved gstack review decisions (#40)

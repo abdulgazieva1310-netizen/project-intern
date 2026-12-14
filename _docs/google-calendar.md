@@ -1,5 +1,7 @@
 # Google Calendar setup
 
+> **Release scope note (#40 / #59):** External Google Calendar synchronization is **Post-MVP (Deferred)** per CEO Review ([`docs/product/ceo-review.md`](../docs/product/ceo-review.md)). Internal interview scheduling remains in the MVP; this document preserves the historical backend implementation from #24 (see [ADR 0008](../docs/adr/0008-internal-interview-scheduling-and-post-mvp-calendar-sync.md)).
+
 Google Calendar sync uses a Google OAuth web client. Enable the Google Calendar API in the Google Cloud project, configure the OAuth consent screen, and add the callback URL below as an authorized redirect URI for the web client:
 
 ```text

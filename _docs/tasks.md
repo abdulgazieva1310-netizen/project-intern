@@ -1,6 +1,8 @@
 # InternRadar MVP Backlog
 
-Each task is intended to be understandable and finishable in one focused work session. The task descriptions include enough product context to hand them off independently. The product scope is in [plan.md](./plan.md), and the selected technical design is in [architecture.md](./architecture.md).
+> **Historical backlog note:** This file records the initial MVP task breakdown. Reconciled MVP scope, post-MVP deferrals, and current specifications live in [PRD.md](../docs/specs/PRD.md), [ARCHITECTURE.md](../docs/specs/ARCHITECTURE.md), [DATA_MODEL.md](../docs/specs/DATA_MODEL.md), and [review-changes.md](../docs/product/review-changes.md).
+
+Each task is intended to be understandable and finishable in one focused work session. The task descriptions include enough product context to hand them off independently. The product scope is in [PRD.md](../docs/specs/PRD.md), and the selected technical design is in [ARCHITECTURE.md](../docs/specs/ARCHITECTURE.md).
 
 ## 1. Set up the empty project and a passing smoke test
 Goal: Create a runnable React and Django project skeleton with a passing test.

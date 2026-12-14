@@ -1,5 +1,7 @@
 # Public vacancy search filters
 
+> **Release scope note (#40 / #59):** Basic vacancy search and filters remain in the MVP ([`docs/specs/PRD.md`](../docs/specs/PRD.md)). The advanced filter parameters documented below are implemented in the backend API as historical work, while advanced filter UI delivery is **Post-MVP (Deferred)** per CEO Review ([`docs/product/ceo-review.md`](../docs/product/ceo-review.md)).
+
 `GET /api/vacancies/` is public and keeps the existing pagination and public
 response fields. Every supplied filter is combined with the others using AND
 semantics. Repeating `skills` or putting comma-separated values in it requires

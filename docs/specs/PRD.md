@@ -1,0 +1,190 @@
+# InternRadar — Product Requirements Document (PRD)
+
+> **Status:** Reconciled with the current Django REST API codebase and the owner-approved gstack product reviews ([`docs/product/review-changes.md`](../product/review-changes.md), issue #40).
+>
+> **Related specs:** [Architecture](./ARCHITECTURE.md) · [Data Model](./DATA_MODEL.md) · [Architecture Decision Records](../adr/README.md)
+>
+> **Scope convention:** Every capability below is tagged as **Implemented (Backend API)**, **Planned (MVP)**, or **Post-MVP (Deferred)** so that product intent, completed backend work, and deferred features remain distinct.
+
+## 1. Product overview
+
+**Product name:** InternRadar
+
+**Tagline:** Find your first IT opportunity.
+
+InternRadar is a responsive web platform connecting university students and recent graduates with entry-level IT internships, trainee programs, and junior roles. Candidates discover opportunities, evaluate their fit against vacancy requirements, apply with a CV, and track applications through interview scheduling. Employers publish vacancies, review applicants, and schedule interviews. Administrators verify employers, moderate vacancies, and monitor platform activity.
+
+**Core value proposition:** One platform for discovering suitable entry-level IT opportunities, understanding candidate–vacancy fit with traceable evidence, and managing the journey from application to interview.
+
+**Current delivery posture (per #40):**
+- InternRadar is **pre-launch**. The repository contains a tested Django + Django REST Framework backend API; the separately developed browser client (without Lovable) is **Planned (MVP)** (#58, #27, #63).
+- The team will deliver a **single functional MVP** rather than a separate pilot application, with lightweight manual validation (candidate interviews and manual fit assessments) informing rollout.
+- Launch readiness is **conditional** on resolving documented implementation blockers (ATS source and application delivery in #60, evidence-backed CV assessment in #78, OpenAPI reconciliation in #79, separate frontend and end-to-end verification in #58/#31/#32/#63).
+
+## 2. Target users, opportunity types, and geography
+
+### Target users
+- University students (initially 3rd- and 4th-year IT students).
+- Recent IT graduates (within 12 months of graduation).
+- Employers and recruiting teams hiring interns and junior IT specialists.
+- Platform administrators.
+
+### Opportunity types
+- Internships (`internship`).
+- Trainee programs (`trainee`).
+- Junior positions (`junior`).
+- Entry-level remote jobs (represented via `work_format=remote` across the three opportunity types).
+
+### Geographic and industry scope
+- **Initial pilot geography:** All of Kazakhstan (initial candidate research recruitment starts in Almaty; pilot scope is Kazakhstan-wide).
+- **Longer-term geographic vision:** Kazakhstan, CIS, and remote entry-level IT opportunities worldwide.
+- **Industry scope:** IT only.
+
+## 3. Roles and access
+
+InternRadar enforces three primary roles (`User.Role`):
+
+1. **Candidate** — searches for opportunities, manages a profile and private CVs, requests fit analysis, applies, tracks applications, and responds to interview invitations.
+2. **Employer** — manages a company profile and team memberships, completes company verification, publishes vacancies, reviews applications and authorized CVs, updates statuses, and schedules interviews.
+3. **Administrator** — reviews employer verification submissions, moderates submitted vacancies, and inspects platform summaries and queues.
+
+Access rules (**Implemented (Backend API)**):
+- Public visitors browse and search approved, active vacancies and approved company profiles without registering.
+- Registration, email verification, and role-based session authentication are required for protected candidate, employer, and administrator actions.
+- Candidate profiles are **private by default** (`visible_to_employers=False`); candidates explicitly opt in and select which profile sections (`employer_visible_sections`) are visible to employers.
+- Private candidate documents (CVs) are never exposed publicly and are accessible only to the owning candidate and authorized members of companies to which the candidate applied.
+
+## 4. Capability status matrix
+
+| Area | Capability | Status | Tracking / Notes |
+|---|---|---|---|
+| **Auth & Accounts** | Email/password registration, sign-in, sign-out, session + CSRF, email verification, password reset | **Implemented (Backend API)** | `config/views.py`, `domain/account_tokens.py` |
+| **Auth & Accounts** | Google OAuth user sign-in | **Post-MVP (Deferred)** | Not implemented; email/password is the MVP auth flow |
+| **Candidate Profile & CVs** | Candidate profile CRUD, granular visibility controls, private PDF/DOCX CV upload/list/stream/delete | **Implemented (Backend API)** | `domain/profile_api.py`, `domain/document_api.py` (OpenAPI method mismatch tracked in #79) |
+| **Vacancy Discovery** | Public paginated vacancy search & basic filters (`q`, `country`, `city`, `work_format`, `opportunity_type`, `experience_required`) | **Implemented (Backend API)** · **Planned (MVP Frontend)** | `domain/vacancy_api.py` (`on_site` OpenAPI mismatch tracked in #79) |
+| **Vacancy Discovery** | Advanced filters (`salary_min/max/currency`, `skills`, `deadline_from/to`, `employment_type`, `english_requirement`) | **Implemented (Backend API — historical)** · **Post-MVP (Deferred for MVP UI)** | Preserved in `domain/vacancy_api.py` and [`_docs/public-vacancy-search.md`](../../_docs/public-vacancy-search.md); deferred from MVP UI per CEO Review (#40, #38) |
+| **Vacancy Discovery** | Saved favorites & saved search criteria | **Implemented (Backend API)** | `domain/favorite_api.py`, `domain/saved_search_api.py` |
+| **Vacancy Discovery** | Customizable job alerts & side-by-side vacancy comparison | **Post-MVP (Deferred)** | `EmailDelivery.EventType.JOB_ALERT` reserved; alert subscriptions not built |
+| **Vacancy Supply** | Direct employer vacancy authoring, submission, admin moderation, scheduled expiry & deadline reminders | **Implemented (Backend API)** | `domain/vacancy_api.py`, `domain/vacancy_moderation_api.py`, `domain/tasks.py` |
+| **Vacancy Supply** | Permitted ATS vacancy aggregation (e.g., Greenhouse/Lever/Workable/career pages) | **Planned (MVP)** | Approved in CEO Review (#40); tracked in #60. **Blocker (R1):** verified employer application delivery for imported vacancies |
+| **Vacancy Supply** | Broad web scraping & source marketplace | **Post-MVP (Deferred)** | Out of MVP scope |
+| **AI Assessment** | Baseline advisory skill-label matching (OpenAI + deterministic rule-based fallback) | **Implemented (Backend API)** | `domain/matching_api.py`, `domain/skills_matching.py` (OpenAPI docs tracked in #79) |
+| **AI Assessment** | Evidence-backed AI-assisted CV & vacancy analysis (matched requirements, gaps, traceable CV/vacancy evidence, mandatory vs. preferred/unknown, data-use notice) | **Planned (MVP)** | Approved in CEO/Design/Eng Reviews (#40); tracked in #78 and evaluated in #55 |
+| **AI Assessment** | AI CV rewriting / improvement suggestions & AI job recommendations | **Post-MVP (Deferred)** | Explicitly excluded from #78 MVP scope |
+| **Applications** | Direct application submission with CV/supporting docs, duplicate protection, immutable status history, employer review & status updates | **Implemented (Backend API)** | `domain/application_api.py`, `domain/employer_application_api.py` |
+| **Applications** | Candidate application withdrawal | **Post-MVP (Deferred)** | Recommended policy; not yet implemented |
+| **Interviews & Calendars** | Internal timezone-aware interview scheduling, candidate accept/decline, cancellation, internal calendar listing | **Implemented (Backend API)** · **Planned (MVP Frontend)** | `domain/interview_api.py`, `domain/models.py` |
+| **Interviews & Calendars** | Google Calendar & Microsoft Outlook OAuth synchronization | **Implemented (Backend API — historical)** · **Post-MVP (Deferred)** | Preserved from closed #24 and #25 (`domain/google_calendar.py`, `domain/microsoft_calendar.py`); deferred from MVP delivery per CEO Review (#40) |
+| **Notifications & Email** | In-app notifications (`Notification`) & async transactional email via Resend (`EmailDelivery` + Celery) | **Implemented (Backend API)** | `domain/notification_api.py`, `config/emailing.py`, `domain/tasks.py` |
+| **Employer & Admin** | Company profiles, `EmployerMembership` roles, email/domain verification, admin approval/rejection queues, admin read-only dashboard | **Implemented (Backend API)** | `domain/company_api.py`, `domain/company_verification_api.py`, `domain/admin_dashboard_api.py` |
+| **Moderation & Community** | User reports (vacancies/companies/reviews), company reviews & ratings | **Post-MVP (Deferred)** | No models or endpoints in MVP |
+| **Frontend Client** | Responsive web application (public landing/search, candidate & employer flows, admin UI) | **Planned (MVP)** | Separate repository/implementation without Lovable (#27, #58, #63) |
+| **Commercial & Public API** | Employer monetization/subscriptions & third-party developer API keys | **Post-MVP (Deferred)** | Core first-party REST API & OpenAPI contract only (#79) |
+
+## 5. Candidate functionality
+
+### Account and profile
+- **Implemented (Backend API):** Register and sign in with email and password; verify email and reset password via single-use expiring tokens; manage candidate profile fields (`first_name`, `last_name`, `headline`, `biography`, `city`, `country`, `skills`, `education`, `experience`, `links`); control employer visibility (`visible_to_employers`, `employer_visible_sections`); upload, list, download, and delete multiple PDF and DOCX CVs (default 10 MiB limit, structural file validation, deletion blocked while referenced by an application).
+- **Post-MVP (Deferred):** Google OAuth sign-in.
+
+### Vacancy discovery
+- **MVP scope (Implemented in Backend API; Planned in Frontend):** Public paginated search and basic filters (`q`, `country`, `city`, `work_format`, `opportunity_type`, `experience_required`), plus vacancy detail view, saved favorites, and saved searches.
+- **Post-MVP (Deferred for MVP UI):** Advanced filters UI (`salary_min`, `salary_max`, `salary_currency`, `skills`, `deadline_from`, `deadline_to`, `employment_type`, `english_requirement` — already supported by the backend endpoint as historical work, deferred from MVP frontend delivery per CEO Review #40 / #38), customizable job alerts, personalized AI job recommendations, and side-by-side vacancy comparison.
+
+### Fit assessment and AI functionality
+- **Implemented baseline (Backend API):** `/api/candidate/vacancies/{vacancy_id}/match/` compares candidate profile `skills` against vacancy `required_skills` via the OpenAI Responses API with a strict JSON schema and a deterministic rule-based fallback (`match_level`, `matched_skills`, `skill_gaps`, grounded `explanation`, `source`).
+- **Planned (MVP — #78, #55):** Evidence-backed AI-assisted CV and vacancy analysis extending the baseline matcher:
+  - Present matched requirements, gaps, and uncertainty with **traceable evidence** quoted or referenced from the candidate's CV and the vacancy description (never invent unsupported skills or claims).
+  - Distinguish **mandatory** from **preferred** requirements when supported by the vacancy text; otherwise explicitly mark the classification as **unknown**.
+  - Display a clear **transparency notice** before running AI analysis explaining what candidate data will be sent and processed.
+  - Handle provider timeout, refusal, malformed output, or insufficient CV evidence transparently while keeping vacancy browsing and applying available.
+  - Results are strictly advisory, never a hiring guarantee. Initial validation may be run manually against real CVs and vacancies.
+- **Post-MVP (Deferred):** AI CV rewriting/improvement suggestions and AI-driven personalized job recommendations.
+
+### Applications and notifications
+- **Implemented (Backend API):** Apply directly inside InternRadar with a selected private CV, optional portfolio links, and optional supporting documents; enforce one application per candidate per vacancy; track status (`applied`, `under_review`, `interview`, `rejected`, `accepted`) with immutable status history (`ApplicationStatusEvent`); receive in-app notifications (`Notification`) and async transactional emails (`EmailDelivery` via Resend) for application submission, status changes, and interview lifecycle events.
+- **Planned (MVP):** Candidate application tracking UI, confirmation screen linking to tracking, and preserved form state with retry on CV upload or submission failure.
+- **Post-MVP (Deferred):** Candidate application withdrawal, advanced candidate analytics (success rate, aggregated skill-gap trends), and job-alert subscriptions.
+
+## 6. Employer functionality
+
+### Company profile and verification
+- **Implemented (Backend API):** Create and manage company profiles (`name`, `description`, `industry`, `website`, `social_links`, `size`, `headquarters_city`, `headquarters_country`, `locations`, `benefits`), manage company team memberships (`owner`, `admin`, `recruiter`), and submit company email or domain verification evidence (`EmployerVerificationSubmission`) for administrator review. Only verified **and** approved companies (`is_vacancy_submission_eligible`) may submit vacancies or appear in public company endpoints.
+- **Post-MVP (Deferred):** Company logos, company ratings and reviews.
+
+### Vacancy management
+- **Implemented (Backend API):** Create and edit draft vacancies (`title`, `description`, `opportunity_type`, `required_skills`, `experience_required`, `salary_min/max/currency`, `city`, `country`, `work_format`, `employment_type`, `application_deadline`, `english_requirement`, `position_count`), submit for administrator moderation (`pending_review`), and view company vacancies. Approved vacancies automatically transition to `expired` after `application_deadline` via hourly Celery Beat task while preserving application history; employers receive upcoming deadline reminders (`7, 3, 1` days prior by default).
+
+### Application review and interview scheduling
+- **Implemented (Backend API):** List and inspect applications for authorized companies only, stream submitted CVs securely, update application statuses with validated transitions and audit trail, and propose, update, or cancel interviews (`Interview`) stored in UTC with an IANA `timezone_name`, optional `meeting_url`, `location`, and `notes`. Candidates accept or decline invitations; both roles view upcoming and past interviews via the internal calendar endpoint (`GET /api/interviews/`).
+- **Post-MVP (Deferred):** External Google Calendar and Microsoft Outlook synchronization (historical backend OAuth and Celery sync code from #24 and #25 is preserved in the repository, but external calendar sync is excluded from the MVP deliverable per CEO Review #40), full real-time chat/messaging, and advanced employer analytics.
+
+## 7. Vacancy supply, verification, and expiration
+
+### Hybrid MVP vacancy sources (reconciled with #40 and #60)
+1. **Direct employer submissions** — **Implemented (Backend API)**. Verified, approved employers author and submit vacancies for administrator review.
+2. **Administrator curation** — **Planned (MVP)** (supported via admin/company workflows for seed curation where permitted).
+3. **Permitted ATS vacancy aggregation** — **Planned (MVP, #60)**. Approved by the owner in CEO Review (#40) to mitigate vacancy cold start: fetch permitted public ATS APIs (e.g., Greenhouse, Lever, Workable) and career pages via Celery, filter to entry-level IT roles, extract structured fields, deduplicate by source URL, respect `robots.txt`, and surface original source links.
+   - **Open demonstration blocker (Engineering Review R1):** The existing internal application flow delivers applications to active InternRadar company members. For ATS-imported vacancies, the owner selected Option C — deferring the delivery mechanism choice until a specific permitted ATS provider and participating employer are confirmed (#60). InternRadar must **not** claim employer application delivery for imported vacancies until a real delivery path is selected and verified.
+
+### Moderation and expiration
+- **Implemented (Backend API):** Submitted employer vacancies enter `pending_review`; administrators approve or reject with an immutable `VacancyModerationDecision` record (`action`, `actor`, `reason`, `decided_at`). Only `approved`, non-expired vacancies belonging to verified and approved companies appear in public search. Expired vacancies are marked `expired` automatically without deleting applications.
+- **Post-MVP (Deferred):** Automated duplicate/suspicious-listing heuristics, expired-vacancy renewal workflows, and user-reported moderation queues.
+
+## 8. Administrator functionality
+
+- **Implemented (Backend API):**
+  - Employer verification queue (`GET /api/admin/employer-verifications/`) with approve/reject actions recording immutable `EmployerVerificationDecision` records.
+  - Vacancy moderation queue (`GET /api/admin/vacancies/pending/`) with detail inspection and approve/reject actions recording immutable `VacancyModerationDecision` records.
+  - Read-only admin dashboard (`GET /api/admin/dashboard/summary/`, `users/`, `employers/`, `vacancies/`) providing aggregate user, company, vacancy-by-status, and application-by-status counts and paginated summaries without exposing candidate private profiles or CV metadata/bytes.
+- **Post-MVP (Deferred):** User/company/review abuse reporting queues, account suspension workflows, monetization/subscription administration, and external ATS source management UI.
+
+## 9. User interface and design direction
+
+Per the owner-approved [Design Review](../product/design-review.md) (#40), the separately developed responsive web client (#58, #27) shall follow:
+- **Public landing and search hierarchy:** Vacancy search is the primary entry action for visitors; a clear employer entry remains visible in navigation.
+- **Contextual employer entry:** Show vacancy posting first when an employer has no vacancies; once vacancies exist without applications, lead with vacancy management and explain where applications will appear; once applications arrive, lead with application review.
+- **Fit assessment presentation:** Present matched requirements, gaps, supporting CV evidence, and explicit uncertainty directly alongside vacancy requirements, preceded by an AI data-use transparency notice.
+- **Resilient interaction states:** Show clear loading indicators and prevent duplicate submissions; on empty search results offer clear-filters; on search, CV upload, application, or vacancy submission errors preserve entered inputs and offer Retry; on AI unavailability explain the limitation while keeping vacancy details and applying available; on application success confirm submission and link to tracking.
+- **Accessibility and responsive layout:** Responsive web only (no native mobile app or PWA in MVP), light and dark themes using the approved calm palette (`#F6F8FA`/`#101821` backgrounds, `#075985`/`#7DD3FC` primary accents) and `Inter` typography, single-column mobile layout with ≥ 44 × 44 px touch targets and keyboard-accessible expandable secondary menu with visible focus indicators and focus return.
+
+## 10. Non-functional requirements
+
+| Area | Requirement | Current Status |
+|---|---|---|
+| **Security & Auth** | HTTP-only session cookies, CSRF enforcement on unsafe requests, exact-origin allowlisting, server-side role/membership/ownership checks, Django password hashing, production HTTPS/HSTS fail-fast checks. | Implemented in backend; browser cross-origin verification pending frontend (#58, #63). |
+| **Privacy & Data Minimization** | Candidate profiles private by default; CVs stored in private S3-compatible storage with opaque keys and authenticated streaming; minimize data sent to AI providers (`store: false`); avoid logging credentials, tokens, or CV content. | Implemented for baseline API; CV extraction consent/minimization required in #78. |
+| **External Service Resilience** | Bounded timeouts, retries with backoff, durable delivery state (`EmailDelivery`), deterministic fallback for AI matching; external failures must not roll back core application/interview state. | Implemented for Resend and baseline OpenAI matching; ATS retry/failure handling planned in #60 and AI-evidence failure UI in #78/#58. |
+| **Performance & Scalability** | Paginated list endpoints (`page_size` default 20, max 100), indexed vacancy/application/notification queries, bounded CV upload size (10 MiB default), shared Redis rate-limiting. Load testing tracked in #70. | Backend pagination/indexes implemented; measured latency/capacity targets pending #70 and frontend. |
+| **Compatibility & Accessibility** | Current Chrome, Firefox, Edge, and Safari on desktop, tablet, and mobile; keyboard operation, visible focus, readable contrast, labeled controls. | Planned (MVP Frontend — #58, #63). |
+| **Maintainability & Contract Integrity** | Modular Django domain code, automated CI tests on PostgreSQL + Redis, migration check (`makemigrations --check`), OpenAPI drift check (`export_openapi --check`), secret scanning (gitleaks). | Implemented in CI; OpenAPI reconciliation tracked in #79. |
+
+## 11. MVP acceptance criteria
+
+The InternRadar MVP is complete when all of the following are verified end to end (coordinating #31, #32, #58, #60, #63, #78, #79):
+
+### Candidate journey
+- [ ] A public visitor can browse and search approved, non-expired vacancies using basic filters (`q`, `country`, `city`, `work_format`, `opportunity_type`, `experience_required`) and view vacancy details without signing in.
+- [ ] A candidate can register, verify their email, sign in/out via session + CSRF, recover a forgotten password, edit their private profile, and control employer visibility.
+- [ ] A candidate can upload valid PDF/DOCX CVs (rejecting invalid/oversized files with preserved form input), list/download their own CVs, and cannot access another candidate's profile or CV.
+- [ ] Before requesting AI fit analysis, the candidate sees what data is used; the assessment returns matched requirements, gaps, traceable CV/vacancy evidence, and explicit mandatory/preferred/unknown markers without inventing evidence (#78). If the AI provider fails, vacancy browsing and applying remain usable.
+- [ ] A candidate can apply once per active vacancy with a selected CV, receive confirmation linking to application tracking, view status history, receive in-app and email notifications, and accept or decline interview invitations in their local timezone.
+
+### Employer and administrator journey
+- [ ] An employer can create a company, manage team memberships, submit email/domain verification, and is blocked from submitting vacancies until verified and approved by an administrator.
+- [ ] An approved employer can create, edit, and submit vacancies; submitted vacancies remain hidden from public search until approved by an administrator, and expire automatically after their deadline.
+- [ ] Authorized company members can view only their company's applications, download attached CVs, update application statuses, and schedule, update, or cancel internal interviews; unrelated companies are denied access.
+- [ ] An administrator can approve or reject employer verifications and pending vacancies with an immutable audit trail, and view read-only dashboard summaries without accessing private candidate CVs or profile details.
+
+### Hybrid vacancy supply and platform integrity
+- [ ] Permitted ATS vacancy ingestion (#60) fetches, filters, deduplicates, and surfaces attributed entry-level IT listings with source links, handling source failures gracefully; **no claim of employer application delivery for imported vacancies is made until the R1 delivery path is selected and verified**.
+- [ ] The OpenAPI contract (`config/api_schema.py` / `openapi.yaml`) matches implemented Django behavior for profile updates, work-format values, and matching endpoints (#79).
+- [ ] Backend test suite passes on PostgreSQL + Redis, migrations and OpenAPI drift checks pass, and desktop/mobile browser E2E and accessibility checks pass once the separate frontend is integrated (#58, #63).
+
+## 12. Product boundaries, assumptions, and evolution log
+
+- **Boundaries:** InternRadar focuses exclusively on entry-level IT opportunities and is not a general-purpose job board or social network. Monetization, third-party developer APIs, real-time chat, company reviews, advanced filter UI, and external Google/Outlook calendar synchronization are **Post-MVP (Deferred)**.
+- **Historical reconciliation (#40):**
+  - Initial `_docs/plan.md` placed ATS aggregation in later releases, AI CV analysis/improvement in later releases, and Google/Outlook calendar sync in the MVP.
+  - Owner-approved CEO Review ([`docs/product/ceo-review.md`](../product/ceo-review.md)) retained **ATS aggregation** (#60) and **AI-assisted CV & vacancy analysis** (#78) in the MVP alongside basic filters and internal interview scheduling, while deferring **advanced filter UI** (#38) and **Google/Outlook calendar synchronization** to post-MVP.
+  - Existing backend implementations for advanced vacancy query filters and Google/Microsoft calendar OAuth/sync (#24, #25) are preserved as historical work in the codebase and are not deleted by this scope reconciliation.

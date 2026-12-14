@@ -1,5 +1,7 @@
 # Microsoft Outlook Calendar setup
 
+> **Release scope note (#40 / #59):** External Microsoft Outlook synchronization is **Post-MVP (Deferred)** per CEO Review ([`docs/product/ceo-review.md`](../docs/product/ceo-review.md)). Internal interview scheduling remains in the MVP; this document preserves the historical backend implementation from #25 (see [ADR 0008](../docs/adr/0008-internal-interview-scheduling-and-post-mvp-calendar-sync.md)).
+
 Microsoft calendar synchronization uses Microsoft identity platform OAuth and
 Microsoft Graph delegated permissions. Register a web application in Microsoft
 Entra ID, add the exact API callback as a web redirect URI, and select the
