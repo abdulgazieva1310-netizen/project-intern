@@ -1,8 +1,8 @@
 # Open-source agent skills
 
-Ten reusable engineering skills are installed under `.claude/skills/`. They come from the same reviewed upstream repository revision; each installed directory includes its original `LICENSE`, a `SOURCE.md` pinning that revision, the complete skill directory, and its `SKILL.md`.
+Ten reusable engineering skills from a reviewed upstream repository revision and three original InternRadar skills are installed under `.claude/skills/`. Each upstream skill includes its original `LICENSE`, a `SOURCE.md` pinning that revision, the complete skill directory, and its `SKILL.md`.
 
-| Name | Source URL | Purpose | Evidence of use on issue #51 |
+| Name | Source URL | Purpose | Evidence |
 |---|---|---|---|
 | `brainstorming` | [obra/superpowers `brainstorming` at `522986d`](https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/brainstorming/SKILL.md) | Clarify goals and constraints before choosing an implementation approach. | [Grooming the evidence requirement into checkable criteria](evidence/issue-51/skills-use.md#brainstorming) |
 | `writing-plans` | [obra/superpowers `writing-plans` at `522986d`](https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/writing-plans/SKILL.md) | Turn a multi-step task into an actionable file-level plan. | [Issue #51 plan and its remaining steps](evidence/issue-51/skills-use.md#writing-plans) |
@@ -14,16 +14,19 @@ Ten reusable engineering skills are installed under `.claude/skills/`. They come
 | `receiving-code-review` | [obra/superpowers `receiving-code-review` at `522986d`](https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/receiving-code-review/SKILL.md) | Evaluate review feedback against repository facts before acting. | [Issue #51 review response record](evidence/issue-51/skills-use.md#receiving-code-review) |
 | `writing-skills` | [obra/superpowers `writing-skills` at `522986d`](https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/writing-skills/SKILL.md) | Create and maintain reusable skill documents and supporting files. | [Selected reusable workflows and retained their supporting files](evidence/issue-51/skills-use.md#writing-skills) |
 | `using-superpowers` | [obra/superpowers `using-superpowers` at `522986d`](https://github.com/obra/superpowers/blob/522986dabe61efd8bee711a6ffe30df679cf6195/skills/using-superpowers/SKILL.md) | Select and invoke relevant skills before matching task work. | [Skill triggers applied during grooming, implementation, and verification](evidence/issue-51/skills-use.md#using-superpowers) |
+| `role-access-reviewer` | Original InternRadar skill in `.claude/skills/role-access-reviewer/`. | Review DRF role permissions, ownership scoping, and IDOR risks. | [Scanner baseline and PR #52 application record](evidence/issue-52/role-access-reviewer.md) |
+| `openapi-drift-auditor` | Original InternRadar skill in `.claude/skills/openapi-drift-auditor/`. | Compare routed API paths with the maintained OpenAPI contract and generated file. | [Route/schema findings and export check](evidence/issue-52/openapi-drift-auditor.md) |
+| `incident-triage` | Original InternRadar skill in `.claude/skills/incident-triage/`. | Correlate alert, trace/log evidence, dependencies, and recent deploys into a diagnosis. | [Runbook-based tabletop drill and PR #52 application record](evidence/issue-52/incident-triage.md) |
 
 ## Source and license
 
-All ten entries are pinned to upstream commit [`522986dabe61efd8bee711a6ffe30df679cf6195`](https://github.com/obra/superpowers/commit/522986dabe61efd8bee711a6ffe30df679cf6195) from [obra/superpowers](https://github.com/obra/superpowers). The repository's original MIT license is copied into every skill directory as `LICENSE`. Each `SOURCE.md` links to the corresponding `SKILL.md` at the pinned commit.
+The ten upstream entries are pinned to commit [`522986dabe61efd8bee711a6ffe30df679cf6195`](https://github.com/obra/superpowers/commit/522986dabe61efd8bee711a6ffe30df679cf6195) from [obra/superpowers](https://github.com/obra/superpowers). The repository's original MIT license is copied into each upstream skill directory as `LICENSE`. Each upstream `SOURCE.md` links to the corresponding `SKILL.md` at the pinned commit. The three InternRadar skills are original and have their own use records under `evidence/issue-52/`.
 
 ## Structural verification
 
 Verified against the installed files and this inventory:
 
-- 10 skill directories are present, matching the 10 inventory rows.
-- Every directory contains `SKILL.md`, the upstream `LICENSE`, and a `SOURCE.md` with the pinned revision and skill path.
-- All 10 inventory evidence links point to an existing section anchor in [`skills-use.md`](evidence/issue-51/skills-use.md).
+- 13 skill directories are present, matching the 13 inventory rows (10 upstream and 3 original).
+- Each upstream directory contains `SKILL.md`, the upstream `LICENSE`, and a `SOURCE.md` with the pinned revision and skill path. Each original InternRadar directory contains its `SKILL.md` and required helper script(s).
+- All 13 inventory evidence links point to an existing issue #51 record or issue #52 evidence file.
 - The pinned commit page, MIT license, and all 10 pinned `SKILL.md` source URLs resolve on GitHub.
