@@ -1,0 +1,71 @@
+{{- if and .Values.ingress.enabled (eq .Values.ingress.className "traefik") }}
+{{- $m := .Values.ingress.middlewares }}
+# Edge protection for every host (#68), as Traefik middlewares. TLS versions and
+# ciphers are the cluster-wide TLSOption in infra/cluster/traefik-values.yaml.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "internradar.fullname" . }}-security-headers
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+spec:
+  headers:
+    stsSeconds: {{ $m.hstsSeconds }}
+    stsIncludeSubdomains: true
+    stsPreload: {{ $m.hstsPreload }}
+    forceSTSHeader: true
+    contentTypeNosniff: true
+    frameDeny: true
+    referrerPolicy: strict-origin-when-cross-origin
+    permissionsPolicy: "camera=(), microphone=(), geolocation=(), payment=()"
+    customResponseHeaders:
+      Server: ""
+      X-Powered-By: ""
+---
+# Per client IP. ServiceLB in k3s keeps the client address because Traefik's
+# Service uses externalTrafficPolicy: Local (infra/cluster/traefik-config.yaml).
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "internradar.fullname" . }}-rate-limit
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+spec:
+  rateLimit:
+    average: {{ $m.rateLimit.average }}
+    burst: {{ $m.rateLimit.burst }}
+    period: 1s
+---
+# Caps the request body; CV uploads are limited to 10 MiB by the API itself.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "internradar.fullname" . }}-body-limit
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+spec:
+  buffering:
+    maxRequestBodyBytes: {{ int $m.maxRequestBodyBytes }}
+    memRequestBodyBytes: 2097152
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "internradar.fullname" . }}-redirect-https
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "internradar.fullname" . }}-compress
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+spec:
+  compress:
+    minResponseBodyBytes: 1024
+{{- end }}

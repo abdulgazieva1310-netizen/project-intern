@@ -1,12 +1,24 @@
-# dev: namespace "dev", host dev.<domain>. Small and cheap; deployed automatically.
+# dev: namespace "dev". dev.internradar.kz (app) and api.dev.internradar.kz.
+# Small and cheap; deployed automatically.
 environment: dev
-apiHost: api.dev.internradar.example
-csrfTrustedOrigins: ["https://dev.internradar.example"]
+apiHost: api.dev.internradar.kz
+webHosts: [dev.internradar.kz]
 config:
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm.observability:4318
   SECURE_HSTS_SECONDS: "3600"
   SECURE_HSTS_INCLUDE_SUBDOMAINS: "false"
+ingress:
+  enabled: true
 api:
   replicas: 1
   autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
   pdb: { enabled: false, minAvailable: 1 }
-pgbouncer: { replicas: 1, defaultPoolSize: 10, reservePoolSize: 2 }
+pgbouncer: { replicas: 1, defaultPoolSize: 10, reservePoolSize: 2, serverTlsSslmode: disable }
+# In-cluster Postgres (infra/cluster/data.yaml): plain TCP inside the cluster,
+# max_connections 100 shared by dev and prod, CONNECTION LIMIT 45 per app role.
+database:
+  maxConnections: 45
+  reservedConnections: 2
+  caSecret: { name: "" }
+backup:
+  sslmode: disable

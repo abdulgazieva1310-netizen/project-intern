@@ -62,3 +62,46 @@ jobs:
           docker push "$image:$tag"
           docker push "$image:main"
           echo "Pushed $image:$tag" >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    name: Web image (build, CSP, Trivy, push)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WEB_IMAGE: ghcr.io/${{ github.repository }}/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build --pull -f frontend/Dockerfile -t internradar-web:ci .
+
+      - name: Runs as non-root, serves the app with a strict CSP
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm --entrypoint id internradar-web:ci -u)" = "101"
+          docker run -d --name web --read-only --tmpfs /tmp -p 8080:8080 internradar-web:ci
+          for i in $(seq 1 20); do curl -fsS localhost:8080/healthz && break; sleep 1; done
+          headers="$(curl -fsSI localhost:8080/vacancies/1)"
+          echo "$headers"
+          echo "$headers" | grep -qi "^content-security-policy: default-src 'self'; script-src 'self' 'sha256-"
+          echo "$headers" | grep -qi "^x-frame-options: DENY"
+          curl -fsS localhost:8080/ | grep -q '<div id="root">'
+          docker rm -f web
+
+      - name: Trivy scan (fail on fixable CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image --scanners vuln --severity CRITICAL \
+            --ignore-unfixed --exit-code 1 --no-progress internradar-web:ci
+
+      - name: Push to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          image="$(echo "$WEB_IMAGE" | tr '[:upper:]' '[:lower:]')"
+          tag="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          docker tag internradar-web:ci "$image:$tag"
+          docker tag internradar-web:ci "$image:main"
+          docker push "$image:$tag"
+          docker push "$image:main"
+          echo "Pushed $image:$tag" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,56 @@
+# Traefik ingress controller (#68), installed by bootstrap.sh from the pinned
+# chart. k3s runs with --disable traefik so this is the only copy.
+deployment:
+  replicas: 1                 # one node; raise with the node count
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+providers:
+  kubernetesCRD:
+    enabled: true
+    allowCrossNamespace: false
+  kubernetesIngress:
+    enabled: true
+    publishedService:
+      enabled: true
+# HTTP->HTTPS is a per-router redirect in the app chart, not an entry point
+# redirect, so cert-manager's HTTP-01 challenge path still answers on port 80.
+ports:
+  websecure:
+    http3:
+      enabled: false
+    http:
+      tls:
+        enabled: true
+service:
+  spec:
+    # Keep the client IP for the per-IP rate limit and the access log.
+    externalTrafficPolicy: Local
+# TLS 1.2 and 1.3 only, forward-secret AEAD ciphers for 1.2, no unknown SNI.
+tlsOptions:
+  default:
+    minVersion: VersionTLS12
+    sniStrict: true
+    cipherSuites:
+      - TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+      - TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+      - TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
+      - TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256
+    curvePreferences: [X25519, CurveP256]
+logs:
+  access:
+    enabled: true
+    format: json
+metrics:
+  prometheus:
+    entryPoint: metrics
+securityContext:
+  readOnlyRootFilesystem: true
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { cpu: "1", memory: 256Mi }
