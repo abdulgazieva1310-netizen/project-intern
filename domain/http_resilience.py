@@ -166,7 +166,7 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
         failure_threshold=5,
         cooldown_seconds=30.0,
     ),
-    # Ready for #60 ATS integration (Greenhouse/Lever with NoRedirect opener).
+    # Permitted ATS feeds (Greenhouse/Lever via domain/ats.py with NoRedirect + max_bytes).
     "ats": ProviderPolicy(
         provider="ats",
         timeout=8.0,

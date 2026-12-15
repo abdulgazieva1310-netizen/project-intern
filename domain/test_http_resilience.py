@@ -26,6 +26,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from config.emailing import EmailProviderError, send_with_resend
+from domain.ats import InvalidFeed, NoRedirect, _read as ats_read, synchronize as synchronize_ats
+from domain.ats_extraction import extract as extract_ats_fields
 from domain.document_storage import ObjectStorageError, open_object, put_object
 from domain.google_calendar import (
     GoogleCalendarError,
@@ -62,9 +64,10 @@ from domain.models import (
     Interview,
     User,
     Vacancy,
+    VacancySource,
 )
 from domain.skills_matching import match_candidate_to_vacancy
-from domain.tasks import send_email_delivery
+from domain.tasks import refresh_ats, send_email_delivery
 
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\nxref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 1 >>\nstartxref\n29\n%%EOF"
 
@@ -424,6 +427,7 @@ class HttpResilienceUnitTests(TestCase):
         root = Path(__file__).resolve().parent.parent
         provider_files = (
             root / "config" / "emailing.py",
+            root / "domain" / "ats.py",
             root / "domain" / "skills_matching.py",
             root / "domain" / "document_storage.py",
             root / "domain" / "google_calendar.py",
@@ -859,6 +863,138 @@ class ProviderResilienceIntegrationTests(TestCase):
                 ms_access_token(expired_ms)
         self.assertEqual(raised.exception.code, "provider_unavailable")
         self.assertEqual(mocked.call_count, 1)
+
+    @override_settings(
+        ATS_IMPORT_ENABLED=True,
+        ATS_OPENAI_ENABLED=False,
+        HTTP_RESILIENCE_POLICIES={
+            "ats": {
+                "max_attempts": 3,
+                "base_delay": 0.0,
+                "max_delay": 0.0,
+                "failure_threshold": 2,
+                "cooldown_seconds": 60.0,
+            }
+        },
+    )
+    def test_ats_retries_flapping_feed_and_preserves_listings_when_circuit_opens(self):
+        source = VacancySource.objects.create(
+            company=self.company,
+            created_by=self.employer,
+            permission_verified_at=timezone.now(),
+            provider="greenhouse",
+            url="https://boards-api.greenhouse.io/v1/boards/synthetic/jobs?content=true",
+        )
+        greenhouse_bytes = (
+            Path(__file__).resolve().parent / "testdata" / "ats" / "greenhouse.json"
+        ).read_bytes()
+
+        # Flapping ATS: 503 then 200 for robots.txt; TimeoutError then 200 for board snapshot.
+        flapping_outcomes = [
+            make_http_error("https://boards-api.greenhouse.io/robots.txt", 503),
+            FakeHTTPResponse(b"User-agent: *\nAllow: /\n", status=200),
+            TimeoutError("slow ats"),
+            FakeHTTPResponse(greenhouse_bytes, status=200),
+        ]
+        with patch("domain.ats._open", side_effect=flapping_outcomes) as mock_open:
+            imported = synchronize_ats(source.pk)
+
+        self.assertEqual(imported, 1)
+        self.assertEqual(mock_open.call_count, 4)
+        self.assertEqual(get_circuit_state("ats")["state"], "closed")
+        source.refresh_from_db()
+        previous_fetch = source.last_fetched_at
+        self.assertIsNotNone(previous_fetch)
+        imported_vacancy = Vacancy.objects.get(source=source)
+        self.assertTrue(imported_vacancy.source_active)
+
+        # Sustained outage opens the ATS circuit after 2 failures (3 attempts each).
+        with patch("domain.ats._open", side_effect=TimeoutError("ats down")) as mock_down:
+            for _ in range(2):
+                with self.assertRaises(TimeoutError):
+                    synchronize_ats(source.pk)
+        self.assertEqual(mock_down.call_count, 6)
+        self.assertEqual(get_circuit_state("ats")["state"], "open")
+
+        # Open circuit short-circuits without calling _open, raises OSError for Celery retry,
+        # and preserves last_fetched_at + active imported listings.
+        with patch("domain.ats._open") as mock_blocked, patch.object(
+            refresh_ats, "retry", side_effect=OSError("ATS circuit open")
+        ) as mock_retry:
+            with self.assertRaises(OSError):
+                refresh_ats.run(source.pk)
+
+        self.assertEqual(mock_blocked.call_count, 0)
+        mock_retry.assert_called_once()
+        source.refresh_from_db()
+        self.assertEqual(source.last_fetched_at, previous_fetch)
+        imported_vacancy.refresh_from_db()
+        self.assertTrue(imported_vacancy.source_active)
+
+    @override_settings(
+        ATS_IMPORT_ENABLED=True,
+        ATS_OPENAI_ENABLED=True,
+        OPENAI_API_KEY="server-side-test-key",
+        HTTP_RESILIENCE_POLICIES={
+            "ats": {
+                "max_attempts": 2,
+                "base_delay": 0.0,
+                "max_delay": 0.0,
+                "failure_threshold": 2,
+                "cooldown_seconds": 60.0,
+            },
+            "openai": {
+                "max_attempts": 1,
+                "base_delay": 0.0,
+                "max_delay": 0.0,
+                "failure_threshold": 1,
+                "cooldown_seconds": 60.0,
+            },
+        },
+    )
+    def test_ats_blocks_redirects_oversized_handles_truncation_and_openai_circuit_open(self):
+        # 1. NoRedirect handler blocks redirect without retries or breaker trips.
+        self.assertIsNone(
+            NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://evil.example")
+        )
+        with patch(
+            "domain.ats._open",
+            side_effect=make_http_error("https://boards-api.greenhouse.io/robots.txt", 302),
+        ) as mock_redirect:
+            with self.assertRaises(InvalidFeed):
+                ats_read("https://boards-api.greenhouse.io/robots.txt", 1024)
+        self.assertEqual(mock_redirect.call_count, 1)
+        self.assertEqual(get_circuit_state("ats")["failures"], 0)
+        self.assertEqual(get_circuit_state("ats")["state"], "closed")
+
+        # 2. Oversized payload raises InvalidFeed via max_bytes without retries or breaker trips.
+        with patch("domain.ats._open", return_value=FakeHTTPResponse(b"x" * 20, status=200)) as mock_big:
+            with self.assertRaises(InvalidFeed):
+                ats_read("https://boards-api.greenhouse.io/robots.txt", 10)
+        self.assertEqual(mock_big.call_count, 1)
+        self.assertEqual(get_circuit_state("ats")["failures"], 0)
+
+        # 3. Truncated response retries and maps to OSError while counting toward breaker.
+        with patch(
+            "domain.ats._open",
+            side_effect=http.client.IncompleteRead(b"partial", 10),
+        ) as mock_trunc:
+            with self.assertRaises(OSError):
+                ats_read("https://boards-api.greenhouse.io/robots.txt", 1024)
+        self.assertEqual(mock_trunc.call_count, 2)
+        self.assertEqual(get_circuit_state("ats")["failures"], 1)
+
+        # 4. ATS AI extraction shares OpenAI circuit breaker and falls back deterministically.
+        with patch("domain.skills_matching.urlopen", side_effect=TimeoutError("openai down")):
+            fields_first = extract_ats_fields("Use Python and SQL. No experience required.")
+        self.assertEqual(fields_first["required_skills"], ["Python", "SQL"])
+        self.assertFalse(fields_first["experience_required"])
+        self.assertEqual(get_circuit_state("openai")["state"], "open")
+
+        with patch("domain.skills_matching.urlopen") as mock_openai_blocked:
+            fields_second = extract_ats_fields("Build Django APIs.")
+        self.assertEqual(mock_openai_blocked.call_count, 0)
+        self.assertEqual(fields_second["required_skills"], ["Django"])
 
 
 class HttpResilienceRegressionTests(TestCase):

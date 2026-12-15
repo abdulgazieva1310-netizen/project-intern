@@ -1,8 +1,9 @@
 """Approved ATS feeds only. Never follow provider redirects or fetch posting links."""
+import http.client
 import json
 import re
 from html import unescape
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.robotparser import RobotFileParser
@@ -11,7 +12,9 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from config.telemetry import provider_calls
 from domain.ats_extraction import extract
+from domain.http_resilience import CircuitOpenError, ResponseTooLargeError, resilient_urlopen
 from domain.models import Vacancy, VacancySource
 
 AGENT = "InternRadar"
@@ -30,19 +33,47 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _open(request, timeout):
+    return build_opener(NoRedirect()).open(request, timeout=timeout)
+
+
 def _read(url, limit):
+    request = Request(url, headers={"User-Agent": AGENT})
     try:
-        request = Request(url, headers={"User-Agent": AGENT})
-        with build_opener(NoRedirect()).open(request, timeout=8) as response:
-            data = response.read(limit + 1)
-            if response.status != 200 or len(data) > limit:
-                raise InvalidFeed("Incomplete or oversized response")
-            return data.decode("utf8")
+        response = resilient_urlopen(
+            "ats",
+            request,
+            opener=_open,
+            max_bytes=limit,
+        )
+    except CircuitOpenError:
+        raise OSError("ATS circuit open") from None
+    except ResponseTooLargeError:
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": "ats_oversized"})
+        raise InvalidFeed("Incomplete or oversized response") from None
     except HTTPError as error:
+        code = error.code
         error.close()
-        if error.code == 429 or error.code >= 500:
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": f"ats_http_{code}"})
+        if code in (408, 429) or code >= 500:
             raise OSError("Temporary ATS failure") from None
         raise InvalidFeed("ATS access refused") from None
+    except http.client.HTTPException:
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": "ats_truncated"})
+        raise OSError("Temporary ATS failure") from None
+    except (URLError, TimeoutError, OSError):
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": "ats_unreachable"})
+        raise
+    if response.status != 200:
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": f"ats_http_{response.status}"})
+        raise InvalidFeed("Incomplete or oversized response")
+    try:
+        text = response.body.decode("utf8")
+    except UnicodeDecodeError:
+        provider_calls.add(1, {"provider": "ats", "outcome": "error", "code": "ats_invalid_encoding"})
+        raise InvalidFeed("Invalid UTF-8 response") from None
+    provider_calls.add(1, {"provider": "ats", "outcome": "ok"})
+    return text
 
 
 def _board(source):

@@ -25,6 +25,6 @@ The JSON files in `domain/testdata/ats/` are synthetic. Tests mock HTTP reads an
 
 ## Failure behavior
 
-Requests use an eight-second socket timeout. Redirects, unreadable robots rules, disallowed paths and unsupported crawl schedules stop the import. Transient network errors, HTTP 429 and 5xx receive up to three Celery retries with exponential backoff and jitter. The shared circuit-breaker work remains in #62.
+Requests use an eight-second socket timeout and route through `domain/http_resilience.py` (`ats` policy: 20s total budget, up to three jittered HTTP retries, and a shared Redis circuit breaker opening for 60s after five failures). Redirects, unreadable robots rules, disallowed paths, oversized payloads, and unsupported crawl schedules stop the import without retrying or tripping the circuit breaker. Transient network errors, truncation, HTTP 408/429/5xx, and open circuits raise `OSError` for up to three Celery retries with exponential backoff and jitter.
 
 A failed snapshot preserves the last successful listings and timestamp. Investigate stale feeds manually and suspend permission if necessary. A valid complete empty response withdraws all listings from that source. A successful snapshot also withdraws postings that disappeared or no longer meet the filter. Reappearing or materially changed records return to moderation. No imported record automatically bypasses company verification, moderation or the deadline check.
