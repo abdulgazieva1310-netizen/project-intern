@@ -1,0 +1,167 @@
+{{- if .Values.pgbouncer.enabled }}
+{{- $pgb := .Values.pgbouncer }}
+{{- $db := .Values.database }}
+{{- $perPod := add (int $pgb.defaultPoolSize) (int $pgb.reservePoolSize) }}
+{{- $budget := sub (int $db.maxConnections) (int $db.reservedConnections) }}
+{{- if gt (mul (int $pgb.replicas) $perPod) $budget }}
+{{- fail (printf "pgbouncer: %d replicas x (defaultPoolSize %d + reservePoolSize %d) = %d server connections, but database.maxConnections %d - reservedConnections %d leaves %d" (int $pgb.replicas) (int $pgb.defaultPoolSize) (int $pgb.reservePoolSize) (mul (int $pgb.replicas) $perPod) (int $db.maxConnections) (int $db.reservedConnections) $budget) }}
+{{- end }}
+{{- $verify := hasPrefix "verify" $pgb.serverTlsSslmode }}
+{{- if and $verify (not $db.caSecret.name) }}
+{{- fail "pgbouncer.serverTlsSslmode verify-* needs database.caSecret.name (the provider's CA certificate)" }}
+{{- end }}
+# Connection pooler between the app and PostgreSQL (#71). Transaction mode: a
+# server connection is held only for one transaction, so hundreds of gunicorn and
+# Celery connections share a small pool. The pod gets only the database
+# credentials (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD) from the app Secret, not
+# the rest of it. The chart refuses to render if all PgBouncer pods together
+# could open more server connections than the database plan allows.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "internradar.fullname" . }}-pgbouncer
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgbouncer
+spec:
+  replicas: {{ $pgb.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "internradar.selector" . | nindent 6 }}
+      app.kubernetes.io/component: pgbouncer
+  template:
+    metadata:
+      labels:
+        {{- include "internradar.labels" . | nindent 8 }}
+        app.kubernetes.io/component: pgbouncer
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "internradar.selector" . | nindent 20 }}
+                    app.kubernetes.io/component: pgbouncer
+      containers:
+        - name: pgbouncer
+          image: {{ $pgb.image }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          ports:
+            - name: pgbouncer
+              containerPort: 6432
+          env:
+            {{- include "internradar.dbEnv" . | nindent 12 }}
+            - name: LISTEN_PORT
+              value: "6432"
+            - name: POOL_MODE
+              value: {{ $pgb.poolMode | quote }}
+            - name: AUTH_TYPE
+              value: scram-sha-256
+            - name: MAX_CLIENT_CONN
+              value: {{ $pgb.maxClientConn | quote }}
+            - name: DEFAULT_POOL_SIZE
+              value: {{ $pgb.defaultPoolSize | quote }}
+            - name: RESERVE_POOL_SIZE
+              value: {{ $pgb.reservePoolSize | quote }}
+            # psycopg 3 prepares repeated queries; PgBouncer 1.21+ tracks them per server.
+            - name: MAX_PREPARED_STATEMENTS
+              value: {{ $pgb.maxPreparedStatements | quote }}
+            - name: SERVER_TLS_SSLMODE
+              value: {{ $pgb.serverTlsSslmode | quote }}
+            - name: QUERY_WAIT_TIMEOUT
+              value: {{ $pgb.queryWaitTimeout | quote }}
+            # Hard cap per pod, so the budget check above also holds at runtime.
+            - name: MAX_DB_CONNECTIONS
+              value: {{ $perPod | quote }}
+            {{- if $db.caSecret.name }}
+            - name: SERVER_TLS_CA_FILE
+              value: /etc/pgbouncer-ca/{{ $db.caSecret.key }}
+            {{- end }}
+          lifecycle:
+            # Let the Service drop this pod before PgBouncer stops. On SIGTERM
+            # PgBouncer 1.23+ stops accepting and waits for clients to finish
+            # (Django closes idle connections after CONN_MAX_AGE).
+            preStop:
+              exec:
+                command: ["sleep", "10"]
+          readinessProbe:
+            tcpSocket: { port: pgbouncer }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: pgbouncer }
+            periodSeconds: 20
+          resources:
+            {{- toYaml $pgb.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pgbouncer
+            - name: tmp
+              mountPath: /tmp
+            {{- if $db.caSecret.name }}
+            - name: db-ca
+              mountPath: /etc/pgbouncer-ca
+              readOnly: true
+            {{- end }}
+      terminationGracePeriodSeconds: {{ $pgb.terminationGracePeriodSeconds }}
+      volumes:
+        - name: config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- if $db.caSecret.name }}
+        - name: db-ca
+          secret:
+            secretName: {{ $db.caSecret.name }}
+            items:
+              - { key: {{ $db.caSecret.key }}, path: {{ $db.caSecret.key }} }
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "internradar.fullname" . }}-pgbouncer
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgbouncer
+spec:
+  selector:
+    {{- include "internradar.selector" . | nindent 4 }}
+    app.kubernetes.io/component: pgbouncer
+  ports:
+    - name: pgbouncer
+      port: 6432
+      targetPort: pgbouncer
+{{- if gt (int $pgb.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "internradar.fullname" . }}-pgbouncer
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgbouncer
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "internradar.selector" . | nindent 6 }}
+      app.kubernetes.io/component: pgbouncer
+{{- end }}
+{{- end }}

@@ -155,9 +155,11 @@ def database_config(environ=os.environ):
             "PORT": environ.get("DB_PORT", "5432"),
             # Keep a worker's connection open between requests instead of opening a
             # new one (a new Postgres backend process) for every request (#70).
-            # Set DB_CONN_MAX_AGE=0 behind PgBouncer in session mode if needed.
             "CONN_MAX_AGE": int(environ.get("DB_CONN_MAX_AGE", "60")),
             "CONN_HEALTH_CHECKS": True,
+            # Behind PgBouncer in transaction mode (#71) a server-side cursor can land
+            # on another backend between fetches, so Django must not use them.
+            "DISABLE_SERVER_SIDE_CURSORS": _env_bool(environ, "DB_BEHIND_PGBOUNCER", False),
         }
     return {"ENGINE": engine, "NAME": environ.get("DB_NAME", ":memory:")}
 

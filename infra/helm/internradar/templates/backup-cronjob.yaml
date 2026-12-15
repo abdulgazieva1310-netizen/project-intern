@@ -1,0 +1,142 @@
+{{- if .Values.backup.enabled }}
+{{- $b := .Values.backup }}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$" $b.prefix) }}
+{{- fail (printf "backup.prefix %q: use lowercase path segments like db-backups, no leading or trailing slash, no .." $b.prefix) }}
+{{- end }}
+{{- if contains ".." $b.prefix }}
+{{- fail "backup.prefix must not contain .." }}
+{{- end }}
+{{- if and (hasPrefix "verify" $b.sslmode) (not .Values.database.caSecret.name) }}
+{{- fail "backup.sslmode verify-* needs database.caSecret.name (the provider's CA certificate)" }}
+{{- end }}
+{{- $prefix := printf "%s/%s" $b.prefix .Values.environment }}
+# Daily logical backup (#71): pg_dump in custom format, uploaded to S3-compatible
+# storage, old dumps pruned. This is on top of the managed database's own daily
+# backups, so a copy also lives outside the database provider.
+# Restore steps and the drill: docs/infra/backup-restore-drill.md.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "internradar.fullname" . }}-db-backup
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: db-backup
+spec:
+  schedule: {{ $b.schedule | quote }}
+  timeZone: {{ $b.timeZone | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: {{ $b.activeDeadlineSeconds }}
+      template:
+        metadata:
+          labels:
+            {{- include "internradar.selector" . | nindent 12 }}
+            app.kubernetes.io/component: db-backup
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # The dump goes straight to Postgres, not through PgBouncer. The row
+            # counts in the manifest are read in the same snapshot as the dump, so
+            # a restore can be checked against them without the original database.
+            - name: dump
+              image: {{ $b.postgresImage }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              env:
+                {{- include "internradar.dbEnv" . | nindent 16 }}
+                - { name: PGSSLMODE, value: {{ $b.sslmode | quote }} }
+                {{- if .Values.database.caSecret.name }}
+                - { name: PGSSLROOTCERT, value: /etc/db-ca/{{ .Values.database.caSecret.key }} }
+                {{- end }}
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  export PGPASSWORD="$DB_PASSWORD" PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGUSER="$DB_USER" PGDATABASE="$DB_NAME"
+                  cat > /backup/in-snapshot.sh <<'SH'
+                  set -eu
+                  pg_dump --snapshot "$SNAP" --format custom --no-owner --no-privileges --file /backup/internradar.dump
+                  psql -X -q -v ON_ERROR_STOP=1 -At > /backup/internradar.manifest <<SQL
+                  BEGIN ISOLATION LEVEL REPEATABLE READ;
+                  SET TRANSACTION SNAPSHOT '$SNAP';
+                  {{- .Files.Get "files/manifest.sql" | nindent 18 }}
+                  COMMIT;
+                  SQL
+                  touch /backup/snapshot.ok
+                  SH
+                  psql -X -v ON_ERROR_STOP=1 -q <<'SQL'
+                  BEGIN ISOLATION LEVEL REPEATABLE READ;
+                  SELECT pg_export_snapshot() AS snap \gset
+                  \setenv SNAP :snap
+                  \! sh /backup/in-snapshot.sh
+                  COMMIT;
+                  SQL
+                  test -f /backup/snapshot.ok
+                  pg_restore --list /backup/internradar.dump > /dev/null
+                  ls -l /backup/internradar.dump
+                  cat /backup/internradar.manifest
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                {{- if .Values.database.caSecret.name }}
+                - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+                {{- end }}
+          containers:
+            - name: upload
+              image: {{ $b.mcImage }}
+              securityContext:
+                {{- toYaml .Values.containerSecurityContext | nindent 16 }}
+              env:
+                {{- range list "BACKUP_S3_ENDPOINT" "BACKUP_S3_BUCKET" "BACKUP_S3_ACCESS_KEY_ID" "BACKUP_S3_SECRET_ACCESS_KEY" }}
+                - name: {{ . }}
+                  valueFrom:
+                    secretKeyRef: { name: {{ $.Values.secrets.existingSecret }}, key: {{ . }} }
+                {{- end }}
+                - { name: MC_CONFIG_DIR, value: /tmp/mc }
+                - { name: BACKUP_PREFIX, value: {{ $prefix | quote }} }
+                - { name: RETENTION_DAYS, value: {{ $b.retentionDays | quote }} }
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  case "$BACKUP_PREFIX" in
+                    ""|/*|*/|*..*|*//*) echo "bad BACKUP_PREFIX: '$BACKUP_PREFIX'" >&2; exit 1 ;;
+                  esac
+                  mc alias set backup "$BACKUP_S3_ENDPOINT" "$BACKUP_S3_ACCESS_KEY_ID" "$BACKUP_S3_SECRET_ACCESS_KEY" > /dev/null
+                  dest="backup/$BACKUP_S3_BUCKET/$BACKUP_PREFIX"
+                  name="internradar-$(date -u +%Y%m%dT%H%M%SZ)"
+                  mc cp /backup/internradar.manifest "$dest/$name.manifest"
+                  mc cp /backup/internradar.dump "$dest/$name.dump"
+                  # Prune only after the new dump is stored. A failed prune fails the
+                  # job (so the failed-job alert fires), but the new dump stays.
+                  if ! mc rm --recursive --force --older-than "${RETENTION_DAYS}d" "$dest/"; then
+                    echo "uploaded $name.dump, but pruning dumps older than ${RETENTION_DAYS}d failed" >&2
+                    exit 1
+                  fi
+                  mc ls "$dest/"
+          volumes:
+            - name: backup
+              emptyDir:
+                sizeLimit: {{ $b.scratchSize }}
+            - name: tmp
+              emptyDir: {}
+            {{- if .Values.database.caSecret.name }}
+            - name: db-ca
+              secret:
+                secretName: {{ .Values.database.caSecret.name }}
+                items:
+                  - { key: {{ .Values.database.caSecret.key }}, path: {{ .Values.database.caSecret.key }} }
+            {{- end }}
+{{- end }}

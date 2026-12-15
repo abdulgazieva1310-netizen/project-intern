@@ -42,3 +42,30 @@ kubectl get deploy,hpa,pdb,pods -n prod
 ```
 
 CI runs the first two on every PR (`.github/workflows/helm.yml`).
+
+## Connection pooling and backups (#71)
+
+- **PgBouncer** (`templates/pgbouncer.yaml`, on by default, 2 replicas and a PDB in prod).
+  The API and worker get `DB_HOST=<release>-pgbouncer`, `DB_PORT=6432` and
+  `DB_BEHIND_PGBOUNCER=true` (Django then turns off server-side cursors, which do not survive
+  transaction pooling). The migration job and the backup still connect directly.
+  Checked locally: the 25K load tier through PgBouncer in transaction mode with
+  `MAX_PREPARED_STATEMENTS=200`, 6 gunicorn workers and 2 Celery processes: 7,253 requests,
+  0% errors, p95 69 ms, and the whole run used 5 real Postgres connections.
+- **Connection budget**: each PgBouncer pod opens at most `defaultPoolSize + reservePoolSize`
+  server connections (also enforced with `MAX_DB_CONNECTIONS`). The chart fails to render if
+  `replicas x that` is more than `database.maxConnections - database.reservedConnections`.
+  The defaults fit the smallest DigitalOcean plan (22 connections: 2 x 10, 2 kept for the
+  migration job and the backup). Set `database.maxConnections` and `config.DB_PORT` from the
+  provider's page and connection string once the cloud is chosen.
+- **TLS and secrets**: PgBouncer and the backup use `sslmode=verify-full` against the CA in the
+  `database.caSecret` Secret (download it from the provider). Both pods get only the keys they
+  need (`DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`; the uploader only `BACKUP_S3_*`), not
+  the whole app Secret.
+- **Shutdown**: a 10 s `preStop` lets the Service drop the pod first, then PgBouncer waits for
+  clients to finish (90 s grace).
+- **Backups** (`templates/backup-cronjob.yaml`): daily `pg_dump` to S3-compatible storage,
+  14 days kept. Each dump has a `.manifest` with row counts, index count and the last
+  migration, read in the same snapshot as the dump, so a restore can be checked even when the
+  original database is gone. A failed prune fails the job (the new dump is kept). The Secret needs the `BACKUP_S3_*` keys. Drill and restore steps:
+  `docs/infra/backup-restore-drill.md`.
