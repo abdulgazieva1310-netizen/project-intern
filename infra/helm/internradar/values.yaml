@@ -109,8 +109,10 @@ migrations:
   enabled: true
   backoffLimit: 1
   activeDeadlineSeconds: 600
+  # A short Job: a small CPU request lets it schedule on a full single node
+  # (it ran Pending for 10 min on 15 Dec); the limit still lets it burst.
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
+    requests: { cpu: 10m, memory: 256Mi }
     limits: { cpu: 500m, memory: 512Mi }
 
 ingress:
