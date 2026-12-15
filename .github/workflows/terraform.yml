@@ -146,6 +146,20 @@ jobs:
           done
           kubectl get pods,ingress,certificate -A
 
+      - name: Cluster state on failure
+        if: failure() && github.event.inputs.action == 'bootstrap'
+        run: |
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          kubectl get nodes -o wide || exit 0
+          kubectl get pods -A -o wide
+          kubectl get hpa,pdb -A
+          kubectl describe node | sed -n '/Allocated resources/,/Events/p'
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
+          for ns in dev prod; do
+            kubectl -n "$ns" get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}' \
+              | head -3 | xargs -r -I{} sh -c "echo '--- $ns/{}'; kubectl -n $ns describe pod {} | tail -20; kubectl -n $ns logs {} --all-containers --tail=40 || true"
+          done
+
       - name: Remove the short-lived S3 key
         if: always() && env.S3_KEY_ID != ''
         run: yc iam access-key delete --id "$S3_KEY_ID" || true
