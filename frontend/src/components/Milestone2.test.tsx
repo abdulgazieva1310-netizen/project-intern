@@ -537,6 +537,7 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
 
   it("renders recipient-scoped notifications with error retry, read/unread toggle, and filter tabs", async () => {
     let failInitial = true;
+    let failPatchOnce = true;
     const notifications: Array<{
       id: number;
       event_type: string;
@@ -598,6 +599,10 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       }
       if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-notif-ui" });
       if (url === "/api/notifications/101/" && init?.method === "PATCH") {
+        if (failPatchOnce) {
+          failPatchOnce = false;
+          return jsonResponse({ detail: "Temporary toggle failure." }, 503);
+        }
         const parsed = JSON.parse(String(init.body)) as { is_read: boolean };
         notifications[0] = {
           ...notifications[0],
@@ -621,6 +626,8 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(screen.getByText("Application submitted")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /mark as read: interview invitation/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary toggle failure/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: /mark as unread: interview invitation/i }),

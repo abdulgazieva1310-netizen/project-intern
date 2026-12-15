@@ -107,11 +107,29 @@ function CandidateApplicationsContent() {
     return () => controller.abort();
   }, [fetchWorkspace]);
 
+  const selectTab = useCallback(
+    (nextTab: CandidateTab) => {
+      setTab(nextTab);
+      if (searchParams.has("tab")) {
+        const nextParams = new URLSearchParams(searchParams);
+        if (nextTab === "interviews") {
+          nextParams.set("tab", "interviews");
+        } else {
+          nextParams.delete("tab");
+        }
+        setSearchParams(nextParams, { replace: true });
+      }
+    },
+    [searchParams, setSearchParams],
+  );
+
   useEffect(() => {
-    if (requestedTab) {
-      setTab(requestedTab);
+    if (requestedTab === "interviews") {
+      setTab("interviews");
+    } else if (searchParams.get("tab") === "applications") {
+      setTab("applications");
     }
-  }, [requestedTab]);
+  }, [requestedTab, searchParams]);
 
   useEffect(() => {
     setApplyVacancy(null);
@@ -289,7 +307,7 @@ function CandidateApplicationsContent() {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setTab("applications");
+                selectTab("applications");
                 toggleHistory(submittedConfirmation.id);
               }}
             >
@@ -425,7 +443,7 @@ function CandidateApplicationsContent() {
           role="tab"
           aria-selected={tab === "applications"}
           className={`workspace-tab${tab === "applications" ? " is-active" : ""}`}
-          onClick={() => setTab("applications")}
+          onClick={() => selectTab("applications")}
         >
           Applications ({applicationList.count})
         </button>
@@ -434,7 +452,7 @@ function CandidateApplicationsContent() {
           role="tab"
           aria-selected={tab === "interviews"}
           className={`workspace-tab${tab === "interviews" ? " is-active" : ""}`}
-          onClick={() => setTab("interviews")}
+          onClick={() => selectTab("interviews")}
         >
           Interviews ({interviewList.count})
           {pendingInterviews > 0 && (

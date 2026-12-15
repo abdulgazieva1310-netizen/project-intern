@@ -151,10 +151,14 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
       await test.step("4. Vacancy detail shows AI transparency notice, survives fit error, shows loading/busy state on retry, and runs rule-based match", async () => {
         await expect(page.getByText(/what data is used/i)).toBeVisible();
 
-        let matchPhase: "fail" | "delay" | "pass" = "fail";
+        let matchPhase: "fail" | "hold" | "pass" = "fail";
+        let releaseMatch!: () => void;
+        const matchGate = new Promise<void>((resolve) => {
+          releaseMatch = resolve;
+        });
         await page.route("**/api/candidate/vacancies/*/match/", async (route) => {
           if (matchPhase === "fail") {
-            matchPhase = "delay";
+            matchPhase = "hold";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
@@ -162,9 +166,9 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
             });
             return;
           }
-          if (matchPhase === "delay") {
+          if (matchPhase === "hold") {
             matchPhase = "pass";
-            await new Promise((resolve) => setTimeout(resolve, 350));
+            await matchGate;
           }
           await route.continue();
         });
@@ -181,6 +185,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
           "aria-busy",
           "true",
         );
+        releaseMatch();
 
         await expect(page.getByText(/rule-based/i)).toBeVisible();
         await page.unroute("**/api/candidate/vacancies/*/match/");
@@ -287,10 +292,14 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
 
         // Verify in-flight duplicate-submission prevention (disabled + aria-busy) while POST is pending
         let postAttempts = 0;
+        let releaseSubmit!: () => void;
+        const submitGate = new Promise<void>((resolve) => {
+          releaseSubmit = resolve;
+        });
         await page.route("**/api/candidate/applications/", async (route) => {
           if (route.request().method() === "POST") {
             postAttempts += 1;
-            await new Promise((resolve) => setTimeout(resolve, 350));
+            await submitGate;
           }
           await route.continue();
         });
@@ -305,6 +314,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         await submitBtn.click();
         await expect(submitBtn).toBeDisabled();
         await expect(submitBtn).toHaveAttribute("aria-busy", "true");
+        releaseSubmit();
         const createdApp = (await (await createAppPromise).json()) as { id: number; status: string };
         await page.unroute("**/api/candidate/applications/");
         expect(postAttempts).toBe(1);

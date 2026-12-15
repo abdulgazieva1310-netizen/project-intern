@@ -286,10 +286,14 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         expect((await cvDownload.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
 
         // Employer applicant filter error retains selected vacancy and shows loading state on Retry
-        let filterPhase: "fail" | "delay" | "pass" = "fail";
+        let filterPhase: "fail" | "hold" | "pass" = "fail";
+        let releaseFilter!: () => void;
+        const filterGate = new Promise<void>((resolve) => {
+          releaseFilter = resolve;
+        });
         await empPage.route(`**/api/employer/companies/${companyAId}/applications/?*`, async (route) => {
           if (filterPhase === "fail") {
-            filterPhase = "delay";
+            filterPhase = "hold";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
@@ -297,9 +301,9 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
             });
             return;
           }
-          if (filterPhase === "delay") {
+          if (filterPhase === "hold") {
             filterPhase = "pass";
-            await new Promise((resolve) => setTimeout(resolve, 350));
+            await filterGate;
           }
           await route.continue();
         });
@@ -309,6 +313,7 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         await expect(
           empPage.getByRole("progressbar", { name: /loading employer workspace/i }),
         ).toBeVisible();
+        releaseFilter();
         await expect(empPage.getByLabel("Vacancy")).toHaveValue(String(vacancyId));
         await empPage.unroute(`**/api/employer/companies/${companyAId}/applications/?*`);
 
@@ -446,6 +451,19 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         await expect(readCard).toBeVisible();
         await readCard.getByRole("button", { name: /mark as unread/i }).click();
         await expect(almatyPage.getByText(/no read notifications yet/i)).toBeVisible();
+
+        // Deep-link from an interview notification opens /candidate/applications on the Interviews tab
+        await almatyPage.getByRole("button", { name: "View all notifications" }).click();
+        await almatyPage
+          .locator('li[data-event-type="interview_invitation"]')
+          .first()
+          .getByRole("link", { name: /view interview/i })
+          .click();
+        await expect(almatyPage).toHaveURL(/\/candidate\/applications\?tab=interviews$/);
+        await expect(almatyPage.getByRole("tab", { name: /interviews/i })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
 
         // Admin summary endpoint works without exposing private candidate profiles or CVs
         const adminDashResp = await apiWithSession(adminContext, "GET", "/api/admin/dashboard/summary/");

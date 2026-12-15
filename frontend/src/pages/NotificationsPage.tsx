@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { BellIcon } from "../components/Icons.tsx";
 import { LoadMore, usePagedList } from "../components/LoadMore.tsx";
@@ -31,35 +31,39 @@ function NotificationsContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [failedToggle, setFailedToggle] = useState<NotificationItem | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
   const [announcement, setAnnouncement] = useState("");
+  const activeFetchRef = useRef<AbortController | null>(null);
 
   const notificationList = usePagedList<NotificationItem>();
   const { results: items, count, next, replace, append, update } = notificationList;
 
-  const fetchNotifications = useCallback(
-    async (signal?: AbortSignal) => {
-      setLoading(true);
-      setLoadError(null);
-      setActionError(null);
-      try {
-        const page = await loadNotifications({ page: 1, filter, signal });
-        if (signal?.aborted) return;
-        replace(page);
-      } catch (reason) {
-        if (reason instanceof DOMException && reason.name === "AbortError") return;
-        setLoadError(formatApiError(reason, "Could not load your notifications."));
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [filter, replace],
-  );
+  const fetchNotifications = useCallback(async () => {
+    activeFetchRef.current?.abort();
+    const controller = new AbortController();
+    activeFetchRef.current = controller;
+    setLoading(true);
+    setLoadError(null);
+    setActionError(null);
+    setFailedToggle(null);
+    try {
+      const page = await loadNotifications({ page: 1, filter, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      replace(page);
+    } catch (reason) {
+      if (reason instanceof DOMException && reason.name === "AbortError") return;
+      setLoadError(formatApiError(reason, "Could not load your notifications."));
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, [filter, replace]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchNotifications(controller.signal);
-    return () => controller.abort();
+    void fetchNotifications();
+    return () => {
+      activeFetchRef.current?.abort();
+    };
   }, [fetchNotifications]);
 
   const handleToggleRead = async (item: NotificationItem) => {
@@ -67,28 +71,27 @@ function NotificationsContent() {
     const nextRead = !item.is_read;
     setUpdatingId(item.id);
     setActionError(null);
+    setFailedToggle(null);
     try {
       const updated = await setNotificationReadState(item.id, nextRead);
       if (filter === "all") {
         update(item.id, updated);
+      } else if (next != null) {
+        await fetchNotifications();
       } else {
-        const remaining = items.filter((entry) => entry.id !== item.id);
-        if (remaining.length === 0 && next != null) {
-          void fetchNotifications();
-        } else {
-          replace({
-            count: Math.max(0, count - 1),
-            page: 1,
-            page_size: 20,
-            next,
-            previous: null,
-            results: remaining,
-          });
-        }
+        replace({
+          count: Math.max(0, count - 1),
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: items.filter((entry) => entry.id !== item.id),
+        });
       }
       const title = formatNotificationTitle(item.event_type);
       setAnnouncement(`${title} marked as ${nextRead ? "read" : "unread"}.`);
     } catch (reason) {
+      setFailedToggle(item);
       setActionError(formatApiError(reason, "Could not update notification read state."));
     } finally {
       setUpdatingId(null);
@@ -174,7 +177,11 @@ function NotificationsContent() {
       </div>
 
       {actionError && (
-        <ErrorBanner title="Could not update notification" message={actionError} />
+        <ErrorBanner
+          title="Could not update notification"
+          message={actionError}
+          onRetry={failedToggle ? () => handleToggleRead(failedToggle) : undefined}
+        />
       )}
 
       {loading ? (
