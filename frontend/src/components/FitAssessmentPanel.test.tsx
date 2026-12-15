@@ -629,8 +629,9 @@ describe("FitAssessmentPanel (#78 audit integration)", () => {
     expect(screen.getByText(/33% supported/i)).toBeInTheDocument();
   });
 
-  it("refreshes CV list and clears selection when a selected CV returns 404", async () => {
+  it("clears a prior result and refreshes the vault when its CV becomes unavailable", async () => {
     let docCalls = 0;
+    let matchCalls = 0;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/candidate/documents/") {
@@ -643,6 +644,19 @@ describe("FitAssessmentPanel (#78 audit integration)", () => {
       }
       if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-404" });
       if (url === "/api/candidate/vacancies/11/match/") {
+        matchCalls += 1;
+        if (matchCalls === 1) {
+          return jsonResponse({
+            assessment_mode: "cv_evidence",
+            assessment_status: "complete",
+            match_level: "strong",
+            matched_skills: ["Python"],
+            skill_gaps: [],
+            explanation: "Evidence from the previous CV assessment.",
+            source: "ai",
+            notice: "Advisory.",
+          });
+        }
         return jsonResponse({ detail: "Not found." }, 404);
       }
       return jsonResponse({ detail: "Not found" }, 404);
@@ -653,14 +667,21 @@ describe("FitAssessmentPanel (#78 audit integration)", () => {
     const select = (await screen.findByLabelText(/cv for this assessment/i)) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("601"));
 
-    fireEvent.click(
-      screen.getByLabelText(/i consent to analyze the selected cv for this request/i),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /assess selected cv/i }));
+    const consent = screen.getByLabelText(/i consent to analyze the selected cv for this request/i);
+    const assess = screen.getByRole("button", { name: /assess selected cv/i });
+    fireEvent.click(consent);
+    fireEvent.click(assess);
+    expect(await screen.findByText("CV: deleted-elsewhere.pdf")).toBeInTheDocument();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/not found/i);
+    fireEvent.click(consent);
+    fireEvent.click(assess);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/selected cv is unavailable/i);
     await waitFor(() => expect(docCalls).toBe(2));
     expect(select.value).toBe("");
+    expect(consent).not.toBeChecked();
+    expect(assess).toBeDisabled();
+    expect(screen.queryByText(/previous cv assessment/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("CV: deleted-elsewhere.pdf")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /candidate profile/i })).toHaveAttribute(
       "href",
       "/candidate/profile",

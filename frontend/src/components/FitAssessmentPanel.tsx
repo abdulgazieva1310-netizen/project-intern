@@ -236,7 +236,7 @@ function ScopedFitAssessmentPanel({
   const cvValidationId = `${idPrefix}-fit-cv-validation`;
 
   const [result, setResult] = useState<FitAssessmentResult | null>(null);
-  const [assessedDocumentName, setAssessedDocumentName] = useState<string | null>(null);
+  const [assessedDocument, setAssessedDocument] = useState<CandidateDocument | null>(null);
   const [loading, setLoading] = useState(false);
   const [pendingMode, setPendingMode] = useState<"profile_skills" | "cv_evidence" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -345,7 +345,7 @@ function ScopedFitAssessmentPanel({
       );
       if (controller.signal.aborted) return;
       setResult(response);
-      setAssessedDocumentName(mode === "cv_evidence" ? (selectedDocument?.filename ?? null) : null);
+      setAssessedDocument(selectedDocument);
       const nextSummary = computeFitSummary(response);
       if (nextSummary.isInsufficientEvidence) {
         setStatusAnnouncement("CV assessment complete: no qualification conclusions were made.");
@@ -365,13 +365,13 @@ function ScopedFitAssessmentPanel({
     } catch (reason: unknown) {
       if (controller.signal.aborted || isAbortError(reason)) return;
       if (mode === "cv_evidence" && reason instanceof ApiError && reason.isNotFound) {
+        if (assessedDocument?.id === cvDocumentId) {
+          setResult(null);
+          setAssessedDocument(null);
+        }
         updateSelectedDocumentId("");
-        setFailedAttempt(null);
         setError(
-          formatApiError(
-            reason,
-            "The selected CV could not be found. Your CV list has been refreshed.",
-          ),
+          "The selected CV is unavailable for this vacancy. Choose an available CV and confirm consent again.",
         );
         void fetchDocuments();
         return;
@@ -401,7 +401,7 @@ function ScopedFitAssessmentPanel({
     setError(null);
     setFailedAttempt(null);
     setValidationError(null);
-    setAssessedDocumentName(null);
+    setAssessedDocument(null);
     setResult(createDevMockEvidenceAssessment(vacancy));
     setStatusAnnouncement("Development mock evidence preview loaded.");
   };
@@ -668,9 +668,9 @@ function ScopedFitAssessmentPanel({
                       : `${summary.matchedCount} matched · ${summary.gapCount} ${summary.gapCount === 1 ? "gap" : "gaps"}${summary.uncertainCount > 0 ? ` · ${summary.uncertainCount} uncertain` : ""}`}
                   </span>
                 )}
-                {assessedDocumentName && summary.isCvEvidence && (
+                {assessedDocument && summary.isCvEvidence && (
                   <span className="text-sm muted fit-assessed-doc">
-                    CV: {assessedDocumentName}
+                    CV: {assessedDocument.filename}
                   </span>
                 )}
               </div>
