@@ -89,3 +89,22 @@ groups:
           - refId: C
             datasourceUid: __expr__
             model: { type: threshold, expression: A, conditions: [{ evaluator: { type: lt, params: [1] } }] }
+      - uid: internradar-ai-degraded
+        title: AI matching degraded (provider failing)
+        condition: C
+        for: 30s
+        noDataState: OK
+        labels: { severity: warning }
+        annotations:
+          summary: "More than half of the OpenAI calls fall back to rule-based matching"
+          description: "Users still get a rule-based match. Check the provider status and the 'External providers' panel. Runbook: docs/infra/RUNBOOKS.md#ai-provider-down"
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model:
+              expr: (sum(rate(internradar_provider_calls_total{provider="openai",outcome="fallback"}[1m])) or vector(0)) / clamp_min(sum(rate(internradar_provider_calls_total{provider="openai"}[1m])), 1e-9)
+              instant: true
+          - refId: C
+            datasourceUid: __expr__
+            model: { type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0.5] } }] }

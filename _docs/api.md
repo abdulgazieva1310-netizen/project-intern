@@ -37,21 +37,25 @@ and response shapes for the core routes and shared error responses.
 
 ## Core route groups
 
-- Auth: `/api/auth/*`
-- Public vacancies and search: `/api/vacancies/`, `/api/vacancies/{id}/`
+- Meta & Auth: `/api/openapi.json`, `/api/health/`, `/api/auth/*`
+- Public companies & vacancies: `/api/companies/`, `/api/companies/{company_id}/`,
+  `/api/vacancies/`, `/api/vacancies/{vacancy_id}/`
 - Candidate profile and documents: `/api/candidate/profile/` (`GET`, `PATCH`),
-  `/api/candidate/documents/`
+  `/api/candidate/documents/` (`GET`, `POST`), `/api/candidate/documents/{document_id}/` (`GET`, `DELETE`)
 - Candidate–vacancy advisory matching:
   `POST /api/candidate/vacancies/{vacancy_id}/match/` (session + CSRF,
   candidate role, throttled)
 - Candidate applications and saved vacancies: `/api/candidate/applications/`,
-  `/api/candidate/favorites/`
+  `/api/candidate/applications/{application_id}/`, `/api/candidate/favorites/` (`GET`, `POST`),
+  `/api/candidate/favorites/{vacancy_id}/` (`DELETE`)
 - Saved search criteria: `/api/candidate/saved-searches/` (candidate-owned CRUD;
   each response includes a `search_url` that can be reapplied to public search)
-- Employer company, vacancy, application, and interview routes:
-  `/api/employer/companies/`
-- Interviews and notifications: `/api/interviews/`, `/api/notifications/`
-- Admin moderation queues: `/api/admin/`
+- Employer company, membership, verification, vacancy, application, and interview routes:
+  `/api/employer/companies/*`
+- Interviews and notifications: `/api/interviews/*`, `/api/notifications/` (`GET`),
+  `/api/notifications/{notification_id}/` (`PATCH`)
+- Admin verification, moderation queues, and read-only dashboard: `/api/admin/*`
+- Historical external calendar sync (Post-MVP deferred): `/api/calendar/*`
 
 ### Candidate saved searches
 
@@ -91,6 +95,8 @@ The dashboard responses exclude candidate profile fields and CV metadata or
 contents. List endpoints use the shared `page` and `page_size` parameters and
 pagination envelope above.
 
-The OpenAPI path list is maintained alongside `config/urls.py`; update it when
-an MVP route or its request/response contract changes. The search-specific
+The OpenAPI path list covers every routed `/api/` endpoint in `config/urls.py`;
+update `config/api_schema.py`, run `uv run python manage.py export_openapi`, and
+regenerate `frontend/src/services/openapi.generated.ts` (`npm run generate:api-types`)
+whenever a route or its request/response contract changes. The search-specific
 filter semantics are documented in [public vacancy search](./public-vacancy-search.md).

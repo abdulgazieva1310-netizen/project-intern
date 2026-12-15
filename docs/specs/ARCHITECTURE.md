@@ -1,28 +1,29 @@
 # InternRadar Architecture
 
-> **Status:** Aligned with the current Django + DRF backend repository, container/Helm deployment artifacts, and approved MVP scope in [PRD.md](./PRD.md) (reconciled with issue #40).
+> **Status:** Aligned with the Django + DRF backend, the in-repo React + Vite browser client (`frontend/`), the Playwright E2E suite (`e2e/`), container/Helm deployment artifacts, and approved MVP scope in [PRD.md](./PRD.md) (reconciled with issue #40).
 >
 > **Related specs:** [PRD.md](./PRD.md) · [DATA_MODEL.md](./DATA_MODEL.md) · [Architecture Decision Records](../adr/README.md) · [API Notes](../../_docs/api.md) · [Operations Guide](../../_docs/operations.md)
 
 ## 1. Purpose and scope
 
-This document describes the technical architecture of InternRadar, mapping implemented backend components, planned MVP capabilities, and deferred post-MVP integrations to concrete modules and runtime boundaries.
+This document describes the technical architecture of InternRadar, mapping implemented full-stack and backend components, planned MVP capabilities, and deferred post-MVP integrations to concrete modules and runtime boundaries.
 
-InternRadar is built as a **modular Django + Django REST Framework backend** paired with **Celery background workers** and a **separately maintained browser client** (planned in #58/#27, not stored in this repository). Every authorization, ownership, validation, and external-provider boundary is enforced server-side.
+InternRadar is built as a **modular Django + Django REST Framework backend** paired with **Celery background workers** and an **in-repository React + TypeScript + Vite browser client** (`frontend/`, built without Lovable in #58/#27). Every authorization, ownership, validation, and external-provider boundary is enforced server-side.
 
 ## 2. Technology stack and component status
 
 | Concern | Technology | Responsibility | Status |
 |---|---|---|---|
-| **Web client** | Browser SPA (separate repo, without Lovable) | Public search, candidate/employer/admin interfaces | **Planned (MVP)** (#58, #27) |
+| **Web client** | React 19, TypeScript, Vite (`frontend/`, without Lovable) | Public search, candidate/employer/admin workspaces, notifications UI, generated OpenAPI types | **Implemented (MVP)** (#58, #27) |
+| **Browser E2E** | Playwright (`e2e/`) against Compose + Nginx stack | Full-stack candidate, employer, admin, synthetic ATS, responsive, and workspace accessibility journeys | **Implemented (MVP)** (#63, #58) |
 | **API service** | Python 3.13+, Django 5.2+, Django REST Framework, Gunicorn | Domain rules, session + CSRF auth, RBAC/ownership checks, REST endpoints, OpenAPI schema | **Implemented (Backend API)** |
 | **Relational database** | PostgreSQL 16 (`psycopg[binary]`); SQLite fallback for local tests | Authoritative state for all domain entities, constraints, audit trails, and delivery state | **Implemented** |
 | **Broker & shared cache** | Redis 7 | Celery task broker/result backend (DB 0/1) and shared DRF `ScopedRateThrottle` cache (DB 2; `LocMemCache` locally) | **Implemented** |
-| **Background processing** | Celery worker + Celery Beat | Async Resend email delivery, hourly vacancy expiration, daily deadline reminders, planned ATS ingestion | **Implemented** (ATS tasks **Planned (MVP)** #60) |
+| **Background processing** | Celery worker + Celery Beat | Async Resend email delivery, hourly vacancy expiration, daily deadline reminders, opt-in ATS ingestion | **Implemented** (fixture-tested #60) |
 | **Private document storage** | S3-compatible object storage (MinIO in local Compose) | Private CV and supporting document bytes accessed via stdlib AWS SigV4 client | **Implemented** |
 | **Transactional email** | Resend HTTP API (`config/emailing.py`) | Account verification/recovery, application, interview, and deadline reminder emails | **Implemented (MVP)** |
 | **AI matching / analysis** | OpenAI Responses API (`domain/skills_matching.py`) | Strict-schema advisory skill matching with deterministic rule-based fallback; evolving to evidence-backed CV analysis | **Implemented baseline** · **Planned MVP extension** (#78) |
-| **ATS vacancy sources** | Public ATS APIs (Greenhouse/Lever/Workable) & career pages | Permitted entry-level IT vacancy ingestion, deduplication, and field extraction | **Planned (MVP)** (#60; R1 delivery blocker) |
+| **ATS vacancy sources** | Greenhouse and Lever JSON boards | Permitted entry-level IT vacancy ingestion, deduplication, and field extraction | **Fixture-tested** (#60, live permission and R1 pending) |
 | **External calendar sync** | Google Calendar API & Microsoft Graph OAuth | Syncing internal interviews to external user calendars with Fernet-encrypted refresh tokens | **Implemented (historical #24/#25)** · **Post-MVP (Deferred)** |
 | **Container & K8s delivery** | Multi-stage `Dockerfile`, Docker Compose, Helm chart (`infra/helm/internradar`) | Local dev stack, Trivy-scanned GHCR image, dev/prod Kubernetes deployment with HPA/PDB/migration hook | **Implemented** |
 
@@ -32,7 +33,7 @@ See [ADRs 0001–0008](../adr/README.md) for the rationale and trade-offs behind
 
 ```mermaid
 flowchart LR
-    Browser["Candidate, employer, or admin browser"] --> Web["Separate Web Client (Planned MVP #58)"]
+    Browser["Candidate, employer, or admin browser"] --> Web["React Web Client (frontend/)"]
     Web -->|"HTTPS + Session Cookie + CSRF"| API["Django REST API (Gunicorn)"]
     API --> DB[("PostgreSQL 16")]
     API -->|"AWS SigV4 (private bucket)"| Files["S3 / MinIO Object Storage"]
@@ -43,7 +44,7 @@ flowchart LR
     Worker --> DB
     Worker -->|"Transactional email"| Resend["Resend API"]
     API -->|"Structured JSON, store=false"| OpenAI["OpenAI Responses API"]
-    Worker -.->|"Planned MVP (#60)"| ATS["Permitted ATS APIs / Career Pages"]
+    Worker -.->|"Opt-in (#60)"| ATS["Permitted ATS APIs"]
     Worker -.->|"Post-MVP / Historical (#24, #25)"| ExtCal["Google Calendar & Microsoft Graph"]
 ```
 
@@ -54,14 +55,16 @@ Key architectural boundaries:
 
 ## 4. Codebase module structure
 
-The backend uses two Python packages — `config/` (project wiring, middleware, security, OpenAPI schema, email adapter) and `domain/` (models, permissions, feature API modules, services, Celery tasks) — keeping modules cleanly separated by domain responsibility inside a single deployable unit.
+The repository houses two backend Python packages — `config/` (project wiring, middleware, security, OpenAPI schema, email adapter) and `domain/` (models, permissions, feature API modules, services, Celery tasks) — alongside `frontend/` (the React + Vite browser client and generated OpenAPI contract types) and `e2e/` (Playwright end-to-end tests).
 
 | Package / Module | Responsibility | Status |
 |---|---|---|
+| `frontend/` | React + TypeScript + Vite SPA, `scripts/generate-openapi-types.mjs` (`openapi.generated.ts`), Vitest component/service suite | Implemented (#58, #27) |
+| `e2e/` | Playwright E2E specs, Nginx same-origin proxy config (`compose.e2e.yaml`), synthetic `@e2e.internradar.invalid` fixtures | Implemented (#63, #58) |
 | `config/settings.py` | Environment-driven config, fail-fast production security guards (`security_settings`), DB/Redis/S3/Celery Beat setup, DRF throttle rates | Implemented |
 | `config/middleware.py` | `AllowedOriginMiddleware` — exact-origin CORS enforcement tied to `CSRF_TRUSTED_ORIGINS` | Implemented |
 | `config/views.py`, `domain/authentication.py`, `domain/account_tokens.py` | Health check, OpenAPI JSON serving, CSRF bootstrap, registration, sign-in/out, email verification, password reset (`AccountActionToken`) | Implemented |
-| `config/api_schema.py`, `domain/management/commands/export_openapi.py` | Maintained OpenAPI 3.1 schema and `openapi.yaml` export/drift checker (reconciliation tracked in #79) | Implemented (reconciliation in #79) |
+| `config/api_schema.py`, `domain/management/commands/export_openapi.py` | Maintained OpenAPI 3.1 schema covering all routed `/api/` endpoints, `openapi.yaml` export/drift checker, and contract tests | Implemented (#79, #58) |
 | `config/emailing.py`, `domain/tasks.py` | Resend HTTP client, idempotent `EmailDelivery` queueing (`transaction.on_commit`), Celery retry task, Beat tasks (`expire_vacancies`, `queue_vacancy_deadline_reminders`) | Implemented |
 | `domain/models.py` | 19 relational models with database constraints, indexes, and immutability guards (see [DATA_MODEL.md](./DATA_MODEL.md)) | Implemented |
 | `domain/permissions.py` | Reusable DRF permissions: `IsCandidate`, `IsEmployer`, `IsAdministrator`, `IsCompanyMember`, `IsCandidateOwner`, `IsPrivateRecordOwner` | Implemented |
@@ -73,9 +76,10 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 | `domain/application_api.py`, `domain/employer_application_api.py` | Application submission, duplicate protection, immutable status history, employer review, authorized CV streaming | Implemented |
 | `domain/interview_api.py`, `domain/notification_api.py` | Timezone-aware internal interview scheduling, candidate accept/decline, cancellation, recipient-scoped notifications | Implemented |
 | `domain/matching_api.py`, `domain/skills_matching.py` | Privacy-minimized skill matching via OpenAI Responses API + deterministic fallback; planned extension to CV evidence in #78 | Implemented baseline / Planned #78 |
+| `domain/http_resilience.py` | Shared outbound HTTP resilience helper: per-provider timeouts, bounded full-jitter exponential backoff, Redis-backed circuit breakers (`CACHES["default"]`), custom opener and byte-cap support | Implemented (#62) |
 | `domain/admin_dashboard_api.py` | Read-only admin counts and paginated user/employer/vacancy summaries | Implemented |
 | `domain/calendar_api.py`, `domain/google_calendar.py`, `domain/microsoft_calendar.py` | OAuth connect/callback/disconnect/retry, Fernet credential encryption, idempotent event sync | Implemented (historical) / Post-MVP |
-| *Planned: ATS ingestion module* | `VacancySource` model, Celery ingestion, robots.txt compliance, deduplication, structured extraction | Planned (MVP — #60) |
+| `domain/ats.py`, `domain/ats_extraction.py` | `VacancySource` model, Celery ingestion, robots.txt compliance, deduplication, structured extraction | Fixture-tested (#60) |
 
 ## 5. Core workflows
 
@@ -85,9 +89,10 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 3. Public search (`GET /api/vacancies/`) exposes only `approved` vacancies whose company is verified and approved and whose `application_deadline` is null or `>= today`.
 4. Celery Beat runs `domain.expire_vacancies` hourly (marking past-deadline approved vacancies `expired` while preserving applications) and `domain.queue_vacancy_deadline_reminders` daily at 09:00 UTC (emailing vacancy creators at configured `VACANCY_REMINDER_DAYS`, default `7, 3, 1`).
 
-### 5.2 ATS vacancy ingestion (Planned MVP — #60)
-1. A scheduled Celery task will fetch listings from permitted ATS APIs and company career pages while respecting `robots.txt`, timeouts, and bounded retries.
-2. Listings will be filtered to entry-level IT roles, parsed into structured fields, deduplicated by source URL, and attributed to their original source URL.
+### 5.2 ATS vacancy ingestion (#60)
+
+1. Beat schedules approved Greenhouse and Lever feeds every six hours when enabled. Each worker checks source permission, company eligibility, the exact provider host and robots rules before downloading a bounded snapshot.
+2. Normalization and extraction run outside the transaction. The worker locks the source and discards stale results if the configuration or last successful fetch changed. New, changed and reappearing listings require moderation. Public search exposes the canonical link and timestamp. See [operating limits and permission checklist](./ATS.md).
 3. **Unresolved boundary (Engineering Review R1):** The existing `Application` workflow assumes an InternRadar company with active employer members. Until a permitted ATS provider and participating employer are confirmed (#60), imported vacancies do **not** have a verified external application delivery path.
 
 ### 5.3 Private CV storage and application flow (Implemented)
@@ -106,18 +111,33 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 2. **Post-MVP (Historical implementation preserved):** `Interview.save()` also hooks `schedule_interview_sync(...)` for active `CalendarConnection` records. Google Calendar and Microsoft Graph OAuth flows, Fernet-encrypted credentials (`CalendarConnection.encrypted_credentials`), `CalendarEventLink` mappings, and Celery sync tasks remain in the codebase from closed #24 and #25, but external calendar sync is deferred from the MVP release (#40).
 
 ### 5.6 AI skills matching and planned CV evidence analysis
-1. **Implemented baseline (`domain/matching_api.py`, `domain/skills_matching.py`):** Sends only cleaned candidate skill labels and vacancy `required_skills` (no personal profile fields or CV bytes) to OpenAI's Responses API (`POST https://api.openai.com/v1/responses`, `store: false`, strict JSON schema, 20 s timeout). Responses are strictly validated so every required skill appears in exactly one of `matched_skills` or `skill_gaps`, and the explanation is grounded deterministically. Any missing key, refusal, HTTP/network error, or schema violation falls back transparently to `_fallback` (`source="rule_based"`).
+1. **Implemented baseline (`domain/matching_api.py`, `domain/skills_matching.py`):** Sends only cleaned candidate skill labels and vacancy `required_skills` (no personal profile fields or CV bytes) to OpenAI's Responses API (`POST https://api.openai.com/v1/responses`, `store: false`, strict JSON schema) via `domain/http_resilience.py` (`12s` timeout/budget, `1` attempt — retries disabled because OpenAI Responses `POST` has no `Idempotency-Key` and returns `429` for non-transient `insufficient_quota`, plus Redis circuit breaker). Responses are strictly validated so every required skill appears in exactly one of `matched_skills` or `skill_gaps`, and the explanation is grounded deterministically. Any missing key, refusal, HTTP/network/truncation error, open circuit, or schema violation falls back transparently to `_fallback` (`source="rule_based"`).
 2. **Planned MVP extension (#78):** Extend matching to extract/cite verifiable CV and vacancy evidence, separate mandatory from preferred (or unknown) requirements, enforce explicit candidate data-use notice/consent, and evaluate accuracy on synthetic and consented datasets (#55).
+
+### 5.7 External provider resilience (`domain/http_resilience.py`, #62)
+All implemented external HTTP provider clients route through `domain/http_resilience.py` (`resilient_urlopen`) so failures stay bounded across Gunicorn web workers and Celery workers:
+
+- **Timeouts, end-to-end budgets, & jittered retries:** Each provider enforces both a per-attempt socket `timeout` and an end-to-end `total_timeout` budget (`<= 20s` across all defaults) that clamps subsequent attempt timeouts, aborts retries before exceeding the deadline, and checks the deadline between 64 KiB body chunks for real `HTTPResponse` streams to catch slow-drip responses. Retries use full-jitter exponential backoff (`random.uniform(0, min(max_delay, base_delay * 2**attempt))`), clamping numeric `Retry-After` headers to `max_delay`. Overrides can be supplied via `settings.HTTP_RESILIENCE_POLICIES`.
+  - **Stdlib `urllib` timeout boundaries:** `urllib.request.urlopen(..., timeout=...)` sets a per-socket-operation timeout (connect and each `recv()`), not a preemptive syscall interrupt. Synchronous DNS resolution (`getaddrinfo`), a single blocking kernel syscall, and post-header client streaming (`stream=True` on S3 CV downloads) are bounded by OS/socket timeouts rather than forcibly killed mid-call.
+- **Atomic Redis-backed circuit breakers & probe lock ownership:** Per-provider breaker state is stored in Django's default cache (`CACHES["default"]`, backed by Redis DB 2 when `REDIS_CACHE_URL` is configured and `LocMemCache` locally) using atomic failure counters (`cache.add` + `cache.incr`, preventing lost updates under concurrency), wall-clock `opened_at` timestamps, and unique ownership-tokenized half-open probe locks (`cache.add` + atomic Redis Lua compare-and-delete on `RedisCache`, lock-guarded compare-and-delete on `LocMemCache`). Stale probes that lose lock ownership cannot delete another worker's lock or clobber circuit state, and in-flight non-probe successes cannot close a concurrently opened circuit. If Redis is transiently unreachable, breaker operations fail open with a warning.
+- **Idempotency, truncation, & security boundaries:** By default (`retryable=None`), only RFC-idempotent methods (`GET`, `HEAD`, `PUT`, `DELETE`, `OPTIONS`) or requests carrying an `Idempotency-Key` header retry; `POST`/`PATCH` without `Idempotency-Key` default to a single attempt unless callers explicitly opt in (`retryable=True`) for verified idempotent calls (Google `POST /revoke` accepting `200`/`400`, Google `POST /events` with deterministic `body["id"]` + `409 -> PUT`, Microsoft `POST /me/events` with deterministic `transactionId` and deterministic `PATCH`). Retries are explicitly disabled (`retryable=False`) on OpenAI `POST /v1/responses` (no `Idempotency-Key`, risk of duplicate billing on timeout, and non-transient `429 insufficient_quota`) and on OAuth `POST /token` for both `authorization_code` and `refresh_token` grants (Microsoft Entra ID rotates refresh tokens on use with single-use reuse detection; RFC 6749 permits rotation on Google too). Transient HTTP statuses (`408`, `429`, `5xx`), transport/timeout errors (`URLError`, `TimeoutError`, `OSError`), and truncated responses (`http.client.IncompleteRead` / `HTTPException` and short `Content-Length` reads) are retried when allowed and counted toward circuit tripping. Non-transient `4xx` responses and configuration errors (`ImproperlyConfigured`) never retry and never trip breakers. S3 uses a request factory for fresh AWS SigV4 signatures per attempt and `stream=True` for chunked downloads; ATS feeds (`domain/ats.py`) pass a non-redirecting `NoRedirect` opener and `max_bytes` caps (512 KiB for `robots.txt`, 5 MiB for board snapshots) so redirects and oversized responses raise `InvalidFeed` immediately without retrying or tripping the circuit breaker.
+
+| Provider | Module | Per-Attempt / Total Budget / Attempts / Cooldown | Degraded / User-Visible Behavior | Integration Status |
+|---|---|---|---|---|
+| **OpenAI (`openai`)** | `domain/skills_matching.py` | `12s` / `12s` · `1` attempt (no POST retry) · `5` failures / `30s` | Falls back immediately to deterministic `source="rule_based"` match (`200 OK`); search and apply remain unaffected. | Implemented & verified (#62) |
+| **Resend (`resend`)** | `config/emailing.py`, `domain/tasks.py` | `10s` / `20s` · `3` attempts (`Idempotency-Key`) · `5` failures / `30s` | Sends `Idempotency-Key`; transient failures, truncation, and `resend_circuit_open` mark `EmailDelivery` `retrying` for Celery backoff without rolling back domain writes. | Implemented & verified (#62) |
+| **S3 / MinIO (`s3`)** | `domain/document_storage.py`, `domain/document_api.py`, `domain/employer_application_api.py` | `10s` / `20s` · `3` attempts · `5` failures / `20s` | Fresh SigV4 signature per retry; outage/truncation/open circuit returns `503 Document storage is unavailable.` without creating orphan DB rows. | Implemented & verified (#62) |
+| **Google Calendar (`google_calendar`)** | `domain/google_calendar.py`, `domain/calendar_api.py` | `10s` / `20s` · `3` attempts (`1` for OAuth `/token`) · `5` failures / `30s` | Sync sets `sync_status="error"` (`provider_circuit_open`) and retries in Celery; disconnect returns `503`; OAuth callback redirects `?calendar=error`. | Implemented & verified (Post-MVP deferred) |
+| **Microsoft Graph (`microsoft_graph`)** | `domain/microsoft_calendar.py`, `domain/calendar_api.py` | `10s` / `20s` · `3` attempts (`1` for OAuth `/token`) · `5` failures / `30s` | Sync sets `sync_status="error"` (`provider_circuit_open`) and retries in Celery; OAuth callback redirects `?calendar=microsoft-error`. | Implemented & verified (Post-MVP deferred) |
+| **ATS feeds (`ats`)** | `domain/ats.py`, `domain/tasks.py` | `8s` / `20s` · `3` attempts · `5` failures / `60s` (`NoRedirect` opener + `max_bytes`) | Transient HTTP (`408`/`429`/`5xx`), truncation, timeouts, and open circuits raise `OSError` for Celery `refresh_ats` backoff while preserving `last_fetched_at` and active listings; redirects, `4xx`, and oversized payloads raise `InvalidFeed` without retrying or tripping the breaker. AI extraction (`domain/ats_extraction.py`) shares the `openai` breaker and falls back to deterministic regex extraction. | Implemented & fixture-verified (#60, #62; live permission & R1 pending) |
+| **Stripe** | Not implemented (`#61`) | N/A | Deferred post-MVP; will adopt `resilient_urlopen` when `#61` is built. | Not implemented (Post-MVP `#61`) |
 
 ## 6. API contract, security, and privacy controls
 
 ### API contract
-- Core routes are registered in `config/urls.py` and documented in `config/api_schema.py` (exported to `openapi.yaml` via `uv run python manage.py export_openapi` and enforced in CI via `--check`).
+- Every routed `/api/` path in `config/urls.py` is documented in `config/api_schema.py` (exported to `openapi.yaml` via `uv run python manage.py export_openapi` and enforced in CI via `--check` and `domain/test_openapi_contract.py`).
 - Standard pagination uses `page` (default 1) and `page_size` (default 20, max 100) returning `{count, page, page_size, next, previous, results}`.
-- **Known discrepancies tracked in #79 (not modified by #59):**
-  1. `/api/candidate/profile/` update method in `config/api_schema.py` (`PUT`) vs. `domain/profile_api.py` (`PATCH`).
-  2. Public search work-format value in `config/api_schema.py` (`onsite`) vs. `domain/models.py` / `domain/vacancy_api.py` (`on_site`).
-  3. `/api/candidate/vacancies/{vacancy_id}/match/` is routed in `config/urls.py` but not yet documented in `config/api_schema.py`.
+- `frontend/scripts/generate-openapi-types.mjs` generates `frontend/src/services/openapi.generated.ts` from `openapi.yaml` (enforced by `npm run check:api-types` in `npm run build` and CI), keeping frontend route methods and domain enums aligned with the backend contract.
 
 ### Security controls (Implemented)
 - **Authentication & CSRF:** Cookie-backed Django sessions (`SESSION_COOKIE_HTTPONLY=True`, `CSRF_COOKIE_HTTPONLY=True`), custom `domain.authentication.SessionAuthentication` returning HTTP `401` on unauthenticated calls, and `GET /api/auth/csrf/` issuing the token for `X-CSRFToken`.
@@ -136,15 +156,14 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 - Single multi-stage `Dockerfile` (`python:3.13-slim` pinned by digest, `uv.lock`, non-root uid `10001`, health check on `/api/health/`) serves both the Gunicorn API and Celery workers.
 - `.github/workflows/image.yml` scans images with Trivy (failing on fixable critical CVEs) and publishes `ghcr.io/<owner>/project-intern/api` on `main`.
 - `infra/helm/internradar` deploys separate `dev` (`values-dev.yaml`) and `prod` (`values-prod.yaml`) releases with `pre-install,pre-upgrade` migration hook Jobs, startup/readiness/liveness probes, CPU/memory HPAs, production PDBs (`minAvailable: 1`), `RollingUpdate` (`maxUnavailable: 0`), read-only root filesystems, and external Secrets (never committed to values).
-- CI (`.github/workflows/ci.yml`, `helm.yml`) validates PostgreSQL + Redis backend tests, `makemigrations --check --dry-run`, `export_openapi --check`, `helm lint` + `kubeconform`, and `gitleaks`.
+- CI (`.github/workflows/ci.yml`, `helm.yml`) validates PostgreSQL + Redis backend tests, `makemigrations --check --dry-run`, `export_openapi --check`, deterministic skills-matching golden-set replay (`evals/run_skills_matching.py`, #55), frontend Vitest tests + generated API typecheck + production Vite build, Playwright E2E against Compose, `helm lint` + `kubeconform`, and `gitleaks`.
 - Backup, restore, and operational procedures are documented in [`_docs/operations.md`](../../_docs/operations.md).
 
 ## 8. Open technical decisions and blockers
 
 | Item | Tracking | Current Status |
 |---|---|---|
-| **ATS provider, permissions & R1 application delivery** | #60 | Owner selected Option C in Engineering Review: select a permitted ATS source and participating employer, and verify real application delivery before claiming imported-vacancy delivery works. |
-| **Evidence-backed CV analysis contract & consent** | #78, #55 | Define CV text extraction, data minimization/consent flow, mandatory-vs-preferred evidence schema, and evaluation benchmarks. |
-| **OpenAPI contract reconciliation** | #79 | Align profile HTTP method, `on_site` enum, and matching endpoint schema with backend behavior and regression tests. |
-| **Frontend origin & cookie topology** | #58, #68 | Confirm whether the separate web client shares a site/origin with the API (affecting `SameSite` cookie policy and `CSRF_TRUSTED_ORIGINS`) and enable TLS/Ingress. |
+| **ATS provider, permissions & R1 application delivery** | #60 | Owner selected Option C in Engineering Review: select a permitted ATS source and participating employer, and verify real application delivery before claiming imported-vacancy delivery works. `ATS_IMPORT_ENABLED` remains off (`0`). |
+| **Evidence-backed CV analysis contract & consent** | #78 | Define CV text extraction, data minimization/consent flow, mandatory-vs-preferred evidence schema, and extend the #55 baseline synthetic eval suite. |
+| **Production Ingress, TLS & cookie topology** | #68 | Serve the built `frontend/dist` bundle and `/api/` on a shared HTTPS origin behind Ingress (matching `e2e/nginx.conf`) and enable TLS/security headers. |
 | **CV retention & malware scanning** | Operations | Automatic CV purge/account-deletion retention policy and production malware scanning remain to be defined before public launch. |

@@ -13,7 +13,9 @@ class GraphTests(unittest.TestCase):
     def test_qa_retry_loop_is_bounded_by_transition_outcomes(self) -> None:
         self.assertEqual(next_node("qa", "retry"), "dev")
         self.assertEqual(next_node("qa", "exhausted"), "escalate")
-        self.assertEqual(next_node("qa", "pass"), "deploy_dev")
+        self.assertEqual(next_node("qa", "pass"), "qa_security")
+        self.assertEqual(next_node("qa_security", "pass"), "deploy_dev")
+        self.assertEqual(next_node("qa_security", "retry"), "dev")
 
     def test_release_requires_human_gate(self) -> None:
         self.assertEqual(next_node("deploy_dev", "pass"), "human_gate")

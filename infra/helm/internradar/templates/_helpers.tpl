@@ -32,6 +32,33 @@ env:
     value: deployment.environment={{ .Values.environment }},service.version={{ .Values.image.tag }}
 {{- end -}}
 
+{{/* The API and worker reach Postgres through PgBouncer when it is enabled (#71).
+     The migration job keeps the direct connection from the Secret. */}}
+{{- define "internradar.appEnv" -}}
+{{ include "internradar.env" . }}
+{{- if .Values.pgbouncer.enabled }}
+  - name: DB_HOST
+    value: {{ include "internradar.fullname" . }}-pgbouncer
+  - name: DB_PORT
+    value: "6432"
+  - name: DB_BEHIND_PGBOUNCER
+    value: "true"
+{{- end }}
+{{- end -}}
+
+{{/* Only the database connection settings, for pods that need nothing else
+     from the app Secret (PgBouncer, the backup dump). */}}
+{{- define "internradar.dbEnv" -}}
+{{- $secret := .Values.secrets.existingSecret -}}
+{{- range list "DB_HOST" "DB_NAME" "DB_USER" "DB_PASSWORD" }}
+- name: {{ . }}
+  valueFrom:
+    secretKeyRef: { name: {{ $secret }}, key: {{ . }} }
+{{- end }}
+- name: DB_PORT
+  value: {{ .Values.config.DB_PORT | quote }}
+{{- end -}}
+
 {{- define "internradar.volumes" -}}
 volumes:
   - name: tmp

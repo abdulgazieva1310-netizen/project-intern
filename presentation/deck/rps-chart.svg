@@ -1,0 +1,29 @@
+<svg viewBox="0 0 620 330" width="620" height="330" xmlns="http://www.w3.org/2000/svg" font-family="Inter, Arial, sans-serif">
+<line x1="52" x2="500" y1="290.0" y2="290.0" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="294.0" font-size="12" fill="#666" text-anchor="end">0</text>
+<line x1="52" x2="500" y1="237.3" y2="237.3" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="241.3" font-size="12" fill="#666" text-anchor="end">50</text>
+<line x1="52" x2="500" y1="184.6" y2="184.6" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="188.6" font-size="12" fill="#666" text-anchor="end">100</text>
+<line x1="52" x2="500" y1="131.9" y2="131.9" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="135.9" font-size="12" fill="#666" text-anchor="end">150</text>
+<line x1="52" x2="500" y1="79.2" y2="79.2" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="83.2" font-size="12" fill="#666" text-anchor="end">200</text>
+<line x1="52" x2="500" y1="26.5" y2="26.5" stroke="#e6e6e6" stroke-width="1"/>
+<text x="44" y="30.5" font-size="12" fill="#666" text-anchor="end">250</text>
+<text x="52.0" y="310" font-size="12" fill="#666" text-anchor="middle">1K</text>
+<text x="126.7" y="310" font-size="12" fill="#666" text-anchor="middle">5K</text>
+<text x="201.3" y="310" font-size="12" fill="#666" text-anchor="middle">10K</text>
+<text x="276.0" y="310" font-size="12" fill="#666" text-anchor="middle">25K</text>
+<text x="350.7" y="310" font-size="12" fill="#666" text-anchor="middle">50K</text>
+<text x="425.3" y="310" font-size="12" fill="#666" text-anchor="middle">75K</text>
+<text x="500.0" y="310" font-size="12" fill="#666" text-anchor="middle">100K</text>
+<text x="52" y="326" font-size="11" fill="#666">users in the peak hour (tier)</text>
+<text x="12" y="153.0" font-size="11" fill="#666" transform="rotate(-90 12 153.0)" text-anchor="middle">requests / s</text>
+<polyline points="52.0,287.4 126.7,276.8 201.3,263.7 276.0,224.1 350.7,158.3 425.3,92.4 500.0,26.5" fill="none" stroke="#999999" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 5"/>
+<polyline points="52.0,288.0 126.7,280.3 201.3,270.4 276.0,241.0 350.7,214.4 425.3,220.8 500.0,226.8" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="52.0" cy="288.0" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="126.7" cy="280.3" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="201.3" cy="270.4" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="276.0" cy="241.0" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="350.7" cy="214.4" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="425.3" cy="220.8" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/><circle cx="500.0" cy="226.8" r="4" fill="#f47230" stroke="#fff" stroke-width="2"/>
+<polyline points="52.0,288.0 126.7,280.2 201.3,270.5 276.0,240.7 350.7,191.8 425.3,153.3 500.0,150.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="52.0" cy="288.0" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="126.7" cy="280.2" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="201.3" cy="270.5" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="276.0" cy="240.7" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="350.7" cy="191.8" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="425.3" cy="153.3" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/><circle cx="500.0" cy="150.3" r="4" fill="#257de0" stroke="#fff" stroke-width="2"/>
+<text x="510" y="30.5" font-size="13" fill="#191919">target · 250</text>
+<text x="510" y="154.3" font-size="13" fill="#191919">after fixes · 132.6</text>
+<text x="510" y="230.8" font-size="13" fill="#191919">before · 60</text>
+</svg>

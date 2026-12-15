@@ -1,5 +1,6 @@
 """Resend adapter and event-keyed transactional email queue."""
 
+import http.client
 import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -8,6 +9,8 @@ from django.conf import settings
 from django.core.mail import send_mail
 from django.db import transaction
 
+from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
 from domain.models import EmailDelivery
 
 
@@ -43,16 +46,24 @@ def send_with_resend(*, recipient, subject, body, idempotency_key):
         },
     )
     try:
-        with urlopen(request, timeout=10) as response:
-            response_payload = json.loads(response.read().decode("utf-8"))
-            return response_payload.get("id", "")
+        response = resilient_urlopen("resend", request, opener=urlopen)
+        response_payload = json.loads(response.body.decode("utf-8"))
+        message_id = response_payload.get("id", "")
+        provider_calls.add(1, {"provider": "resend", "outcome": "ok"})
+        return message_id
+    except CircuitOpenError:
+        raise EmailProviderError("resend_circuit_open", transient=True) from None
     except HTTPError as error:
         transient = error.code in (408, 429) or error.code >= 500
         error.close()
-        raise EmailProviderError(f"resend_http_{error.code}", transient=transient) from None
-    except URLError:
+        code = f"resend_http_{error.code}"
+        provider_calls.add(1, {"provider": "resend", "outcome": "error", "code": code})
+        raise EmailProviderError(code, transient=transient) from None
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
+        provider_calls.add(1, {"provider": "resend", "outcome": "error", "code": "resend_unreachable"})
         raise EmailProviderError("resend_unreachable", transient=True) from None
     except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        provider_calls.add(1, {"provider": "resend", "outcome": "error", "code": "resend_invalid_response"})
         raise EmailProviderError("resend_invalid_response", transient=True) from None
 
 

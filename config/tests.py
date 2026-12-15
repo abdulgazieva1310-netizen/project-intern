@@ -10,7 +10,7 @@ from django.urls import path
 from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
-from config.settings import database_config, security_settings
+from config.settings import database_config, email_delivery_settings, security_settings
 from domain.models import EmailDelivery
 
 
@@ -71,8 +71,19 @@ class LocalConfigurationTests(SimpleTestCase):
                 "PORT": "5544",
                 "CONN_MAX_AGE": 60,
                 "CONN_HEALTH_CHECKS": True,
+                "DISABLE_SERVER_SIDE_CURSORS": False,
             },
         )
+
+    def test_pgbouncer_switch_disables_server_side_cursors(self):
+        config = database_config({
+            "DB_ENGINE": "django.db.backends.postgresql",
+            "DB_PORT": "6432",
+            "DB_BEHIND_PGBOUNCER": "true",
+        })
+
+        self.assertTrue(config["DISABLE_SERVER_SIDE_CURSORS"])
+        self.assertEqual(config["PORT"], "6432")
 
     def test_database_configuration_defaults_to_in_memory_sqlite(self):
         self.assertEqual(
@@ -138,6 +149,27 @@ class LocalConfigurationTests(SimpleTestCase):
         ):
             self.assertIn("replace-with-", values[key])
         self.assertEqual(values["MICROSOFT_GRAPH_TENANT"], "common")
+
+    def test_email_delivery_settings_locks_resend_and_async_when_debug_is_false(self):
+        env = {
+            "EMAIL_PROVIDER_BACKEND": "django-test",
+            "EMAIL_BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+            "EMAIL_FILE_PATH": "/tmp/e2e-mail",
+            "CELERY_TASK_ALWAYS_EAGER": "true",
+        }
+        self.assertEqual(
+            email_delivery_settings(env, debug=False),
+            {"EMAIL_PROVIDER_BACKEND": "resend", "CELERY_TASK_ALWAYS_EAGER": False},
+        )
+        self.assertEqual(
+            email_delivery_settings(env, debug=True),
+            {
+                "EMAIL_PROVIDER_BACKEND": "django-test",
+                "EMAIL_BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+                "EMAIL_FILE_PATH": "/tmp/e2e-mail",
+                "CELERY_TASK_ALWAYS_EAGER": True,
+            },
+        )
 
 
 @override_settings(REST_FRAMEWORK={
@@ -290,7 +322,7 @@ class AccountApiTests(TestCase):
             recipient_email=user.email,
             status=EmailDelivery.Status.SENT,
         ).exists())
-        self.assertIn("verify-email", mail.outbox[0].body)
+        self.assertIn("/auth/verify-email?token=", mail.outbox[0].body)
 
     def test_registration_stores_a_password_hash(self):
         response = self.post(

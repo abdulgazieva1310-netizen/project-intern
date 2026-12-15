@@ -22,7 +22,7 @@ config:
   SECURE_HSTS_SECONDS: "31536000"
   SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
   DB_ENGINE: django.db.backends.postgresql
-  DB_PORT: "5432"
+  DB_PORT: "5432"            # managed Postgres often uses another port: copy it from the provider's connection string
   OPENAI_MODEL: gpt-4o-mini
   S3_REGION: us-east-1
   VACANCY_REMINDER_DAYS: "7,1"
@@ -30,7 +30,9 @@ config:
 # Name of a Secret created outside this chart (Sealed Secrets or External
 # Secrets). It must hold DJANGO_SECRET_KEY, DB_HOST, DB_NAME, DB_USER,
 # DB_PASSWORD, CELERY_BROKER_URL, CELERY_RESULT_BACKEND, REDIS_CACHE_URL,
-# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values.
+# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values. The backup
+# CronJob also reads BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID
+# and BACKUP_S3_SECRET_ACCESS_KEY from it.
 secrets:
   existingSecret: internradar-secrets
 
@@ -107,3 +109,52 @@ ingress:
 rollout:
   maxUnavailable: 0
   maxSurge: 1
+
+# Connection pooler in front of PostgreSQL (#71). The API and worker connect to
+# it; migrations and backups go to the database directly.
+# The managed database plan. Set these from the provider's page when the cloud is
+# chosen: on DigitalOcean a 1 GiB node allows 22 backend connections, 2 GiB 47,
+# 4 GiB 97 (docs.digitalocean.com/products/databases/postgresql/details/limits).
+database:
+  maxConnections: 22
+  reservedConnections: 2     # kept free for the migration job and the backup dump
+  # Secret with the provider's CA certificate, for sslmode verify-full. Leave the
+  # name empty only for a database without TLS (local or test clusters).
+  caSecret:
+    name: internradar-db-ca
+    key: ca.crt
+
+pgbouncer:
+  enabled: true
+  image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+  replicas: 2
+  poolMode: transaction
+  maxClientConn: 2000        # app-side connections (pods x workers), cheap
+  # Real Postgres connections per pod: defaultPoolSize + reservePoolSize. All pods
+  # together must fit database.maxConnections - reservedConnections, the chart
+  # fails to render otherwise. The 25K load tier used 5 (infra/helm/README.md).
+  defaultPoolSize: 8
+  reservePoolSize: 2
+  maxPreparedStatements: 200
+  queryWaitTimeout: 30       # seconds a query may wait for a free server connection
+  serverTlsSslmode: verify-full  # checks the server certificate against database.caSecret
+  terminationGracePeriodSeconds: 90
+  resources:
+    requests: { cpu: 50m, memory: 32Mi }
+    limits: { cpu: 500m, memory: 128Mi }
+
+# Daily pg_dump to S3-compatible storage (#71), see docs/infra/backup-restore-drill.md.
+backup:
+  enabled: true
+  schedule: "0 2 * * *"      # 02:00 in timeZone
+  timeZone: Asia/Almaty
+  retentionDays: 14
+  prefix: db-backups
+  sslmode: verify-full
+  activeDeadlineSeconds: 1800
+  scratchSize: 2Gi
+  postgresImage: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+  mcImage: pgsty/mc:RELEASE.2026-12-07T07-00-00Z@sha256:a06865b0188e26e91e710f38ade6025c71de209a90035607822f1518f949e6b9
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }

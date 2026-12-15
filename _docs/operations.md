@@ -9,7 +9,7 @@ values for each environment. Do not use local `.env` values in production.
 
 | Component | Responsibility | Configuration |
 |---|---|---|
-| React or Lovable client | Static browser application; calls the API over HTTPS | Public API base URL and client-side feature settings only. Never place provider keys or database credentials in a browser bundle. |
+| React browser client (`frontend/`) | Static browser application built with Vite; calls the API over HTTPS | Public API base URL (empty for same-origin `/api/` routing) and client-side feature settings only. Never place provider keys or database credentials in a browser bundle. |
 | Django API | Authentication, permissions, product rules, and REST endpoints | HTTPS origin, database, Redis, private object storage, and provider settings. Production requires a unique secret key, explicit hosts and browser origins, secure cookies, and HSTS. |
 | Celery worker | Email and calendar synchronization plus other retryable jobs | Same application release and server-side settings as the API; access to Redis, PostgreSQL, and required providers. |
 | Celery Beat | Schedules vacancy expiration and deadline reminders | One active scheduler per environment; use the same release and configuration as the worker. |

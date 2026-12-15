@@ -155,9 +155,11 @@ def database_config(environ=os.environ):
             "PORT": environ.get("DB_PORT", "5432"),
             # Keep a worker's connection open between requests instead of opening a
             # new one (a new Postgres backend process) for every request (#70).
-            # Set DB_CONN_MAX_AGE=0 behind PgBouncer in session mode if needed.
             "CONN_MAX_AGE": int(environ.get("DB_CONN_MAX_AGE", "60")),
             "CONN_HEALTH_CHECKS": True,
+            # Behind PgBouncer in transaction mode (#71) a server-side cursor can land
+            # on another backend between fetches, so Django must not use them.
+            "DISABLE_SERVER_SIDE_CURSORS": _env_bool(environ, "DB_BEHIND_PGBOUNCER", False),
         }
     return {"ENGINE": engine, "NAME": environ.get("DB_NAME", ":memory:")}
 
@@ -166,6 +168,17 @@ DATABASES = {"default": database_config()}
 
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", CELERY_BROKER_URL)
+# A request that queues a task must not hang when Redis is down (#72, postmortem-01):
+# nothing reads task results, and publishing gives up after about 2 seconds. The
+# EmailDelivery row is already saved, so the failure is visible and can be re-sent.
+CELERY_TASK_IGNORE_RESULT = True
+CELERY_BROKER_CONNECTION_TIMEOUT = 2
+CELERY_BROKER_TRANSPORT_OPTIONS = {"socket_connect_timeout": 2, "socket_timeout": 2}
+CELERY_TASK_PUBLISH_RETRY_POLICY = {
+    "max_retries": 1, "interval_start": 0, "interval_step": 0.5, "interval_max": 0.5,
+}
+CELERY_REDIS_SOCKET_CONNECT_TIMEOUT = 2
+CELERY_REDIS_SOCKET_TIMEOUT = 2
 REDIS_CACHE_URL = os.environ.get("REDIS_CACHE_URL", "")
 CACHES = {
     "default": (
@@ -184,6 +197,8 @@ CACHES = {
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.2-astra")
+# Points the client at a fake provider in chaos drills (#72, infra/chaos/).
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
 GOOGLE_CALENDAR_CLIENT_ID = os.environ.get("GOOGLE_CALENDAR_CLIENT_ID", "")
 GOOGLE_CALENDAR_CLIENT_SECRET = os.environ.get("GOOGLE_CALENDAR_CLIENT_SECRET", "")
 GOOGLE_CALENDAR_REDIRECT_URI = os.environ.get(
@@ -194,7 +209,32 @@ MICROSOFT_GRAPH_TENANT = os.environ.get("MICROSOFT_GRAPH_TENANT", "common")
 MICROSOFT_GRAPH_REDIRECT_URI = os.environ.get(
     "MICROSOFT_GRAPH_REDIRECT_URI", "http://localhost:8000/api/calendar/microsoft/callback/"
 )
-EMAIL_PROVIDER_BACKEND = "resend"
+def email_delivery_settings(environ=os.environ, *, debug=DEBUG):
+    """Allow local file/locmem email capture only when DEBUG is enabled."""
+    if debug and environ.get("EMAIL_PROVIDER_BACKEND") == "django-test":
+        result = {
+            "EMAIL_PROVIDER_BACKEND": "django-test",
+            "EMAIL_BACKEND": environ.get(
+                "EMAIL_BACKEND", "django.core.mail.backends.locmem.EmailBackend"
+            ),
+            "CELERY_TASK_ALWAYS_EAGER": _env_bool(environ, "CELERY_TASK_ALWAYS_EAGER", False),
+        }
+        if environ.get("EMAIL_FILE_PATH"):
+            result["EMAIL_FILE_PATH"] = environ["EMAIL_FILE_PATH"]
+        return result
+    return {
+        "EMAIL_PROVIDER_BACKEND": "resend",
+        "CELERY_TASK_ALWAYS_EAGER": debug and _env_bool(environ, "CELERY_TASK_ALWAYS_EAGER", False),
+    }
+
+
+_EMAIL_DELIVERY_SETTINGS = email_delivery_settings()
+EMAIL_PROVIDER_BACKEND = _EMAIL_DELIVERY_SETTINGS["EMAIL_PROVIDER_BACKEND"]
+if "EMAIL_BACKEND" in _EMAIL_DELIVERY_SETTINGS:
+    EMAIL_BACKEND = _EMAIL_DELIVERY_SETTINGS["EMAIL_BACKEND"]
+if "EMAIL_FILE_PATH" in _EMAIL_DELIVERY_SETTINGS:
+    EMAIL_FILE_PATH = _EMAIL_DELIVERY_SETTINGS["EMAIL_FILE_PATH"]
+CELERY_TASK_ALWAYS_EAGER = _EMAIL_DELIVERY_SETTINGS["CELERY_TASK_ALWAYS_EAGER"]
 DEFAULT_FROM_EMAIL = os.environ.get(
     "RESEND_FROM_EMAIL",
     os.environ.get("DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"),
@@ -207,7 +247,13 @@ if not VACANCY_REMINDER_DAYS or any(days <= 0 for days in VACANCY_REMINDER_DAYS)
     raise ValueError("VACANCY_REMINDER_DAYS must contain positive day counts.")
 CELERY_ENABLE_UTC = True
 CELERY_TIMEZONE = "UTC"
+ATS_IMPORT_ENABLED = os.environ.get("ATS_IMPORT_ENABLED") == "1"
+ATS_OPENAI_ENABLED = os.environ.get("ATS_OPENAI_ENABLED") == "1"
 CELERY_BEAT_SCHEDULE = {
+    "refresh-approved-ats-boards": {
+        "task": "domain.schedule_ats",
+        "schedule": crontab(minute=15, hour="*/6"),
+    },
     "expire-past-deadline-vacancies-hourly": {
         "task": "domain.expire_vacancies",
         "schedule": crontab(minute=0),

@@ -5,13 +5,14 @@ TRANSITIONS = {
     "pm": {"pass": "eng_review", "fail": "escalate"},
     "eng_review": {"pass": "dev", "fail": "escalate"},
     "dev": {"pass": "qa", "fail": "escalate"},
-    "qa": {"pass": "deploy_dev", "retry": "dev", "exhausted": "escalate"},
+    "qa": {"pass": "qa_security", "retry": "dev", "exhausted": "escalate"},
+    "qa_security": {"pass": "deploy_dev", "retry": "dev", "exhausted": "escalate", "fail": "escalate"},
     "deploy_dev": {"pass": "human_gate", "blocked": "human_gate", "fail": "escalate"},
     "human_gate": {"approved": "prod", "pending": "awaiting_human"},
     "prod": {"pass": "complete", "fail": "escalate"},
 }
 
-NODE_NAMES = ("intake", "pm", "eng_review", "dev", "qa", "deploy_dev", "human_gate", "prod")
+NODE_NAMES = ("intake", "pm", "eng_review", "dev", "qa", "qa_security", "deploy_dev", "human_gate", "prod")
 
 
 def next_node(current: str, outcome: str) -> str:

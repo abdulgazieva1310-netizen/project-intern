@@ -18,6 +18,7 @@ from django.utils import timezone
 from domain.models import (
     Application,
     CandidateDocument,
+    CandidateProfile,
     Company,
     EmployerMembership,
     User,
@@ -123,6 +124,10 @@ class Command(BaseCommand):
         CandidateDocument.objects.bulk_create([
             CandidateDocument(user=user, object_key=f"load-test/{user.pk}/cv.pdf",
                               filename="cv.pdf", content_type="application/pdf", size=120_000)
+            for user in candidates
+        ], batch_size=2000)
+        CandidateProfile.objects.bulk_create([
+            CandidateProfile(user=user, city=rng.choice(CITIES)[0], skills=rng.sample(SKILLS, 3))
             for user in candidates
         ], batch_size=2000)
         self.stdout.write(
