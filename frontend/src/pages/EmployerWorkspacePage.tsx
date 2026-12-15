@@ -12,7 +12,9 @@ import {
   InlineNotice,
   LoadingState,
   StatusBadge,
+  WorkspaceTabList,
   useDocumentTitle,
+  workspaceTabId,
 } from "../components/ui.tsx";
 import type {
   EmploymentType,
@@ -20,6 +22,7 @@ import type {
   OpportunityType,
   WorkFormat,
 } from "../services/apiTypes.ts";
+import { ENGLISH_REQUIREMENT_VALUES } from "../services/openapi.generated.ts";
 import {
   applicationStatusTone,
   formatApplicationStatus,
@@ -54,7 +57,7 @@ import type {
 } from "../services/employerService.ts";
 import { ApiError, formatApiError } from "../services/httpClient.ts";
 import type { FieldErrors } from "../services/httpClient.ts";
-import { formatDeadlineDate } from "../services/vacancyService.ts";
+import { formatDeadlineDate, formatEnglishRequirement } from "../services/vacancyService.ts";
 
 type EmployerTab = "applicants" | "vacancies" | "post" | "interviews" | "company";
 
@@ -657,57 +660,27 @@ function EmployerWorkspaceContent() {
         </InlineNotice>
       )}
 
-      <div className="workspace-tabs" role="tablist" aria-label="Employer workspace sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "applicants"}
-          className={`workspace-tab${tab === "applicants" ? " is-active" : ""}`}
-          onClick={() => setTab("applicants")}
-        >
-          Applicants ({applicationList.count})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "vacancies"}
-          className={`workspace-tab${tab === "vacancies" ? " is-active" : ""}`}
-          onClick={() => setTab("vacancies")}
-        >
-          Vacancies ({vacancies.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "post"}
-          className={`workspace-tab${tab === "post" ? " is-active" : ""}`}
-          onClick={() => setTab("post")}
-        >
-          {editingVacancyId ? "Edit vacancy" : "Post vacancy"}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "interviews"}
-          className={`workspace-tab${tab === "interviews" ? " is-active" : ""}`}
-          onClick={() => setTab("interviews")}
-        >
-          Interviews ({interviewList.count})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "company"}
-          className={`workspace-tab${tab === "company" ? " is-active" : ""}`}
-          onClick={() => setTab("company")}
-        >
-          Company &amp; verification
-        </button>
-      </div>
+      <WorkspaceTabList<EmployerTab>
+        idPrefix="employer"
+        ariaLabel="Employer workspace sections"
+        activeTab={tab}
+        onSelect={setTab}
+        tabs={[
+          { id: "applicants", label: `Applicants (${applicationList.count})` },
+          { id: "vacancies", label: `Vacancies (${vacancies.length})` },
+          { id: "post", label: editingVacancyId ? "Edit vacancy" : "Post vacancy" },
+          { id: "interviews", label: `Interviews (${interviewList.count})` },
+          { id: "company", label: "Company & verification" },
+        ]}
+      />
 
       {/* APPLICANTS TAB */}
       {tab === "applicants" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("employer", "applicants")}
+          className="form-stack"
+        >
           <div className="section-header-row">
             <h2 className="section-title">Applicant review</h2>
             <div className="meta-row">
@@ -715,7 +688,7 @@ function EmployerWorkspaceContent() {
               <select
                 id="emp-vacancy-filter"
                 className="select"
-                style={{ width: "auto", maxWidth: "100%", minBlockSize: 38 }}
+                style={{ width: "auto", maxWidth: "100%" }}
                 value={vacancyFilter ?? ""}
                 onChange={(event) => setVacancyFilter(Number(event.target.value) || undefined)}
               >
@@ -730,7 +703,7 @@ function EmployerWorkspaceContent() {
               <select
                 id="emp-status-filter"
                 className="select"
-                style={{ width: "auto", minBlockSize: 38 }}
+                style={{ width: "auto" }}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as ApplicationStatus | "")}
               >
@@ -919,7 +892,7 @@ function EmployerWorkspaceContent() {
                     </div>
 
                     {profileEntries.length > 0 && (
-                      <div className="detail-facts">
+                      <dl className="detail-facts">
                         {profileEntries.map(([key, value]) => (
                           <div key={key}>
                             <dt>{key.replace(/_/g, " ")}</dt>
@@ -930,7 +903,7 @@ function EmployerWorkspaceContent() {
                             </dd>
                           </div>
                         ))}
-                      </div>
+                      </dl>
                     )}
 
                     {app.portfolio_links.length > 0 && (
@@ -983,7 +956,12 @@ function EmployerWorkspaceContent() {
 
       {/* VACANCIES TAB */}
       {tab === "vacancies" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("employer", "vacancies")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Company vacancies</h2>
           {vacMessage && (
             <InlineNotice tone="success" role="status">
               {vacMessage}
@@ -1077,7 +1055,11 @@ function EmployerWorkspaceContent() {
 
       {/* POST / EDIT VACANCY TAB */}
       {tab === "post" && (
-        <section className="surface-card form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("employer", "post")}
+          className="surface-card form-stack"
+        >
           <div className="section-header-row">
             <div>
               <h2 className="section-title">
@@ -1259,11 +1241,11 @@ function EmployerWorkspaceContent() {
                     }))
                   }
                 >
-                  <option value="none">Not required</option>
-                  <option value="basic">Basic</option>
-                  <option value="intermediate">Intermediate</option>
-                  <option value="upper_intermediate">Upper-Intermediate</option>
-                  <option value="fluent">Fluent</option>
+                  {ENGLISH_REQUIREMENT_VALUES.map((level) => (
+                    <option key={level} value={level}>
+                      {formatEnglishRequirement(level)}
+                    </option>
+                  ))}
                 </select>
               </FormField>
 
@@ -1335,7 +1317,12 @@ function EmployerWorkspaceContent() {
 
       {/* INTERVIEWS TAB */}
       {tab === "interviews" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("employer", "interviews")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Scheduled interviews</h2>
           {ivError && <ErrorBanner title="Interview error" message={ivError} />}
           {interviews.length === 0 ? (
             <EmptyState
@@ -1403,7 +1390,11 @@ function EmployerWorkspaceContent() {
 
       {/* COMPANY & VERIFICATION TAB */}
       {tab === "company" && (
-        <div className="workspace-two-col">
+        <div
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("employer", "company")}
+          className="workspace-two-col"
+        >
           <section className="surface-card form-stack">
             <h2 className="card-title">Company profile</h2>
             {companyMessage && (

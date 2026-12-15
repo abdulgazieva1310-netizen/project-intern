@@ -8,7 +8,9 @@ import {
   InlineNotice,
   LoadingState,
   StatusBadge,
+  WorkspaceTabList,
   useDocumentTitle,
+  workspaceTabId,
 } from "../components/ui.tsx";
 import {
   approveAdminEmployer,
@@ -221,39 +223,26 @@ function AdminDashboardContent() {
       )}
       {actionError && <ErrorBanner title="Moderation action failed" message={actionError} />}
 
-      <div className="workspace-tabs" role="tablist" aria-label="Administrator views">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "vacancies"}
-          className={`workspace-tab${tab === "vacancies" ? " is-active" : ""}`}
-          onClick={() => setTab("vacancies")}
-        >
-          Pending vacancies ({pendingVacancies.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "verifications"}
-          className={`workspace-tab${tab === "verifications" ? " is-active" : ""}`}
-          onClick={() => setTab("verifications")}
-        >
-          Employer verifications ({verifications.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "directory"}
-          className={`workspace-tab${tab === "directory" ? " is-active" : ""}`}
-          onClick={() => setTab("directory")}
-        >
-          Platform directory
-        </button>
-      </div>
+      <WorkspaceTabList<AdminTab>
+        idPrefix="admin"
+        ariaLabel="Administrator views"
+        activeTab={tab}
+        onSelect={setTab}
+        tabs={[
+          { id: "vacancies", label: `Pending vacancies (${pendingVacancies.length})` },
+          { id: "verifications", label: `Employer verifications (${verifications.length})` },
+          { id: "directory", label: "Platform directory" },
+        ]}
+      />
 
       {/* VACANCY MODERATION QUEUE */}
       {tab === "vacancies" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("admin", "vacancies")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Pending vacancy moderation queue</h2>
           {inspectedVacancy && (
             <article className="surface-card auth-card form-stack">
               <div className="section-header-row">
@@ -312,6 +301,7 @@ function AdminDashboardContent() {
                         variant="secondary"
                         size="sm"
                         loading={inspectBusyId === vac.id}
+                        aria-label={`Inspect details: ${vac.title}`}
                         onClick={() => handleInspectVacancy(vac.id)}
                       >
                         Inspect details
@@ -336,6 +326,7 @@ function AdminDashboardContent() {
                         variant="primary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        aria-label={`Approve & publish: ${vac.title}`}
                         onClick={() => handleVacancyDecision(vac.id, true)}
                       >
                         Approve &amp; publish
@@ -345,6 +336,7 @@ function AdminDashboardContent() {
                         variant="secondary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        aria-label={`Reject: ${vac.title}`}
                         onClick={() => handleVacancyDecision(vac.id, false)}
                       >
                         Reject
@@ -360,7 +352,12 @@ function AdminDashboardContent() {
 
       {/* EMPLOYER VERIFICATION QUEUE */}
       {tab === "verifications" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("admin", "verifications")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Pending employer verification queue</h2>
           {verifications.length === 0 ? (
             <EmptyState
               title="No pending employer verifications"
@@ -401,6 +398,7 @@ function AdminDashboardContent() {
                         variant="primary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        aria-label={`Verify & approve: ${sub.company_name}`}
                         onClick={() => handleEmployerDecision(sub.company_id, true)}
                       >
                         Verify &amp; approve
@@ -410,6 +408,7 @@ function AdminDashboardContent() {
                         variant="secondary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        aria-label={`Reject: ${sub.company_name}`}
                         onClick={() => handleEmployerDecision(sub.company_id, false)}
                       >
                         Reject
@@ -425,17 +424,23 @@ function AdminDashboardContent() {
 
       {/* PLATFORM DIRECTORY */}
       {tab === "directory" && (
-        <div className="form-stack" style={{ gap: "var(--space-6)" }}>
+        <div
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("admin", "directory")}
+          className="form-stack"
+          style={{ gap: "var(--space-6)" }}
+        >
           <section className="surface-card form-stack">
             <h2 className="card-title">Employers ({employers.length})</h2>
             <div className="table-wrap">
               <table className="data-table">
+                <caption className="visually-hidden">Platform employer directory</caption>
                 <thead>
                   <tr>
-                    <th>Company</th>
-                    <th>Verification</th>
-                    <th>Approval</th>
-                    <th>Members</th>
+                    <th scope="col">Company</th>
+                    <th scope="col">Verification</th>
+                    <th scope="col">Approval</th>
+                    <th scope="col">Members</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -460,11 +465,12 @@ function AdminDashboardContent() {
             <h2 className="card-title">Vacancies ({allVacancies.length})</h2>
             <div className="table-wrap">
               <table className="data-table">
+                <caption className="visually-hidden">Platform vacancy directory</caption>
                 <thead>
                   <tr>
-                    <th>Vacancy</th>
-                    <th>Company</th>
-                    <th>Status</th>
+                    <th scope="col">Vacancy</th>
+                    <th scope="col">Company</th>
+                    <th scope="col">Status</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -488,11 +494,12 @@ function AdminDashboardContent() {
             <h2 className="card-title">Users ({users.length})</h2>
             <div className="table-wrap">
               <table className="data-table">
+                <caption className="visually-hidden">Platform user directory</caption>
                 <thead>
                   <tr>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Verified</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Verified</th>
                   </tr>
                 </thead>
                 <tbody>

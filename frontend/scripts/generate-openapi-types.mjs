@@ -27,10 +27,24 @@ function toUnion(values) {
   return values.map((v) => JSON.stringify(v)).join(" | ");
 }
 
-function tsTypeForSchema(schema) {
+function resolveRefName(ref) {
+  const prefix = "#/components/schemas/";
+  return typeof ref === "string" && ref.startsWith(prefix) ? ref.slice(prefix.length) : null;
+}
+
+function tsTypeForSchema(schema, spec) {
   if (!schema || typeof schema !== "object") return "unknown";
+  if (typeof schema.$ref === "string") {
+    const refName = resolveRefName(schema.$ref);
+    if (refName) return refName;
+  }
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return toUnion(schema.enum);
+  }
+  if (Array.isArray(schema.type)) {
+    return schema.type
+      .map((item) => (item === "null" ? "null" : tsTypeForSchema({ ...schema, type: item }, spec)))
+      .join(" | ");
   }
   switch (schema.type) {
     case "string":
@@ -40,8 +54,10 @@ function tsTypeForSchema(schema) {
       return "number";
     case "boolean":
       return "boolean";
+    case "null":
+      return "null";
     case "array":
-      return `readonly (${tsTypeForSchema(schema.items)})[]`;
+      return `readonly (${tsTypeForSchema(schema.items, spec)})[]`;
     case "object": {
       const props = schema.properties;
       if (!props || typeof props !== "object") {
@@ -50,13 +66,21 @@ function tsTypeForSchema(schema) {
       const required = new Set(Array.isArray(schema.required) ? schema.required : []);
       const lines = Object.entries(props).map(([key, propSchema]) => {
         const opt = required.has(key) ? "" : "?";
-        return `  readonly ${JSON.stringify(key)}${opt}: ${tsTypeForSchema(propSchema)};`;
+        return `  readonly ${JSON.stringify(key)}${opt}: ${tsTypeForSchema(propSchema, spec)};`;
       });
       return `{\n${lines.join("\n")}\n}`;
     }
     default:
       return "unknown";
   }
+}
+
+function requireSchemaEnum(spec, schemaName) {
+  const values = spec.components?.schemas?.[schemaName]?.enum;
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error(`Missing component enum schema: ${schemaName}`);
+  }
+  return values;
 }
 
 function renderGeneratedFile(spec) {
@@ -80,6 +104,16 @@ function renderGeneratedFile(spec) {
     "fluent",
   ];
 
+  const userRoles = requireSchemaEnum(spec, "UserRole");
+  const companySizes = requireSchemaEnum(spec, "CompanySize");
+  const companyVerificationStatuses = requireSchemaEnum(spec, "CompanyVerificationStatus");
+  const companyApprovalStatuses = requireSchemaEnum(spec, "CompanyApprovalStatus");
+  const employerMembershipRoles = requireSchemaEnum(spec, "EmployerMembershipRole");
+  const vacancyStatuses = requireSchemaEnum(spec, "VacancyStatus");
+  const applicationStatuses = requireSchemaEnum(spec, "ApplicationStatus");
+  const interviewResponseStatuses = requireSchemaEnum(spec, "InterviewResponseStatus");
+  const notificationEventTypes = requireSchemaEnum(spec, "NotificationEventType");
+
   const matchResponseSchema =
     spec.paths?.["/api/candidate/vacancies/{vacancy_id}/match/"]?.post?.responses?.["200"]
       ?.content?.["application/json"]?.schema;
@@ -93,7 +127,7 @@ function renderGeneratedFile(spec) {
 
   const queryParamLines = vacancyParams.map((param) => {
     const name = param.name;
-    let type = tsTypeForSchema(param.schema);
+    let type = tsTypeForSchema(param.schema, spec);
     if (name === "work_format") type = "WorkFormat";
     if (name === "opportunity_type") type = "OpportunityType";
     if (name === "employment_type") type = "EmploymentType";
@@ -117,9 +151,38 @@ function renderGeneratedFile(spec) {
 export const OPENAPI_CONTRACT_VERSION = ${JSON.stringify(spec.openapi)} as const;
 export const OPENAPI_API_VERSION = ${JSON.stringify(spec.info?.version ?? "1.0.0")} as const;
 
-export type VacancySourceAttribution = ${tsTypeForSchema(spec.components.schemas.VacancySourceAttribution)};
+export type VacancySourceAttribution = ${tsTypeForSchema(spec.components.schemas.VacancySourceAttribution, spec)};
 
 export type SecuritySchemeName = ${toUnion(securitySchemes)};
+
+export const USER_ROLE_VALUES = ${JSON.stringify(userRoles)} as const;
+export type UserRole = (typeof USER_ROLE_VALUES)[number];
+
+export const COMPANY_SIZE_VALUES = ${JSON.stringify(companySizes)} as const;
+export type CompanySize = (typeof COMPANY_SIZE_VALUES)[number];
+
+export const COMPANY_VERIFICATION_STATUS_VALUES = ${JSON.stringify(companyVerificationStatuses)} as const;
+export type CompanyVerificationStatus = (typeof COMPANY_VERIFICATION_STATUS_VALUES)[number];
+
+export const COMPANY_APPROVAL_STATUS_VALUES = ${JSON.stringify(companyApprovalStatuses)} as const;
+export type CompanyApprovalStatus = (typeof COMPANY_APPROVAL_STATUS_VALUES)[number];
+
+export const EMPLOYER_MEMBERSHIP_ROLE_VALUES = ${JSON.stringify(employerMembershipRoles)} as const;
+export type EmployerMembershipRole = (typeof EMPLOYER_MEMBERSHIP_ROLE_VALUES)[number];
+
+export const VACANCY_STATUS_VALUES = ${JSON.stringify(vacancyStatuses)} as const;
+export type VacancyStatus = (typeof VACANCY_STATUS_VALUES)[number];
+
+export const APPLICATION_STATUS_VALUES = ${JSON.stringify(applicationStatuses)} as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUS_VALUES)[number];
+
+export const INTERVIEW_RESPONSE_STATUS_VALUES = ${JSON.stringify(interviewResponseStatuses)} as const;
+export type InterviewResponseStatus = (typeof INTERVIEW_RESPONSE_STATUS_VALUES)[number];
+
+export const NOTIFICATION_EVENT_TYPE_VALUES = ${JSON.stringify(notificationEventTypes)} as const;
+export type NotificationEventType = (typeof NOTIFICATION_EVENT_TYPE_VALUES)[number];
+
+export type NotificationItem = ${tsTypeForSchema(spec.components.schemas.NotificationItem, spec)};
 
 export const WORK_FORMAT_VALUES = ${JSON.stringify(workFormats)} as const;
 export type WorkFormat = (typeof WORK_FORMAT_VALUES)[number];

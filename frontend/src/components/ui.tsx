@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import type { ComponentPropsWithRef, ReactNode } from "react";
+import { cloneElement, isValidElement, useEffect, useRef } from "react";
+import type { ComponentPropsWithRef, KeyboardEvent, ReactElement, ReactNode } from "react";
 import { RadarTargetIcon } from "./Icons.tsx";
 
 export function useDocumentTitle(title: string): void {
@@ -175,6 +175,97 @@ export function InlineNotice({
   );
 }
 
+export function workspaceTabId(idPrefix: string, tabId: string): string {
+  return `${idPrefix}-tab-${tabId}`;
+}
+
+export interface WorkspaceTabOption<T extends string> {
+  readonly id: T;
+  readonly label: ReactNode;
+}
+
+export function WorkspaceTabList<T extends string>({
+  tabs,
+  activeTab,
+  onSelect,
+  ariaLabel,
+  idPrefix,
+  activationMode = "automatic",
+}: {
+  tabs: readonly WorkspaceTabOption<T>[];
+  activeTab: T;
+  onSelect: (tabId: T) => void;
+  ariaLabel: string;
+  idPrefix: string;
+  activationMode?: "automatic" | "manual";
+}) {
+  const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  const moveFocus = (nextIndex: number) => {
+    const nextTab = tabs[nextIndex];
+    if (!nextTab) return;
+    const button = tabRefs.current[nextTab.id];
+    button?.focus();
+    button?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    if (activationMode === "automatic") {
+      onSelect(nextTab.id);
+    }
+  };
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    if (tabs.length === 0) return;
+    switch (event.key) {
+      case "ArrowRight":
+        event.preventDefault();
+        moveFocus((currentIndex + 1) % tabs.length);
+        break;
+      case "ArrowLeft":
+        event.preventDefault();
+        moveFocus((currentIndex - 1 + tabs.length) % tabs.length);
+        break;
+      case "Home":
+        event.preventDefault();
+        moveFocus(0);
+        break;
+      case "End":
+        event.preventDefault();
+        moveFocus(tabs.length - 1);
+        break;
+      default:
+        break;
+    }
+  };
+
+  return (
+    <div className="workspace-tabs" role="tablist" aria-label={ariaLabel}>
+      {tabs.map((item, index) => {
+        const isSelected = item.id === activeTab;
+        return (
+          <button
+            key={item.id}
+            ref={(el) => {
+              tabRefs.current[item.id] = el;
+            }}
+            id={workspaceTabId(idPrefix, item.id)}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            tabIndex={isSelected ? 0 : -1}
+            className={`workspace-tab${isSelected ? " is-active" : ""}`}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+            onClick={(event) => {
+              onSelect(item.id);
+              event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+            }}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FormField({
   id,
   label,
@@ -190,6 +281,27 @@ export function FormField({
   required?: boolean;
   children: ReactNode;
 }) {
+  const describedByIds = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(
+    Boolean,
+  );
+  let control = children;
+  if (
+    isValidElement(children) &&
+    typeof children.type === "string" &&
+    (children.type === "input" || children.type === "select" || children.type === "textarea")
+  ) {
+    const existingProps = children.props as Record<string, unknown>;
+    const existingDescribedBy =
+      typeof existingProps["aria-describedby"] === "string"
+        ? existingProps["aria-describedby"].split(/\s+/).filter(Boolean)
+        : [];
+    const mergedDescribedBy = Array.from(new Set([...existingDescribedBy, ...describedByIds]));
+    control = cloneElement(children as ReactElement<Record<string, unknown>>, {
+      ...(mergedDescribedBy.length > 0 ? { "aria-describedby": mergedDescribedBy.join(" ") } : {}),
+      ...(error ? { "aria-invalid": true } : {}),
+    });
+  }
+
   return (
     <div className="form-field">
       <label className="form-label" htmlFor={id}>
@@ -205,7 +317,7 @@ export function FormField({
           {hint}
         </span>
       )}
-      {children}
+      {control}
       {error && (
         <span id={`${id}-error`} className="form-error-text" role="alert">
           {error}

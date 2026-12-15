@@ -13,8 +13,18 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from domain.management.commands.export_openapi import REPO_ROOT
-from domain.models import CandidateProfile, Company, User, Vacancy
+from domain.models import (
+    Application,
+    CandidateProfile,
+    Company,
+    EmployerMembership,
+    Interview,
+    Notification,
+    User,
+    Vacancy,
+)
 from domain.skills_matching import MATCH_LEVELS
+from config.urls import urlpatterns
 
 
 class OpenApiContractRegressionTests(TestCase):
@@ -80,6 +90,52 @@ class OpenApiContractRegressionTests(TestCase):
             with self.subTest(path=template):
                 match = resolve(concrete)
                 self.assertIsNotNone(match.func)
+
+        routed_api_paths = {
+            "/" + re.sub(r"<(?:(?:[A-Za-z_]\w*):)?([A-Za-z_]\w*)>", r"{\1}", str(entry.pattern)).lstrip("/")
+            for entry in urlpatterns
+            if str(entry.pattern).startswith("api/")
+        }
+        self.assertEqual(set(served["paths"].keys()), routed_api_paths)
+
+        schemas = served["components"]["schemas"]
+        self.assertEqual(schemas["UserRole"]["enum"], list(User.Role.values))
+        self.assertEqual(schemas["CompanySize"]["enum"], list(Company.Size.values))
+        self.assertEqual(
+            schemas["CompanyVerificationStatus"]["enum"],
+            list(Company.VerificationStatus.values),
+        )
+        self.assertEqual(
+            schemas["CompanyApprovalStatus"]["enum"],
+            list(Company.ApprovalStatus.values),
+        )
+        self.assertEqual(
+            schemas["EmployerMembershipRole"]["enum"],
+            list(EmployerMembership.PermissionRole.values),
+        )
+        self.assertEqual(schemas["VacancyStatus"]["enum"], list(Vacancy.Status.values))
+        self.assertEqual(schemas["ApplicationStatus"]["enum"], list(Application.Status.values))
+        self.assertEqual(
+            schemas["InterviewResponseStatus"]["enum"],
+            list(Interview.ResponseStatus.values),
+        )
+        self.assertEqual(
+            schemas["NotificationEventType"]["enum"],
+            list(Notification.EventType.values),
+        )
+
+        # Authenticated unsafe methods must require BOTH sessionCookie AND csrfCookie.
+        for template, path_item in served["paths"].items():
+            for method, operation in path_item.items():
+                if method not in {"post", "put", "patch", "delete"}:
+                    continue
+                security = operation.get("security", [])
+                if any("sessionCookie" in requirement for requirement in security):
+                    with self.subTest(path=template, method=method):
+                        self.assertEqual(
+                            security,
+                            [{"sessionCookie": [], "csrfCookie": []}],
+                        )
 
         serialized = json.dumps(served)
         for sensitive in (

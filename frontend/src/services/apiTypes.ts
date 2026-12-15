@@ -1,28 +1,46 @@
 import type {
-  VacancySourceAttribution,
+  ApplicationStatus,
   CandidateVacancyMatchResponse,
+  CompanyApprovalStatus,
+  CompanySize,
+  CompanyVerificationStatus,
+  EmployerMembershipRole,
   EmploymentType,
   EnglishRequirement,
+  InterviewResponseStatus,
   MatchLevel,
   MatchSource,
+  NotificationEventType,
+  NotificationItem,
   OpportunityType,
   PublicVacancyQueryParams,
+  UserRole,
+  VacancySourceAttribution,
+  VacancyStatus,
   WorkFormat,
 } from "./openapi.generated.ts";
 
 export type {
-  VacancySourceAttribution,
+  ApplicationStatus,
   CandidateVacancyMatchResponse,
+  CompanyApprovalStatus,
+  CompanySize,
+  CompanyVerificationStatus,
+  EmployerMembershipRole,
   EmploymentType,
   EnglishRequirement,
+  InterviewResponseStatus,
   MatchLevel,
   MatchSource,
+  NotificationEventType,
+  NotificationItem,
   OpportunityType,
   PublicVacancyQueryParams,
+  UserRole,
+  VacancySourceAttribution,
+  VacancyStatus,
   WorkFormat,
 };
-
-export type UserRole = "candidate" | "employer" | "administrator";
 
 export interface AuthUser {
   readonly id: number;

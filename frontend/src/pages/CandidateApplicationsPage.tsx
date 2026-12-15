@@ -12,7 +12,9 @@ import {
   InlineNotice,
   LoadingState,
   StatusBadge,
+  WorkspaceTabList,
   useDocumentTitle,
+  workspaceTabId,
 } from "../components/ui.tsx";
 import type { PublicVacancyDetail } from "../services/apiTypes.ts";
 import {
@@ -437,32 +439,37 @@ function CandidateApplicationsContent() {
         </section>
       )}
 
-      <div className="workspace-tabs" role="tablist" aria-label="Applications and interviews">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "applications"}
-          className={`workspace-tab${tab === "applications" ? " is-active" : ""}`}
-          onClick={() => selectTab("applications")}
-        >
-          Applications ({applicationList.count})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "interviews"}
-          className={`workspace-tab${tab === "interviews" ? " is-active" : ""}`}
-          onClick={() => selectTab("interviews")}
-        >
-          Interviews ({interviewList.count})
-          {pendingInterviews > 0 && (
-            <span className="tab-pill-count tabular-nums">{pendingInterviews}{interviewList.next ? "+" : ""} pending</span>
-          )}
-        </button>
-      </div>
+      <WorkspaceTabList<CandidateTab>
+        idPrefix="candidate-apps"
+        ariaLabel="Applications and interviews"
+        activeTab={tab}
+        onSelect={selectTab}
+        tabs={[
+          { id: "applications", label: `Applications (${applicationList.count})` },
+          {
+            id: "interviews",
+            label: (
+              <>
+                <span>Interviews ({interviewList.count})</span>
+                {pendingInterviews > 0 && (
+                  <span className="tab-pill-count tabular-nums">
+                    {pendingInterviews}
+                    {interviewList.next ? "+" : ""} pending
+                  </span>
+                )}
+              </>
+            ),
+          },
+        ]}
+      />
 
       {tab === "applications" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("candidate-apps", "applications")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Submitted applications</h2>
           {applications.length === 0 ? (
             <EmptyState
               title="No applications submitted yet"
@@ -490,14 +497,14 @@ function CandidateApplicationsContent() {
                             Submitted {formatDateTimeLocal(app.submitted_at)}
                           </span>
                         </div>
-                        <h2 className="card-title" style={{ marginTop: 4 }}>
+                        <h3 className="card-title" style={{ marginTop: 4 }}>
                           <Link
                             to={`/vacancies/${app.vacancy.id}`}
                             className="vacancy-title-link"
                           >
                             {app.vacancy.title}
                           </Link>
-                        </h2>
+                        </h3>
                         <span className="text-sm muted">
                           {app.vacancy.company.name} · CV: {app.cv_document.filename}
                         </span>
@@ -508,6 +515,11 @@ function CandidateApplicationsContent() {
                         variant="secondary"
                         size="sm"
                         aria-expanded={isExpanded}
+                        aria-label={
+                          isExpanded
+                            ? `Hide timeline for ${app.vacancy.title}`
+                            : `Status history for ${app.vacancy.title}`
+                        }
                         onClick={() => toggleHistory(app.id)}
                       >
                         {isExpanded ? "Hide timeline" : "Status history"}
@@ -556,7 +568,12 @@ function CandidateApplicationsContent() {
       )}
 
       {tab === "interviews" && (
-        <section className="form-stack">
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("candidate-apps", "interviews")}
+          className="form-stack"
+        >
+          <h2 className="visually-hidden">Interview schedule</h2>
           {interviewError && <ErrorBanner title="Interview update failed" message={interviewError} />}
 
           {interviews.length === 0 ? (
@@ -592,9 +609,9 @@ function CandidateApplicationsContent() {
                         )}
                         <span className="text-sm muted">Scheduled timezone: {iv.timezone_name}</span>
                       </div>
-                      <h2 className="card-title" style={{ marginTop: 4 }}>
+                      <h3 className="card-title" style={{ marginTop: 4 }}>
                         {iv.vacancy.title}
-                      </h2>
+                      </h3>
                       <div className="vacancy-card-subline">
                         <span className="inline-meta tabular-nums">
                           <CalendarIcon size={14} />

@@ -20,6 +20,8 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    CandidateFavorite,
+    CandidateSavedSearch,
     Company,
     EmailDelivery,
     EmployerMembership,
@@ -30,6 +32,7 @@ from domain.models import (
     User,
     Vacancy,
     VacancyModerationDecision,
+    VacancySource,
 )
 
 E2E_DOMAIN = "e2e.internradar.invalid"
@@ -109,12 +112,19 @@ class Command(BaseCommand):
             Q(candidate__in=users) | Q(vacancy__company_id__in=company_ids)
         ).delete()
         CandidateDocument.objects.filter(user__in=users).delete()
+        CandidateFavorite.objects.filter(
+            Q(user__in=users) | Q(vacancy__company_id__in=company_ids)
+        ).delete()
+        CandidateSavedSearch.objects.filter(user__in=users).delete()
         VacancyModerationDecision.objects.filter(
             Q(vacancy__company_id__in=company_ids)
             | Q(vacancy__created_by__in=users)
             | Q(actor__in=users)
         ).delete()
         Vacancy.objects.filter(Q(company_id__in=company_ids) | Q(created_by__in=users)).delete()
+        VacancySource.objects.filter(
+            Q(company_id__in=company_ids) | Q(created_by__in=users)
+        ).delete()
         EmployerVerificationDecision.objects.filter(
             Q(company_id__in=company_ids) | Q(actor__in=users)
         ).delete()
@@ -235,6 +245,38 @@ class Command(BaseCommand):
             status=Vacancy.Status.APPROVED,
         )
 
+        # Synthetic offline ATS listing for discovery-only browser verification (#58, #60).
+        # Never triggers live ATS ingestion; ATS_IMPORT_ENABLED remains off.
+        now = timezone.now()
+        ats_source = VacancySource.objects.create(
+            company=baseline_company,
+            created_by=employer_baseline,
+            provider=VacancySource.Provider.GREENHOUSE,
+            url=f"https://boards-api.greenhouse.io/v1/boards/e2e-{run_id}/jobs?content=true",
+            permission_verified_at=now,
+            last_fetched_at=now,
+        )
+        ats_external_vacancy = Vacancy.objects.create(
+            company=baseline_company,
+            created_by=employer_baseline,
+            source=ats_source,
+            source_url=f"https://job-boards.greenhouse.io/e2e-{run_id}/jobs/9001",
+            source_active=True,
+            title=f"QA Automation Intern (ATS) [{run_id}]",
+            description="Synthetic ATS-attributed discovery-only listing for browser E2E verification.",
+            required_skills=["Python", "Playwright", "SQL"],
+            opportunity_type=Vacancy.OpportunityType.INTERNSHIP,
+            experience_required=False,
+            city="Almaty",
+            country="Kazakhstan",
+            work_format=Vacancy.WorkFormat.REMOTE,
+            employment_type=Vacancy.EmploymentType.FULL_TIME,
+            application_deadline=today + timedelta(days=30),
+            english_requirement=Vacancy.EnglishRequirement.INTERMEDIATE,
+            position_count=1,
+            status=Vacancy.Status.APPROVED,
+        )
+
         return {
             "run_id": run_id,
             "domain": E2E_DOMAIN,
@@ -252,5 +294,11 @@ class Command(BaseCommand):
             "vacancies": {
                 "primary": {"id": primary_vacancy.pk, "title": primary_vacancy.title},
                 "secondary": {"id": secondary_vacancy.pk, "title": secondary_vacancy.title},
+                "ats_external": {
+                    "id": ats_external_vacancy.pk,
+                    "title": ats_external_vacancy.title,
+                    "source_name": ats_source.get_provider_display(),
+                    "source_url": ats_external_vacancy.source_url,
+                },
             },
         }

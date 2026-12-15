@@ -12,7 +12,9 @@ import {
   InlineNotice,
   LoadingState,
   StatusBadge,
+  WorkspaceTabList,
   useDocumentTitle,
+  workspaceTabId,
 } from "../components/ui.tsx";
 import {
   ALL_VISIBLE_PROFILE_SECTIONS,
@@ -79,6 +81,10 @@ function CandidateProfileContent() {
   const [favorites, setFavorites] = useState<readonly CandidateFavorite[]>([]);
   const [savedSearches, setSavedSearches] = useState<readonly CandidateSavedSearch[]>([]);
   const [savedError, setSavedError] = useState<string | null>(null);
+  const [savedAnnouncement, setSavedAnnouncement] = useState("");
+  const [removingFavoriteId, setRemovingFavoriteId] = useState<number | null>(null);
+  const [deletingSavedSearchId, setDeletingSavedSearchId] = useState<number | null>(null);
+  const [failedSavedRetry, setFailedSavedRetry] = useState<(() => void) | null>(null);
 
   const hydrateProfile = (profile: CandidateProfile) => {
     setFirstName(profile.first_name);
@@ -216,23 +222,37 @@ function CandidateProfileContent() {
     }
   };
 
-  const handleRemoveFavorite = async (vacancyId: number) => {
+  const handleRemoveFavorite = async (vacancyId: number, vacancyTitle: string) => {
+    if (removingFavoriteId !== null) return;
+    setRemovingFavoriteId(vacancyId);
     setSavedError(null);
+    setFailedSavedRetry(null);
     try {
       await removeCandidateFavorite(vacancyId);
       setFavorites((prev) => prev.filter((item) => item.vacancy.id !== vacancyId));
+      setSavedAnnouncement(`Removed "${vacancyTitle}" from saved vacancies.`);
     } catch (reason) {
       setSavedError(formatApiError(reason, "Could not remove saved vacancy."));
+      setFailedSavedRetry(() => () => void handleRemoveFavorite(vacancyId, vacancyTitle));
+    } finally {
+      setRemovingFavoriteId(null);
     }
   };
 
-  const handleDeleteSavedSearch = async (savedSearchId: number) => {
+  const handleDeleteSavedSearch = async (savedSearchId: number, searchName: string) => {
+    if (deletingSavedSearchId !== null) return;
+    setDeletingSavedSearchId(savedSearchId);
     setSavedError(null);
+    setFailedSavedRetry(null);
     try {
       await deleteCandidateSavedSearch(savedSearchId);
       setSavedSearches((prev) => prev.filter((item) => item.id !== savedSearchId));
+      setSavedAnnouncement(`Deleted saved search "${searchName}".`);
     } catch (reason) {
       setSavedError(formatApiError(reason, "Could not delete saved search."));
+      setFailedSavedRetry(() => () => void handleDeleteSavedSearch(savedSearchId, searchName));
+    } finally {
+      setDeletingSavedSearchId(null);
     }
   };
 
@@ -274,37 +294,23 @@ function CandidateProfileContent() {
         </Link>
       </header>
 
-      <div className="workspace-tabs" role="tablist" aria-label="Candidate workspace sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "profile"}
-          className={`workspace-tab${tab === "profile" ? " is-active" : ""}`}
-          onClick={() => setTab("profile")}
-        >
-          Profile &amp; privacy
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "documents"}
-          className={`workspace-tab${tab === "documents" ? " is-active" : ""}`}
-          onClick={() => setTab("documents")}
-        >
-          Private CV vault ({documents.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "saved"}
-          className={`workspace-tab${tab === "saved" ? " is-active" : ""}`}
-          onClick={() => setTab("saved")}
-        >
-          Saved ({favorites.length + savedSearches.length})
-        </button>
-      </div>
+      <WorkspaceTabList<ProfileTab>
+        idPrefix="candidate-profile"
+        ariaLabel="Candidate workspace sections"
+        activeTab={tab}
+        onSelect={setTab}
+        tabs={[
+          { id: "profile", label: "Profile & privacy" },
+          { id: "documents", label: `Private CV vault (${documents.length})` },
+          { id: "saved", label: `Saved (${favorites.length + savedSearches.length})` },
+        ]}
+      />
 
       {tab === "profile" && (
+        <div
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("candidate-profile", "profile")}
+        >
         <form className="form-stack" style={{ gap: "var(--space-6)" }} onSubmit={handleSaveProfile}>
           {saveSuccess && (
             <InlineNotice tone="success" role="status">
@@ -400,6 +406,12 @@ function CandidateProfileContent() {
                     id="prof-skill-input"
                     type="text"
                     className="input"
+                    aria-describedby={
+                      firstError(fieldErrors, "skills")
+                        ? "prof-skill-input-hint prof-skill-input-error"
+                        : "prof-skill-input-hint"
+                    }
+                    aria-invalid={firstError(fieldErrors, "skills") ? true : undefined}
                     value={skillDraft}
                     onChange={(e) => setSkillDraft(e.target.value)}
                     onKeyDown={(e) => {
@@ -491,10 +503,16 @@ function CandidateProfileContent() {
             </aside>
           </div>
         </form>
+        </div>
       )}
 
       {tab === "documents" && (
-        <section className="surface-card form-stack" style={{ gap: "var(--space-5)" }}>
+        <section
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("candidate-profile", "documents")}
+          className="surface-card form-stack"
+          style={{ gap: "var(--space-5)" }}
+        >
           <div className="section-header-row">
             <div>
               <h2 className="card-title">Private CV &amp; document vault</h2>
@@ -565,6 +583,7 @@ function CandidateProfileContent() {
                       className="btn btn-secondary btn-sm"
                       target="_blank"
                       rel="noopener noreferrer"
+                      aria-label={`Download ${doc.filename}`}
                     >
                       <span>Download</span>
                       <ExternalLinkIcon size={13} />
@@ -574,6 +593,7 @@ function CandidateProfileContent() {
                       variant="ghost"
                       size="sm"
                       loading={deletingDocId === doc.id}
+                      aria-label={`Delete ${doc.filename}`}
                       onClick={() => handleDeleteDocument(doc)}
                     >
                       Delete
@@ -587,8 +607,22 @@ function CandidateProfileContent() {
       )}
 
       {tab === "saved" && (
-        <div className="form-stack" style={{ gap: "var(--space-6)" }}>
-          {savedError && <ErrorBanner title="Action failed" message={savedError} />}
+        <div
+          role="tabpanel"
+          aria-labelledby={workspaceTabId("candidate-profile", "saved")}
+          className="form-stack"
+          style={{ gap: "var(--space-6)" }}
+        >
+          <div className="visually-hidden" role="status" aria-live="polite">
+            {savedAnnouncement}
+          </div>
+          {savedError && (
+            <ErrorBanner
+              title="Action failed"
+              message={savedError}
+              onRetry={failedSavedRetry ?? undefined}
+            />
+          )}
 
           <section className="form-stack">
             <h2 className="section-title">Saved vacancies ({favorites.length})</h2>
@@ -612,7 +646,12 @@ function CandidateProfileContent() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => handleRemoveFavorite(fav.vacancy.id)}
+                        loading={removingFavoriteId === fav.vacancy.id}
+                        disabled={
+                          removingFavoriteId !== null && removingFavoriteId !== fav.vacancy.id
+                        }
+                        aria-label={`Remove bookmark: ${fav.vacancy.title}`}
+                        onClick={() => void handleRemoveFavorite(fav.vacancy.id, fav.vacancy.title)}
                       >
                         Remove bookmark
                       </Button>
@@ -647,14 +686,23 @@ function CandidateProfileContent() {
                         </span>
                       </div>
                       <div className="notice-actions" style={{ marginTop: 0 }}>
-                        <Link to={`/vacancies${qs}`} className="btn btn-secondary btn-sm">
+                        <Link
+                          to={`/vacancies${qs}`}
+                          className="btn btn-secondary btn-sm"
+                          aria-label={`Run search: ${saved.name}`}
+                        >
                           Run search
                         </Link>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => handleDeleteSavedSearch(saved.id)}
+                          loading={deletingSavedSearchId === saved.id}
+                          disabled={
+                            deletingSavedSearchId !== null && deletingSavedSearchId !== saved.id
+                          }
+                          aria-label={`Delete saved search: ${saved.name}`}
+                          onClick={() => void handleDeleteSavedSearch(saved.id, saved.name)}
                         >
                           Delete
                         </Button>

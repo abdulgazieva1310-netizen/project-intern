@@ -467,4 +467,180 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
       await candidateBContext.close();
     }
   });
+
+  test("synthetic ATS discovery-only listing attribution, blocked direct apply, and favorites hydration/error recovery (#58, #60)", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+    const password = getE2EPassword();
+    const attempt = uniqueTag(`${manifest.run_id}-ats`);
+    const candidateEmail = `cand-ats-${attempt}@${manifest.domain}`;
+    const atsVacancy = manifest.vacancies.ats_external;
+    const directVacancy = manifest.vacancies.primary;
+
+    const publicContext = await browser.newContext();
+    const candidateContext = await browser.newContext();
+    const employerContext = await browser.newContext();
+
+    try {
+      await test.step("1. Public search and detail render synthetic ATS attribution and external-only CTA without direct apply", async () => {
+        const publicPage = await publicContext.newPage();
+        await publicPage.goto(`/vacancies?q=${encodeURIComponent(atsVacancy.title)}`);
+
+        const atsCard = publicPage.locator("article.vacancy-card", { hasText: atsVacancy.title });
+        await expect(atsCard).toBeVisible();
+        const sourceLink = atsCard.getByRole("link", {
+          name: new RegExp(`source: ${atsVacancy.source_name}`, "i"),
+        });
+        await expect(sourceLink).toHaveAttribute("href", atsVacancy.source_url);
+        await expect(sourceLink).toHaveAttribute("target", "_blank");
+        await expect(sourceLink).toHaveAttribute("rel", /noopener/);
+
+        await atsCard.getByRole("link", { name: atsVacancy.title, exact: true }).click();
+        await expect(
+          publicPage.getByRole("heading", { level: 1, name: atsVacancy.title }),
+        ).toBeVisible();
+        await expect(publicPage.getByText(/external source listing/i)).toBeVisible();
+        await expect(
+          publicPage.getByText(/direct application delivery to this employer inside internradar has not been verified/i),
+        ).toBeVisible();
+
+        const externalCta = publicPage.getByRole("link", { name: /open original listing/i });
+        await expect(externalCta).toHaveAttribute("href", atsVacancy.source_url);
+        await expect(externalCta).toHaveAttribute("target", "_blank");
+        await expect(publicPage.getByRole("link", { name: /apply with cv|sign in to apply/i })).toHaveCount(0);
+      });
+
+      const page = await candidateContext.newPage();
+
+      await test.step("2. Candidate favorites hydrate across reloads and surface retryable errors on save/remove failures", async () => {
+        await registerVerifyAndSignInViaUi(page, {
+          email: candidateEmail,
+          password,
+          role: "candidate",
+        });
+
+        await page.goto(`/vacancies/${directVacancy.id}`);
+        await expect(
+          page.getByRole("heading", { level: 1, name: directVacancy.title }),
+        ).toBeVisible();
+
+        // Simulate transient 503 on POST /api/candidate/favorites/ and recover via Retry
+        let failSaveOnce = true;
+        await page.route("**/api/candidate/favorites/", async (route) => {
+          if (route.request().method() === "POST" && failSaveOnce) {
+            failSaveOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Bookmark service temporarily unavailable." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        const saveBtn = page.getByRole("button", { name: new RegExp(`^save: ${directVacancy.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        await expect(saveBtn).toHaveAttribute("aria-pressed", "false");
+        await saveBtn.click();
+        await expect(page.getByRole("alert")).toContainText(/bookmark service temporarily unavailable/i);
+
+        await page.unroute("**/api/candidate/favorites/");
+        await page.getByRole("button", { name: "Retry" }).click();
+        const savedBtn = page.getByRole("button", { name: new RegExp(`^saved: ${directVacancy.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") });
+        await expect(savedBtn).toHaveAttribute("aria-pressed", "true");
+
+        // Reload vacancy detail and confirm Saved state hydrates from GET /api/candidate/favorites/
+        await page.reload();
+        await expect(savedBtn).toHaveAttribute("aria-pressed", "true");
+
+        // Verify saved vacancy appears on Candidate Profile Saved tab and handles remove failure + Retry
+        await page.goto("/candidate/profile");
+        await page.getByRole("tab", { name: /saved \(1\)/i }).click();
+        await expect(page.getByText(directVacancy.title)).toBeVisible();
+
+        let failRemoveOnce = true;
+        await page.route(`**/api/candidate/favorites/${directVacancy.id}/`, async (route) => {
+          if (route.request().method() === "DELETE" && failRemoveOnce) {
+            failRemoveOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Could not remove saved bookmark right now." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        await page
+          .getByRole("button", { name: new RegExp(`remove bookmark: ${directVacancy.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i") })
+          .click();
+        await expect(page.getByRole("alert")).toContainText(/could not remove saved bookmark right now/i);
+
+        await page.unroute(`**/api/candidate/favorites/${directVacancy.id}/`);
+        await page.getByRole("button", { name: "Retry" }).click();
+        await expect(page.getByText(/no saved vacancies yet/i)).toBeVisible();
+      });
+
+      await test.step("3. Candidate sees external-only ATS detail, blocked ?apply route, and backend 400/409 protections", async () => {
+        await page.goto(`/vacancies/${atsVacancy.id}`);
+        await expect(page.getByRole("heading", { level: 1, name: atsVacancy.title })).toBeVisible();
+        await expect(page.getByText(/external source listing/i)).toBeVisible();
+        await expect(page.getByRole("link", { name: /open original listing/i })).toHaveAttribute(
+          "href",
+          atsVacancy.source_url,
+        );
+        await expect(page.getByRole("link", { name: /apply with cv/i })).toHaveCount(0);
+
+        // Signed-in candidate can still bookmark an external ATS listing and see it persist on reload
+        const atsSaveBtn = page.getByRole("button", {
+          name: new RegExp(`^save: ${atsVacancy.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+        });
+        await atsSaveBtn.click();
+        const atsSavedBtn = page.getByRole("button", {
+          name: new RegExp(`^saved: ${atsVacancy.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i"),
+        });
+        await expect(atsSavedBtn).toHaveAttribute("aria-pressed", "true");
+        await page.reload();
+        await expect(atsSavedBtn).toHaveAttribute("aria-pressed", "true");
+
+        // Direct navigation to ?apply=<ats_id> is blocked cleanly in the browser UI
+        await page.goto(`/candidate/applications?apply=${atsVacancy.id}`);
+        await expect(page.getByRole("alert")).toContainText(
+          /direct applications are unavailable for this external listing/i,
+        );
+        await expect(page.getByRole("button", { name: /submit application/i })).toHaveCount(0);
+        await expect(page.getByRole("link", { name: /back to vacancy/i })).toHaveAttribute(
+          "href",
+          `/vacancies/${atsVacancy.id}`,
+        );
+
+        // Backend rejects direct application POST to ATS listing with 400
+        const applyResp = await apiWithSession(candidateContext, "POST", "/api/candidate/applications/", {
+          vacancy_id: atsVacancy.id,
+          cv_document_id: 999999,
+          portfolio_links: [],
+          supporting_document_ids: [],
+        });
+        expect(applyResp.status()).toBe(400);
+        expect(await applyResp.json()).toHaveProperty("vacancy_id");
+
+        // Employer edit on source-managed ATS listing is rejected with 409 Conflict
+        const empPage = await employerContext.newPage();
+        await signInViaUi(empPage, manifest.users.employer_baseline.email, password);
+        const editAtsResp = await apiWithSession(
+          employerContext,
+          "PATCH",
+          `/api/employer/companies/${manifest.companies.baseline.id}/vacancies/${atsVacancy.id}/`,
+          { title: "Attempted manual overwrite" },
+        );
+        expect(editAtsResp.status()).toBe(409);
+      });
+    } finally {
+      await publicContext.close();
+      await candidateContext.close();
+      await employerContext.close();
+    }
+  });
 });

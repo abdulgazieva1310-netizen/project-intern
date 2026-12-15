@@ -1,5 +1,46 @@
 import { expect, test } from "@playwright/test";
-import { loadSeedManifest } from "../helpers/fixtures.ts";
+import type { Page } from "@playwright/test";
+import { getE2EPassword, loadSeedManifest, signInViaUi } from "../helpers/fixtures.ts";
+
+async function assertWorkspaceSemantics(page: Page, label: string) {
+  const audit = await page.evaluate(() => {
+    const mains = document.querySelectorAll("main").length;
+    const h1s = Array.from(document.querySelectorAll("h1"));
+    const headings = Array.from(document.querySelectorAll("h1, h2, h3, h4, h5, h6")).map((el) =>
+      Number(el.tagName.slice(1)),
+    );
+    let skippedLevel: string | null = null;
+    for (let i = 1; i < headings.length; i += 1) {
+      if (headings[i] > headings[i - 1] + 1) {
+        skippedLevel = `h${headings[i - 1]} -> h${headings[i]}`;
+        break;
+      }
+    }
+    const orphanDlChildren = Array.from(document.querySelectorAll("dt, dd")).filter(
+      (el) => !el.closest("dl"),
+    ).length;
+    const navs = Array.from(document.querySelectorAll("nav")).map((el) => ({
+      visible: el.getBoundingClientRect().width > 0 || el.getBoundingClientRect().height > 0,
+      label: el.getAttribute("aria-label") || el.getAttribute("aria-labelledby") || "",
+    }));
+    const unlabeledNavs = navs.filter((n) => n.visible && !n.label).length;
+    return {
+      mains,
+      h1Count: h1s.length,
+      hasMainContentTarget: document.getElementById("main-content") !== null,
+      skippedLevel,
+      orphanDlChildren,
+      unlabeledNavs,
+    };
+  });
+
+  expect(audit.mains, `${label}: expected exactly one <main>`).toBe(1);
+  expect(audit.h1Count, `${label}: expected exactly one <h1>`).toBe(1);
+  expect(audit.hasMainContentTarget, `${label}: expected #main-content skip target`).toBe(true);
+  expect(audit.skippedLevel, `${label}: heading hierarchy must not skip levels`).toBeNull();
+  expect(audit.orphanDlChildren, `${label}: <dt>/<dd> must sit inside <dl>`).toBe(0);
+  expect(audit.unlabeledNavs, `${label}: visible <nav> landmarks should be named`).toBe(0);
+}
 
 test.describe("Responsive navigation, theme, auth input retention, and SPA reloads (#63, #40)", () => {
   test("desktop landing hierarchy, theme toggle, sign-in retained input, and direct route reloads", async ({
@@ -210,6 +251,194 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
         }
       } finally {
         await context.close();
+      }
+    });
+  });
+
+  test("authenticated workspace accessibility: landmarks, heading order, keyboard tablist, semantic tables, and narrow-mobile reflow (#58)", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+    const password = getE2EPassword();
+
+    await test.step("1. Candidate workspaces (/candidate/profile, /candidate/applications, /notifications) pass semantics and keyboard tablist checks", async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const page = await context.newPage();
+        await signInViaUi(page, manifest.users.candidate_other.email, password);
+
+        // /candidate/profile
+        await page.goto("/candidate/profile");
+        await expect(
+          page.getByRole("heading", { level: 1, name: /candidate profile & cvs/i }),
+        ).toBeVisible();
+        await assertWorkspaceSemantics(page, "/candidate/profile");
+
+        const profileTab = page.getByRole("tab", { name: /profile & privacy/i });
+        const docsTab = page.getByRole("tab", { name: /private cv vault/i });
+        const savedTab = page.getByRole("tab", { name: /saved/i });
+        await expect(profileTab).toHaveAttribute("tabindex", "0");
+        await expect(docsTab).toHaveAttribute("tabindex", "-1");
+        await expect(page.getByRole("tabpanel")).toHaveAttribute(
+          "aria-labelledby",
+          (await profileTab.getAttribute("id")) ?? "",
+        );
+
+        await profileTab.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(docsTab).toBeFocused();
+        await expect(docsTab).toHaveAttribute("aria-selected", "true");
+        await expect(docsTab).toHaveAttribute("tabindex", "0");
+        await expect(page.getByRole("tabpanel")).toHaveAttribute(
+          "aria-labelledby",
+          (await docsTab.getAttribute("id")) ?? "",
+        );
+        const tabOutline = await docsTab.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return { style: style.outlineStyle, width: Number.parseFloat(style.outlineWidth) };
+        });
+        expect(tabOutline.style).toBe("solid");
+        expect(tabOutline.width).toBeGreaterThanOrEqual(2);
+
+        await page.keyboard.press("End");
+        await expect(savedTab).toBeFocused();
+        await expect(savedTab).toHaveAttribute("aria-selected", "true");
+        await assertWorkspaceSemantics(page, "/candidate/profile#saved");
+
+        // /candidate/applications
+        await page.goto("/candidate/applications");
+        await expect(
+          page.getByRole("heading", { level: 1, name: /my applications & interviews/i }),
+        ).toBeVisible();
+        await assertWorkspaceSemantics(page, "/candidate/applications");
+
+        const appsTab = page.getByRole("tab", { name: /^applications/i });
+        const ivTab = page.getByRole("tab", { name: /^interviews/i });
+        await appsTab.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(ivTab).toBeFocused();
+        await expect(ivTab).toHaveAttribute("aria-selected", "true");
+        await assertWorkspaceSemantics(page, "/candidate/applications#interviews");
+
+        // /notifications (manual activation mode: ArrowRight moves focus, Enter activates)
+        await page.goto("/notifications");
+        await expect(page.getByRole("heading", { level: 1, name: "Notifications" })).toBeVisible();
+        await assertWorkspaceSemantics(page, "/notifications");
+
+        const allTab = page.getByRole("tab", { name: /^all/i });
+        const unreadTab = page.getByRole("tab", { name: /^unread/i });
+        await allTab.focus();
+        await page.keyboard.press("ArrowRight");
+        await expect(unreadTab).toBeFocused();
+        await expect(allTab).toHaveAttribute("aria-selected", "true");
+        await page.keyboard.press("Enter");
+        await expect(unreadTab).toHaveAttribute("aria-selected", "true");
+      } finally {
+        await context.close();
+      }
+    });
+
+    await test.step("2. Employer (/employer) and Administrator (/admin) workspaces pass semantics, keyboard tablist, and table accessibility checks", async () => {
+      const empContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const adminContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const empPage = await empContext.newPage();
+        await signInViaUi(empPage, manifest.users.employer_baseline.email, password);
+        await expect(
+          empPage.getByRole("heading", { level: 1, name: manifest.companies.baseline.name }),
+        ).toBeVisible();
+        await assertWorkspaceSemantics(empPage, "/employer");
+
+        // Verify Employer tabs keyboard navigation and Post vacancy English requirement enum alignment
+        const postTab = empPage.getByRole("tab", { name: "Post vacancy" });
+        await postTab.click();
+        await assertWorkspaceSemantics(empPage, "/employer#post");
+        const englishValues = await empPage
+          .locator("#vac-eng option")
+          .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
+        expect(englishValues).toEqual(["none", "basic", "intermediate", "advanced", "fluent"]);
+
+        const adminPage = await adminContext.newPage();
+        await signInViaUi(adminPage, manifest.users.admin.email, password);
+        await expect(
+          adminPage.getByRole("heading", { level: 1, name: /moderation & platform overview/i }),
+        ).toBeVisible();
+        await assertWorkspaceSemantics(adminPage, "/admin");
+
+        const vacTab = adminPage.getByRole("tab", { name: /pending vacancies/i });
+        const dirTab = adminPage.getByRole("tab", { name: /platform directory/i });
+        await vacTab.focus();
+        await adminPage.keyboard.press("End");
+        await expect(dirTab).toBeFocused();
+        await expect(dirTab).toHaveAttribute("aria-selected", "true");
+        await assertWorkspaceSemantics(adminPage, "/admin#directory");
+
+        const tableAudit = await adminPage.evaluate(() =>
+          Array.from(document.querySelectorAll("table")).map((table) => ({
+            hasCaption: Boolean(table.querySelector("caption")?.textContent?.trim()),
+            headersWithoutScope: Array.from(table.querySelectorAll("th")).filter(
+              (th) => th.getAttribute("scope") !== "col",
+            ).length,
+          })),
+        );
+        expect(tableAudit).toHaveLength(3);
+        for (const table of tableAudit) {
+          expect(table.hasCaption).toBe(true);
+          expect(table.headersWithoutScope).toBe(0);
+        }
+      } finally {
+        await empContext.close();
+        await adminContext.close();
+      }
+    });
+
+    await test.step("3. Authenticated workspaces reflow cleanly at 360px mobile with >= 44px coarse touch targets", async () => {
+      const checks: Array<{ email: string; routes: string[] }> = [
+        {
+          email: manifest.users.candidate_other.email,
+          routes: ["/candidate/profile", "/candidate/applications", "/notifications"],
+        },
+        {
+          email: manifest.users.employer_baseline.email,
+          routes: ["/employer"],
+        },
+        {
+          email: manifest.users.admin.email,
+          routes: ["/admin"],
+        },
+      ];
+
+      for (const actor of checks) {
+        const mobileContext = await browser.newContext({
+          viewport: { width: 360, height: 640 },
+          hasTouch: true,
+        });
+        try {
+          const page = await mobileContext.newPage();
+          await signInViaUi(page, actor.email, password);
+
+          for (const route of actor.routes) {
+            await page.goto(route);
+            await expect(page.locator("h1#main-content")).toBeVisible();
+            const metrics = await page.evaluate(() => ({
+              scrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+              tabHeights: Array.from(document.querySelectorAll(".workspace-tab")).map((el) =>
+                Math.round(el.getBoundingClientRect().height),
+              ),
+            }));
+            expect(
+              metrics.scrollWidth,
+              `${route} horizontal overflow at 360px`,
+            ).toBeLessThanOrEqual(metrics.innerWidth);
+            expect(metrics.tabHeights.length).toBeGreaterThan(0);
+            for (const h of metrics.tabHeights) {
+              expect(h, `${route} workspace tab height`).toBeGreaterThanOrEqual(44);
+            }
+          }
+        } finally {
+          await mobileContext.close();
+        }
       }
     });
   });

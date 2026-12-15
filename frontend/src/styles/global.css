@@ -2448,37 +2448,49 @@ h2 {
 
 .workspace-tabs {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: inline proximity;
   border-bottom: 1px solid var(--border-subtle);
+  scrollbar-width: thin;
 }
 
 .workspace-tab {
   position: relative;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-block-size: 44px;
   padding: var(--space-2) var(--space-4);
   border: 0;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 500;
+  white-space: nowrap;
+  scroll-snap-align: start;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease;
+  transition: color 0.15s ease;
 }
 
 .workspace-tab:hover {
   color: var(--text-primary);
 }
 
+.workspace-tab[aria-selected="true"],
 .workspace-tab.is-active {
   color: var(--accent);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
+}
+
+.workspace-tab[aria-selected="true"]::after,
+.workspace-tab.is-active::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
 }
 
 .tab-pill-count {
@@ -2714,11 +2726,17 @@ h2 {
   .vacancy-title-link,
   .vacancy-company-link,
   .vacancy-view-link,
-  .footer-links a {
+  .footer-links a,
+  .workspace-tab,
+  .filter-chip-btn,
+  .checkbox-item,
+  .back-link,
+  .inline-ext-link {
     min-block-size: 44px;
   }
 
-  .quick-chip {
+  .quick-chip,
+  .filter-chip-btn {
     min-inline-size: 44px;
     padding: 8px 14px;
   }
@@ -2728,7 +2746,8 @@ h2 {
   .vacancy-title-link,
   .vacancy-company-link,
   .vacancy-view-link,
-  .footer-links a {
+  .footer-links a,
+  .inline-ext-link {
     display: inline-flex;
     align-items: center;
   }
@@ -2750,6 +2769,11 @@ h2 {
   .filter-panel {
     border: 1px solid ButtonText;
     box-shadow: none;
+  }
+
+  .workspace-tab[aria-selected="true"]::after,
+  .workspace-tab.is-active::after {
+    border-block-end-color: Highlight;
   }
 
   .live-dot {
