@@ -87,3 +87,63 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.21.2 \
             git /repo --redact --verbose --exit-code 1
+
+  e2e:
+    name: Browser E2E (Playwright + Compose stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      E2E_PASSWORD: ci-only-e2e-password-63
+      E2E_BASE_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - name: Build production frontend bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          npm run typecheck
+          npx playwright install --with-deps chromium
+      - name: Start Compose E2E stack
+        run: |
+          mkdir -p e2e/.mail
+          chmod 777 e2e/.mail
+          docker compose -f compose.yaml -f compose.e2e.yaml up -d --build --wait
+      - name: Seed isolated synthetic E2E data
+        run: |
+          docker compose -f compose.yaml -f compose.e2e.yaml exec -T \
+            -e E2E_PASSWORD="$E2E_PASSWORD" api \
+            python manage.py seed_e2e --run-id "ci-${GITHUB_RUN_ID:-local}" > e2e/.seed.json
+          node -e "JSON.parse(require('fs').readFileSync('e2e/.seed.json', 'utf8'))"
+      - name: Run Playwright E2E tests
+        working-directory: e2e
+        run: npm test
+      - name: Collect Compose logs on failure
+        if: failure()
+        run: |
+          mkdir -p e2e/test-results
+          docker compose -f compose.yaml -f compose.e2e.yaml logs --no-color > e2e/test-results/compose.log || true
+      - name: Upload Playwright failure artifacts and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            e2e/test-results
+            e2e/playwright-report
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Tear down Compose E2E stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.e2e.yaml down -v

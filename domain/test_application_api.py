@@ -15,6 +15,7 @@ from domain.models import (
     Company,
     User,
     Vacancy,
+    VacancySource,
 )
 
 
@@ -74,6 +75,20 @@ class CandidateApplicationAPITests(TestCase):
         }
         data.update(overrides)
         return data
+
+    def test_ats_post_cannot_create_internal_delivery(self):
+        source = VacancySource.objects.create(
+            company=self.company, created_by=self.employer, provider="lever",
+            url="https://api.lever.co/v0/postings/example?mode=json",
+            permission_verified_at=timezone.now(),
+        )
+        vacancy = self.make_vacancy("Imported", source=source,
+                                    source_url="https://jobs.lever.co/example/123")
+        response = self.client.post(self.url, self.payload(vacancy_id=vacancy.pk), format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("vacancy_id", response.data)
+        for model in (Application, ApplicationStatusEvent, Notification, EmailDelivery):
+            self.assertFalse(model.objects.exists())
 
     def test_candidate_submits_with_optional_materials_and_sees_application_in_list(self):
         response = self.client.post(self.url, self.payload(

@@ -97,6 +97,48 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(document.activeElement).toBe(menuBtn);
   });
 
+  it("closes mobile menu on route navigation without stealing focus back to Open menu", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({
+        count: 0,
+        page: 1,
+        page_size: 6,
+        next: null,
+        previous: null,
+        results: [],
+      }),
+    );
+
+    renderApp(["/"]);
+
+    expect(await screen.findByText(/no published vacancies yet/i)).toBeInTheDocument();
+
+    const dialog = document.getElementById("mobile-nav-drawer") as HTMLDialogElement;
+    // Simulate native Chromium <dialog> showModal/close lifecycle, including focus restore on close.
+    const menuBtn = screen.getByRole("button", { name: "Open menu" });
+    dialog.showModal = () => {
+      dialog.setAttribute("open", "");
+    };
+    dialog.close = () => {
+      dialog.removeAttribute("open");
+      menuBtn.focus();
+      dialog.dispatchEvent(new Event("close"));
+    };
+
+    fireEvent.click(menuBtn);
+    expect(menuBtn).toHaveAttribute("aria-expanded", "true");
+
+    const employerLink = within(dialog).getByRole("link", { name: "For Employers" });
+    fireEvent.click(employerLink);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /employer workspace/i }),
+    ).toBeInTheDocument();
+    expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+    expect(dialog.hasAttribute("open")).toBe(false);
+    expect(document.activeElement).not.toBe(menuBtn);
+  });
+
   it("handles vacancy search empty state (clear filters) and error state (retry retaining filters)", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

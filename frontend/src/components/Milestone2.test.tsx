@@ -338,6 +338,71 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(submissions).toEqual([{ domain: "example.org" }, { domain: "example.org" }]);
     expect(screen.getByText("Company verification required to publish vacancies")).toBeInTheDocument();
   });
+
+  it("loads the initial employer workspace only once and still refetches when switching companies", async () => {
+    const firstCompany = {
+      id: 7, name: "Steppe Alpha", membership_role: "owner", can_manage: true,
+      verification_status: "unverified", approval_status: "pending",
+      description: "", website: "", size: "11-50", headquarters_country: "Kazakhstan",
+      headquarters_city: "Almaty", locations: [],
+    };
+    const secondCompany = {
+      ...firstCompany,
+      id: 8,
+      name: "Steppe Beta",
+      verification_status: "verified",
+      approval_status: "approved",
+    };
+    const requestedUrls: string[] = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      switch (url) {
+        case "/api/employer/companies/":
+          return jsonResponse([firstCompany, secondCompany]);
+        case "/api/employer/companies/7/vacancies/":
+        case "/api/employer/companies/8/vacancies/":
+          return jsonResponse([]);
+        case "/api/interviews/":
+        case "/api/employer/companies/7/applications/":
+        case "/api/employer/companies/8/applications/":
+          return jsonResponse({ count: 0, results: [] });
+        default:
+          throw new Error(`Unexpected URL: ${url}`);
+      }
+    });
+
+    renderWithSession(["/employer"], {
+      authenticated: true,
+      user: { id: 2, email: "owner@example.org", role: "employer" },
+    });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Steppe Alpha" })).toBeInTheDocument();
+
+    // Immediately switching tabs must not race with a redundant loading cycle.
+    fireEvent.click(screen.getByRole("button", { name: "Go to verification" }));
+    expect(screen.queryByRole("progressbar", { name: /loading employer workspace/i })).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("steppetech.kz")).toBeInTheDocument();
+
+    // Wait a tick to ensure initializing selectedCompanyId does not trigger a second initial fetch.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(requestedUrls).toEqual([
+      "/api/employer/companies/",
+      "/api/employer/companies/7/vacancies/",
+      "/api/employer/companies/7/applications/",
+      "/api/interviews/",
+    ]);
+
+    // Explicitly switching companies must load the newly selected company's workspace.
+    fireEvent.change(screen.getByLabelText("Switch company"), { target: { value: "8" } });
+    expect(await screen.findByRole("heading", { level: 1, name: "Steppe Beta" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(requestedUrls).toContain("/api/employer/companies/8/vacancies/");
+      expect(requestedUrls).toContain("/api/employer/companies/8/applications/");
+    });
+  });
+
   it("leads employer workspace with Applicants when applications exist and updates applicant status", async () => {
     const company = {
       id: 1,

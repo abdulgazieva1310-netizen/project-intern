@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { formatDateTimeLocal } from "./candidateService.ts";
 import { registerAccount, signInAccount, signOutAccount } from "./authService.ts";
 import { ApiError } from "./httpClient.ts";
 import { evaluateVacancyMatch } from "./matchingService.ts";
@@ -189,5 +190,14 @@ describe("OpenAPI generated contract & service layer", () => {
     expect(formatSalary(null, null, "")).toBeNull();
     expect(formatDeadlineDate("2027-01-04")).toBe("Jan 4, 2027");
     expect(formatDeadlineDate(null)).toBeNull();
+  });
+
+  it("formats interview timestamps with explicit timezone names across day boundaries", () => {
+    const utcFormatted = formatDateTimeLocal("2027-01-10T21:00:00Z", "UTC", true);
+    const almatyFormatted = formatDateTimeLocal("2027-01-10T21:00:00Z", "Asia/Almaty", true);
+    expect(utcFormatted).toContain("Jan 10, 2027");
+    expect(utcFormatted).toContain("UTC");
+    expect(almatyFormatted).toContain("Jan 11, 2027");
+    expect(almatyFormatted).toMatch(/GMT\+5|UTC\+5|\+05/);
   });
 });

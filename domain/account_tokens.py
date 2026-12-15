@@ -47,7 +47,7 @@ def _send_link(user, purpose, raw_token, *, event_key):
         action = "reset-password"
         instruction = "Reset your password"
     base_url = getattr(settings, "PUBLIC_APP_URL", "http://localhost:5173/").rstrip("/")
-    link = f"{base_url}/?flow={action}&token={raw_token}"
+    link = f"{base_url}/auth/{action}?token={raw_token}"
     duration = "24 hours" if purpose == AccountActionToken.Purpose.VERIFY_EMAIL else "1 hour"
     event_type = (
         EmailDelivery.EventType.ACCOUNT_VERIFICATION

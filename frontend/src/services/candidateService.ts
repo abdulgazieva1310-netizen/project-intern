@@ -310,25 +310,27 @@ export function applicationStatusTone(
   }
 }
 
-export function formatDateTimeLocal(iso: string, timeZone?: string): string {
+export function formatDateTimeLocal(
+  iso: string,
+  timeZone?: string,
+  includeTimeZoneName = false,
+): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  const options: Intl.DateTimeFormatOptions = {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(includeTimeZoneName ? { timeZoneName: "short" } : {}),
+  };
   try {
     return new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      ...options,
       timeZone: timeZone || undefined,
     }).format(date);
   } catch {
-    return new Intl.DateTimeFormat("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date);
+    return new Intl.DateTimeFormat("en-US", options).format(date);
   }
 }

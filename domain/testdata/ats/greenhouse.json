@@ -1,0 +1,7 @@
+{
+  "meta": {"total": 2},
+  "jobs": [
+    {"title": "Junior Python Developer", "absolute_url": "https://job-boards.greenhouse.io/synthetic/jobs/42?utm_source=test", "location": {"name": "Almaty, Kazakhstan"}, "content": "&lt;p&gt;Remote full-time. Python, Django. No experience required. 150000-220000 KZT. Deadline: 2099-11-01&lt;/p&gt;"},
+    {"title": "Senior Software Developer", "absolute_url": "https://job-boards.greenhouse.io/synthetic/jobs/43", "location": {"name": "Astana, Kazakhstan"}, "content": "Full time on-site"}
+  ]
+}
