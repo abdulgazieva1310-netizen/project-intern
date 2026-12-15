@@ -1,5 +1,9 @@
 import type {
   ApplicationStatus,
+  AssessmentMode,
+  AssessmentStatus,
+  CandidateVacancyEvidenceItem,
+  CandidateVacancyMatchRequest,
   CandidateVacancyMatchResponse,
   CompanyApprovalStatus,
   CompanySize,
@@ -7,6 +11,7 @@ import type {
   EmployerMembershipRole,
   EmploymentType,
   EnglishRequirement,
+  EvidenceItemStatus,
   InterviewResponseStatus,
   MatchLevel,
   MatchSource,
@@ -14,6 +19,7 @@ import type {
   NotificationItem,
   OpportunityType,
   PublicVacancyQueryParams,
+  RequirementPriority,
   UserRole,
   VacancySourceAttribution,
   VacancyStatus,
@@ -22,6 +28,10 @@ import type {
 
 export type {
   ApplicationStatus,
+  AssessmentMode,
+  AssessmentStatus,
+  CandidateVacancyEvidenceItem,
+  CandidateVacancyMatchRequest,
   CandidateVacancyMatchResponse,
   CompanyApprovalStatus,
   CompanySize,
@@ -29,6 +39,7 @@ export type {
   EmployerMembershipRole,
   EmploymentType,
   EnglishRequirement,
+  EvidenceItemStatus,
   InterviewResponseStatus,
   MatchLevel,
   MatchSource,
@@ -36,6 +47,7 @@ export type {
   NotificationItem,
   OpportunityType,
   PublicVacancyQueryParams,
+  RequirementPriority,
   UserRole,
   VacancySourceAttribution,
   VacancyStatus,
@@ -158,23 +170,10 @@ export const EMPTY_BASIC_FILTERS: BasicVacancyFilters = {
   experience_required: "",
 };
 
-/** Additive types coordinated with #78 (evidence-backed CV & vacancy assessment). */
-export type RequirementPriority = "mandatory" | "preferred" | "unknown";
-
-export interface EvidenceItem {
-  readonly requirement: string;
-  readonly priority: RequirementPriority;
-  readonly status: "matched" | "gap" | "uncertain";
-  readonly cv_evidence: string | null;
-  readonly vacancy_evidence: string | null;
-  readonly note?: string;
-}
+/** Generated #78 evidence item contract alias. */
+export type EvidenceItem = CandidateVacancyEvidenceItem;
 
 export interface FitAssessmentResult extends CandidateVacancyMatchResponse {
-  readonly assessment_mode?: "profile_skills" | "cv_evidence";
-  readonly assessment_status?: "complete" | "provider_fallback" | "insufficient_evidence";
-  readonly evidence_items?: readonly EvidenceItem[];
-  readonly uncertainty_notes?: readonly string[];
   /** True ONLY for explicit local development preview fixtures; never true for live API data. */
   readonly is_dev_mock?: boolean;
 }

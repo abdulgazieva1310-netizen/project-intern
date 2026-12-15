@@ -38,6 +38,12 @@ function tsTypeForSchema(schema, spec) {
     const refName = resolveRefName(schema.$ref);
     if (refName) return refName;
   }
+  if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
+    return schema.oneOf.map((branch) => tsTypeForSchema(branch, spec)).join(" | ");
+  }
+  if (Object.prototype.hasOwnProperty.call(schema, "const")) {
+    return JSON.stringify(schema.const);
+  }
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return toUnion(schema.enum);
   }
@@ -61,6 +67,9 @@ function tsTypeForSchema(schema, spec) {
     case "object": {
       const props = schema.properties;
       if (!props || typeof props !== "object") {
+        if (schema.maxProperties === 0 && schema.additionalProperties === false) {
+          return "Record<string, never>";
+        }
         return "Record<string, unknown>";
       }
       const required = new Set(Array.isArray(schema.required) ? schema.required : []);
@@ -75,12 +84,28 @@ function tsTypeForSchema(schema, spec) {
   }
 }
 
-function requireSchemaEnum(spec, schemaName) {
-  const values = spec.components?.schemas?.[schemaName]?.enum;
+function requireEnum(values, label) {
   if (!Array.isArray(values) || values.length === 0) {
-    throw new Error(`Missing component enum schema: ${schemaName}`);
+    throw new Error(`Missing OpenAPI enum values: ${label}`);
   }
   return values;
+}
+
+function requireSchemaEnum(spec, schemaName) {
+  return requireEnum(spec.components?.schemas?.[schemaName]?.enum, schemaName);
+}
+
+function renderObjectInterfaceLines(schema, spec, overrides = {}) {
+  const props = schema?.properties;
+  if (!props || typeof props !== "object") {
+    throw new Error("Expected object schema with properties");
+  }
+  const required = new Set(Array.isArray(schema.required) ? schema.required : []);
+  return Object.entries(props).map(([key, propSchema]) => {
+    const opt = required.has(key) ? "" : "?";
+    const type = overrides[key] ?? tsTypeForSchema(propSchema, spec);
+    return `  readonly ${key}${opt}: ${type};`;
+  });
 }
 
 function renderGeneratedFile(spec) {
@@ -114,16 +139,55 @@ function renderGeneratedFile(spec) {
   const interviewResponseStatuses = requireSchemaEnum(spec, "InterviewResponseStatus");
   const notificationEventTypes = requireSchemaEnum(spec, "NotificationEventType");
 
-  const matchResponseSchema =
-    spec.paths?.["/api/candidate/vacancies/{vacancy_id}/match/"]?.post?.responses?.["200"]
-      ?.content?.["application/json"]?.schema;
-  const matchLevels = matchResponseSchema?.properties?.match_level?.enum ?? [
-    "strong",
-    "moderate",
-    "developing",
-    "insufficient_data",
-  ];
-  const matchSources = matchResponseSchema?.properties?.source?.enum ?? ["ai", "rule_based"];
+  const matchPost = spec.paths?.["/api/candidate/vacancies/{vacancy_id}/match/"]?.post;
+  const matchRequestSchema = matchPost?.requestBody?.content?.["application/json"]?.schema;
+  const matchResponseSchema = matchPost?.responses?.["200"]?.content?.["application/json"]?.schema;
+  const evidenceItemsSchema = matchResponseSchema?.properties?.evidence_items;
+  const evidenceItemSchema = evidenceItemsSchema?.items;
+  if (!matchRequestSchema) {
+    throw new Error("Missing OpenAPI request schema for candidate vacancy matching");
+  }
+
+  const matchLevels = requireEnum(
+    matchResponseSchema?.properties?.match_level?.enum,
+    "match_level",
+  );
+  const matchSources = requireEnum(matchResponseSchema?.properties?.source?.enum, "source");
+  const assessmentModes = requireEnum(
+    matchResponseSchema?.properties?.assessment_mode?.enum,
+    "assessment_mode",
+  );
+  const assessmentStatuses = requireEnum(
+    matchResponseSchema?.properties?.assessment_status?.enum,
+    "assessment_status",
+  );
+  const requirementPriorities = requireEnum(
+    evidenceItemSchema?.properties?.priority?.enum,
+    "evidence_items.items.priority",
+  );
+  const evidenceItemStatuses = requireEnum(
+    evidenceItemSchema?.properties?.status?.enum,
+    "evidence_items.items.status",
+  );
+
+  const matchRequestType = tsTypeForSchema(matchRequestSchema, spec);
+  const evidenceItemLines = renderObjectInterfaceLines(evidenceItemSchema, spec, {
+    priority: "RequirementPriority",
+    status: "EvidenceItemStatus",
+  });
+  const matchResponseLines = renderObjectInterfaceLines(matchResponseSchema, spec, {
+    match_level: "MatchLevel",
+    source: "MatchSource",
+    assessment_mode: "AssessmentMode",
+    assessment_status: "AssessmentStatus",
+    evidence_items: tsTypeForSchema(
+      {
+        ...evidenceItemsSchema,
+        items: { $ref: "#/components/schemas/CandidateVacancyEvidenceItem" },
+      },
+      spec,
+    ),
+  });
 
   const queryParamLines = vacancyParams.map((param) => {
     const name = param.name;
@@ -202,17 +266,30 @@ export type MatchLevel = (typeof MATCH_LEVEL_VALUES)[number];
 export const MATCH_SOURCE_VALUES = ${JSON.stringify(matchSources)} as const;
 export type MatchSource = (typeof MATCH_SOURCE_VALUES)[number];
 
+export const ASSESSMENT_MODE_VALUES = ${JSON.stringify(assessmentModes)} as const;
+export type AssessmentMode = (typeof ASSESSMENT_MODE_VALUES)[number];
+
+export const ASSESSMENT_STATUS_VALUES = ${JSON.stringify(assessmentStatuses)} as const;
+export type AssessmentStatus = (typeof ASSESSMENT_STATUS_VALUES)[number];
+
+export const REQUIREMENT_PRIORITY_VALUES = ${JSON.stringify(requirementPriorities)} as const;
+export type RequirementPriority = (typeof REQUIREMENT_PRIORITY_VALUES)[number];
+
+export const EVIDENCE_ITEM_STATUS_VALUES = ${JSON.stringify(evidenceItemStatuses)} as const;
+export type EvidenceItemStatus = (typeof EVIDENCE_ITEM_STATUS_VALUES)[number];
+
 export interface PublicVacancyQueryParams {
 ${queryParamLines.join("\n")}
 }
 
+export type CandidateVacancyMatchRequest = ${matchRequestType};
+
+export interface CandidateVacancyEvidenceItem {
+${evidenceItemLines.join("\n")}
+}
+
 export interface CandidateVacancyMatchResponse {
-  readonly match_level: MatchLevel;
-  readonly matched_skills: readonly string[];
-  readonly skill_gaps: readonly string[];
-  readonly explanation: string;
-  readonly source: MatchSource;
-  readonly notice: string;
+${matchResponseLines.join("\n")}
 }
 
 export interface OpenApiPathMethods {

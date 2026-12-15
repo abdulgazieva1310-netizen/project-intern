@@ -345,6 +345,20 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
         await expect(allTab).toHaveAttribute("aria-selected", "true");
         await page.keyboard.press("Enter");
         await expect(unreadTab).toHaveAttribute("aria-selected", "true");
+
+        // /vacancies/:id FitAssessmentPanel semantics & CV controls labeling
+        await page.goto(`/vacancies/${manifest.vacancies.primary.id}`);
+        await expect(
+          page.getByRole("heading", { level: 1, name: manifest.vacancies.primary.title }),
+        ).toBeVisible();
+        await assertWorkspaceSemantics(page, "/vacancies/:id");
+        const fitPanel = page.getByRole("complementary", { name: /fit assessment/i });
+        const fitConsent = fitPanel.getByLabel(
+          /i consent to analyze the selected cv for this request/i,
+        );
+        await expect(fitConsent).toHaveAccessibleDescription(/confirm consent for each assessment/i);
+        await expect(fitPanel.getByRole("button", { name: /assess selected cv/i }))
+          .toHaveAccessibleDescription(/confirm consent for each assessment/i);
       } finally {
         await context.close();
       }
@@ -469,6 +483,27 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
             for (const h of metrics.tabHeights) {
               expect(h, `${route} workspace tab height`).toBeGreaterThanOrEqual(44);
             }
+          }
+
+          if (actor.email === manifest.users.candidate_other.email) {
+            await page.goto(`/vacancies/${manifest.vacancies.primary.id}`);
+            await expect(page.locator("h1#main-content")).toBeVisible();
+            const fitPanel = page.getByRole("complementary", { name: /fit assessment/i });
+            const controls = [
+              fitPanel.getByRole("combobox", { name: /cv for this assessment/i }),
+              fitPanel.locator("label.fit-consent-card"),
+              fitPanel.getByRole("button", { name: /assess selected cv/i }),
+            ];
+            for (const control of controls) {
+              await expect(control).toBeVisible();
+              const rect = await control.boundingBox();
+              expect(rect?.width ?? 0).toBeGreaterThanOrEqual(44);
+              expect(rect?.height ?? 0).toBeGreaterThanOrEqual(44);
+            }
+            const hasHorizontalOverflow = await page.evaluate(() => {
+              return document.documentElement.scrollWidth > window.innerWidth;
+            });
+            expect(hasHorizontalOverflow).toBe(false);
           }
         } finally {
           await mobileContext.close();

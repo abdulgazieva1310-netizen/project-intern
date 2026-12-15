@@ -52,20 +52,51 @@ export function getMailDir(): string {
 }
 
 /**
- * Construct a minimal structurally valid PDF matching domain/document_api.py:_is_pdf:
- * %PDF-1.4 header, classic xref table with /Size, accurate startxref byte offset, and %%EOF.
+ * Construct a minimal structurally valid PDF matching domain/document_api.py:_is_pdf
+ * with a Type1 Helvetica font resource so pypdf extracts `markerText` cleanly in #78 CV tests.
  */
 export function buildSyntheticPdf(markerText = "Synthetic InternRadar CV"): Buffer {
-  const safeText = markerText.replace(/[()\\]/g, "");
+  const textLines = markerText
+    .split(/\r?\n/)
+    .map((line) => `(${line.replace(/[()\\]/g, "")}) Tj`)
+    .join("\nT*\n");
   const header = "%PDF-1.4\n";
   const obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
   const obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
   const obj3 =
-    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Contents 4 0 R >>\nendobj\n";
-  const streamBody = `BT /F1 12 Tf 20 80 Td (${safeText}) Tj ET\n`;
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n";
+  const streamBody = `BT /F1 12 Tf 14 TL 40 720 Td\n${textLines}\nET\n`;
   const obj4 = `4 0 obj\n<< /Length ${Buffer.byteLength(streamBody, "utf-8")} >>\nstream\n${streamBody}endstream\nendobj\n`;
+  const obj5 = "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
 
-  const objects = [obj1, obj2, obj3, obj4];
+  const objects = [obj1, obj2, obj3, obj4, obj5];
+  const offsets: number[] = [];
+  let body = header;
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(body, "utf-8"));
+    body += obj;
+  }
+
+  const xrefOffset = Buffer.byteLength(body, "utf-8");
+  let xref = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) {
+    xref += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  return Buffer.from(body + xref + trailer, "utf-8");
+}
+
+/**
+ * Construct a structurally valid PDF containing no extractable text stream (simulating an
+ * image-only scan) so live CV assessment exercises the insufficient_evidence path (#78).
+ */
+export function buildUnreadableSyntheticPdf(): Buffer {
+  const header = "%PDF-1.4\n";
+  const obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+  const obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+  const obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] >>\nendobj\n";
+
+  const objects = [obj1, obj2, obj3];
   const offsets: number[] = [];
   let body = header;
   for (const obj of objects) {

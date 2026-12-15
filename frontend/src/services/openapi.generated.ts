@@ -70,6 +70,18 @@ export type MatchLevel = (typeof MATCH_LEVEL_VALUES)[number];
 export const MATCH_SOURCE_VALUES = ["ai","rule_based"] as const;
 export type MatchSource = (typeof MATCH_SOURCE_VALUES)[number];
 
+export const ASSESSMENT_MODE_VALUES = ["profile_skills","cv_evidence"] as const;
+export type AssessmentMode = (typeof ASSESSMENT_MODE_VALUES)[number];
+
+export const ASSESSMENT_STATUS_VALUES = ["complete","provider_fallback","insufficient_evidence"] as const;
+export type AssessmentStatus = (typeof ASSESSMENT_STATUS_VALUES)[number];
+
+export const REQUIREMENT_PRIORITY_VALUES = ["mandatory","preferred","unknown"] as const;
+export type RequirementPriority = (typeof REQUIREMENT_PRIORITY_VALUES)[number];
+
+export const EVIDENCE_ITEM_STATUS_VALUES = ["matched","gap","uncertain"] as const;
+export type EvidenceItemStatus = (typeof EVIDENCE_ITEM_STATUS_VALUES)[number];
+
 export interface PublicVacancyQueryParams {
   readonly page?: number;
   readonly page_size?: number;
@@ -89,13 +101,31 @@ export interface PublicVacancyQueryParams {
   readonly english_requirement?: EnglishRequirement;
 }
 
+export type CandidateVacancyMatchRequest = Record<string, never> | {
+  readonly "cv_document_id": number;
+  readonly "consent": true;
+};
+
+export interface CandidateVacancyEvidenceItem {
+  readonly requirement: string;
+  readonly priority: RequirementPriority;
+  readonly status: EvidenceItemStatus;
+  readonly cv_evidence: string | null;
+  readonly vacancy_evidence: string;
+  readonly note: string;
+}
+
 export interface CandidateVacancyMatchResponse {
   readonly match_level: MatchLevel;
-  readonly matched_skills: readonly string[];
-  readonly skill_gaps: readonly string[];
+  readonly matched_skills: readonly (string)[];
+  readonly skill_gaps: readonly (string)[];
   readonly explanation: string;
   readonly source: MatchSource;
   readonly notice: string;
+  readonly assessment_mode?: AssessmentMode;
+  readonly assessment_status?: AssessmentStatus;
+  readonly evidence_items?: readonly (CandidateVacancyEvidenceItem)[];
+  readonly uncertainty_notes?: readonly (string)[];
 }
 
 export interface OpenApiPathMethods {
