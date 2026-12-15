@@ -17,6 +17,7 @@ import tempfile
 import uuid
 
 from .graph import next_node
+from .finops import write_report
 from .models import NodeLog, RunState, RunStore, utc_now
 
 
@@ -390,7 +391,9 @@ class Orchestrator:
         # caller's checkout after each node so interrupted runs remain recoverable.
         trace = RunStore(worktree / "orchestrator" / "runs")
         trace.save(state)
+        write_report(worktree)
         _command(["git", "add", "-f", f"orchestrator/runs/{state.run_id}.json"], cwd=worktree)
+        _command(["git", "add", "-f", "docs/agents/finops.md"], cwd=worktree)
         _command(["git", "commit", "-m", f"Record orchestrator run trace (#{state.issue_number})"], cwd=worktree)
         _command(["git", "push", "origin", state.branch], cwd=worktree, timeout=120)
         return state.pr_url
@@ -487,6 +490,7 @@ class Orchestrator:
                 if not state.pr_url:
                     subprocess.run(["git", "branch", "-D", state.branch], cwd=self.repo,
                                    text=True, capture_output=True, timeout=60)
+            write_report(self.repo)
 
     def resume_for_production(self, run_id: str, *, operator: str) -> RunState:
         state = self.store.load(run_id)
@@ -510,3 +514,4 @@ class Orchestrator:
         finally:
             subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.repo,
                            text=True, capture_output=True, timeout=60)
+            write_report(self.repo)
