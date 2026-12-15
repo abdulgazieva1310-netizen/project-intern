@@ -4,11 +4,11 @@
 
 Greenhouse and Lever parsing, scheduling gates, synchronization, moderation, source links and application rejection have offline tests. The synthetic fixture suite passes (29 tests). The full Django suite passes (242 tests); frontend tests pass (34 tests), and the frontend production build, generated API type check, migration check and OpenAPI check pass.
 
-The JSON files in `domain/testdata/ats/` are synthetic. Tests mock HTTP reads and model responses. They create no production records and establish no live permission. No live ATS requests or employer delivery checks were performed.
+The JSON files in `domain/testdata/ats/` are synthetic. Tests mock HTTP reads and model responses. They create no production records and establish no live permission. The separate [Kazakhstan employer source inventory](ATS_SOURCE_RESEARCH.md) records public-page research and one-off read-only API checks. Employer delivery remains unverified.
 
 ## Live blockers
 
-- No ATS board, Kazakhstan company or participating employer has been authorized or confirmed for #60. Coverage of the requested 10+ company career pages remains unverified. No HTML crawler, live board list or automatic enrollment is included. Keep `ATS_IMPORT_ENABLED=0` and issue #60 open until permission and a participating employer are confirmed.
+- The source inventory identifies 14 employer career channels. No board is authorized for InternRadar and no participating employer has confirmed a delivery route. Runtime coverage of those employers remains unverified. Keep `ATS_IMPORT_ENABLED=0` and issue #60 open until permission and a participating employer are confirmed.
 - For each source, record the employer, authorized contact, exact board URL, scope of republication, attribution requirements, refresh limits, permission evidence and review date in the team's approved record. Confirm that the provider terms and employer authorization allow this use. Public access alone is insufficient. Check any restrictions on sending descriptions to an AI provider separately.
 - [Engineering Review R1](../product/eng-review.md) remains open under [ADR 0007](../adr/0007-employer-submitted-vacancies-and-hybrid-ats-supply.md). No employer-approved application destination or contact route has been confirmed. A source link proves only discovery. Before claiming delivery, agree on a route with a participating employer, verify receipt using authorized synthetic data and retain redacted evidence. Coordinate the browser check with #63.
 - Until then, every imported vacancy returns `application_delivery_verified=false`. A direct application POST returns HTTP 400 before any CV, application, notification or email is sent. Employer edits and resubmissions return 409. No setting enables external submission.
