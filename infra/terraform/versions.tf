@@ -35,5 +35,6 @@ provider "yandex" {
   cloud_id         = var.cloud_id
   folder_id        = var.folder_id
   zone             = var.zone
-  # Credentials: YC_SERVICE_ACCOUNT_KEY_FILE (the workflow writes the key there).
+  # Credentials from the workflow: YC_TOKEN (keyless OIDC login, #124) or
+  # YC_SERVICE_ACCOUNT_KEY_FILE (authorized key, first setup only).
 }

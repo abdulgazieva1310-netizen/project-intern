@@ -38,6 +38,13 @@ by hand in the console:
 3. Enter the records at PS.kz (`docs/infra/dns.md`).
 4. Run workflow → `bootstrap`: Traefik, cert-manager, Postgres, Redis, Grafana,
    Secrets, then `helm upgrade --install` for dev and prod.
+5. Keyless CI (#124): the first `apply` also creates the GitHub OIDC
+   federation (`infra/terraform/ci-identity.tf`). Copy the output
+   `ci_service_account_id` into the repository variable `YC_SA_ID`
+   (Settings → Secrets and variables → Actions → Variables). From then on the
+   workflow trades its GitHub OIDC token at `kz.auth.yandex.cloud` for a
+   12-hour IAM token. Then delete the `YC_SA_KEY_JSON` secret and the
+   authorized key of the `terraform` account in the console.
 
 By hand instead: `terraform output -raw ssh_private_key > key`, fetch
 `/etc/rancher/k3s/k3s.yaml` over SSH, tunnel `-L 16443:127.0.0.1:6443`, then
