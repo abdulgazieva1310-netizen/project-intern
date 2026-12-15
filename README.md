@@ -113,3 +113,10 @@ From the repository root:
 ```sh
 uv run python manage.py test
 ```
+
+## Run browser end-to-end tests
+
+Playwright E2E tests live in [`e2e/`](./e2e/README.md) and run against the full
+Compose stack (`compose.yaml` + `compose.e2e.yaml`) with isolated synthetic data
+seeded via `manage.py seed_e2e`. See [`e2e/README.md`](./e2e/README.md) for the
+complete local startup, run, and trace-inspection commands.
