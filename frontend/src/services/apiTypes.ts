@@ -1,4 +1,5 @@
 import type {
+  VacancySourceAttribution,
   CandidateVacancyMatchResponse,
   EmploymentType,
   EnglishRequirement,
@@ -10,6 +11,7 @@ import type {
 } from "./openapi.generated.ts";
 
 export type {
+  VacancySourceAttribution,
   CandidateVacancyMatchResponse,
   EmploymentType,
   EnglishRequirement,
@@ -67,15 +69,6 @@ export interface PublicCompanyProfile {
   readonly headquarters_city: string;
   readonly headquarters_country: string;
   readonly locations: readonly CompanyLocation[];
-}
-
-/** Optional additive fields anticipated from #60 (ATS vacancy aggregation). */
-export interface VacancySourceAttribution {
-  readonly source_type?: "employer" | "ats" | "curated";
-  readonly source_name?: string;
-  readonly source_url?: string;
-  readonly last_fetched_at?: string | null;
-  readonly application_delivery_verified?: boolean;
 }
 
 export interface PublicVacancySummary extends VacancySourceAttribution {

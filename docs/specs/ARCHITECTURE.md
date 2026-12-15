@@ -18,11 +18,11 @@ InternRadar is built as a **modular Django + Django REST Framework backend** pai
 | **API service** | Python 3.13+, Django 5.2+, Django REST Framework, Gunicorn | Domain rules, session + CSRF auth, RBAC/ownership checks, REST endpoints, OpenAPI schema | **Implemented (Backend API)** |
 | **Relational database** | PostgreSQL 16 (`psycopg[binary]`); SQLite fallback for local tests | Authoritative state for all domain entities, constraints, audit trails, and delivery state | **Implemented** |
 | **Broker & shared cache** | Redis 7 | Celery task broker/result backend (DB 0/1) and shared DRF `ScopedRateThrottle` cache (DB 2; `LocMemCache` locally) | **Implemented** |
-| **Background processing** | Celery worker + Celery Beat | Async Resend email delivery, hourly vacancy expiration, daily deadline reminders, planned ATS ingestion | **Implemented** (ATS tasks **Planned (MVP)** #60) |
+| **Background processing** | Celery worker + Celery Beat | Async Resend email delivery, hourly vacancy expiration, daily deadline reminders, opt-in ATS ingestion | **Implemented** (fixture-tested #60) |
 | **Private document storage** | S3-compatible object storage (MinIO in local Compose) | Private CV and supporting document bytes accessed via stdlib AWS SigV4 client | **Implemented** |
 | **Transactional email** | Resend HTTP API (`config/emailing.py`) | Account verification/recovery, application, interview, and deadline reminder emails | **Implemented (MVP)** |
 | **AI matching / analysis** | OpenAI Responses API (`domain/skills_matching.py`) | Strict-schema advisory skill matching with deterministic rule-based fallback; evolving to evidence-backed CV analysis | **Implemented baseline** · **Planned MVP extension** (#78) |
-| **ATS vacancy sources** | Public ATS APIs (Greenhouse/Lever/Workable) & career pages | Permitted entry-level IT vacancy ingestion, deduplication, and field extraction | **Planned (MVP)** (#60; R1 delivery blocker) |
+| **ATS vacancy sources** | Greenhouse and Lever JSON boards | Permitted entry-level IT vacancy ingestion, deduplication, and field extraction | **Fixture-tested** (#60, live permission and R1 pending) |
 | **External calendar sync** | Google Calendar API & Microsoft Graph OAuth | Syncing internal interviews to external user calendars with Fernet-encrypted refresh tokens | **Implemented (historical #24/#25)** · **Post-MVP (Deferred)** |
 | **Container & K8s delivery** | Multi-stage `Dockerfile`, Docker Compose, Helm chart (`infra/helm/internradar`) | Local dev stack, Trivy-scanned GHCR image, dev/prod Kubernetes deployment with HPA/PDB/migration hook | **Implemented** |
 
@@ -43,7 +43,7 @@ flowchart LR
     Worker --> DB
     Worker -->|"Transactional email"| Resend["Resend API"]
     API -->|"Structured JSON, store=false"| OpenAI["OpenAI Responses API"]
-    Worker -.->|"Planned MVP (#60)"| ATS["Permitted ATS APIs / Career Pages"]
+    Worker -.->|"Opt-in (#60)"| ATS["Permitted ATS APIs"]
     Worker -.->|"Post-MVP / Historical (#24, #25)"| ExtCal["Google Calendar & Microsoft Graph"]
 ```
 
@@ -75,7 +75,7 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 | `domain/matching_api.py`, `domain/skills_matching.py` | Privacy-minimized skill matching via OpenAI Responses API + deterministic fallback; planned extension to CV evidence in #78 | Implemented baseline / Planned #78 |
 | `domain/admin_dashboard_api.py` | Read-only admin counts and paginated user/employer/vacancy summaries | Implemented |
 | `domain/calendar_api.py`, `domain/google_calendar.py`, `domain/microsoft_calendar.py` | OAuth connect/callback/disconnect/retry, Fernet credential encryption, idempotent event sync | Implemented (historical) / Post-MVP |
-| *Planned: ATS ingestion module* | `VacancySource` model, Celery ingestion, robots.txt compliance, deduplication, structured extraction | Planned (MVP — #60) |
+| `domain/ats.py`, `domain/ats_extraction.py` | `VacancySource` model, Celery ingestion, robots.txt compliance, deduplication, structured extraction | Fixture-tested (#60) |
 
 ## 5. Core workflows
 
@@ -85,9 +85,10 @@ The backend uses two Python packages — `config/` (project wiring, middleware, 
 3. Public search (`GET /api/vacancies/`) exposes only `approved` vacancies whose company is verified and approved and whose `application_deadline` is null or `>= today`.
 4. Celery Beat runs `domain.expire_vacancies` hourly (marking past-deadline approved vacancies `expired` while preserving applications) and `domain.queue_vacancy_deadline_reminders` daily at 09:00 UTC (emailing vacancy creators at configured `VACANCY_REMINDER_DAYS`, default `7, 3, 1`).
 
-### 5.2 ATS vacancy ingestion (Planned MVP — #60)
-1. A scheduled Celery task will fetch listings from permitted ATS APIs and company career pages while respecting `robots.txt`, timeouts, and bounded retries.
-2. Listings will be filtered to entry-level IT roles, parsed into structured fields, deduplicated by source URL, and attributed to their original source URL.
+### 5.2 ATS vacancy ingestion (#60)
+
+1. Beat schedules approved Greenhouse and Lever feeds every six hours when enabled. Each worker checks source permission, company eligibility, the exact provider host and robots rules before downloading a bounded snapshot.
+2. Normalization and extraction run outside the transaction. The worker locks the source and discards stale results if the configuration or last successful fetch changed. New, changed and reappearing listings require moderation. Public search exposes the canonical link and timestamp. See [operating limits and permission checklist](./ATS.md).
 3. **Unresolved boundary (Engineering Review R1):** The existing `Application` workflow assumes an InternRadar company with active employer members. Until a permitted ATS provider and participating employer are confirmed (#60), imported vacancies do **not** have a verified external application delivery path.
 
 ### 5.3 Private CV storage and application flow (Implemented)

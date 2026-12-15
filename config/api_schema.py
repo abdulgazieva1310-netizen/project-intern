@@ -1,5 +1,26 @@
 """Maintained OpenAPI contract for the MVP REST API."""
 
+def _vacancy_write(summary):
+    return {
+        "tags": ["Employer"],
+        "summary": summary,
+        "security": [{"sessionCookie": [], "csrfCookie": []}],
+        "responses": {
+            "200": {"description": "Updated vacancy"},
+            "400": {"$ref": "#/components/responses/ValidationError"},
+            "403": {"$ref": "#/components/responses/Forbidden"},
+            "404": {"$ref": "#/components/responses/NotFound"},
+            "409": {"description": "Imported listings are source-managed, or vacancy state prevents this operation."},
+        },
+    }
+
+
+_VACANCY_IDS = [
+    {"$ref": "#/components/parameters/CompanyId"},
+    {"$ref": "#/components/parameters/VacancyId"},
+]
+
+
 OPENAPI_SCHEMA = {
     "openapi": "3.1.0",
     "info": {
@@ -56,6 +77,11 @@ OPENAPI_SCHEMA = {
                         "description": "Paginated public vacancy summaries",
                         "content": {
                             "application/json": {
+                                "schema": {"type": "object", "properties": {
+                                    "results": {"type": "array", "items": {
+                                        "$ref": "#/components/schemas/VacancySourceAttribution"
+                                    }}
+                                }},
                                 "example": {
                                     "count": 1,
                                     "page": 1,
@@ -79,7 +105,7 @@ OPENAPI_SCHEMA = {
                 },
             }
         },
-        "/api/vacancies/{vacancy_id}/": {"get": {"tags": ["Vacancies"], "summary": "Get public vacancy details", "security": [], "parameters": [{"$ref": "#/components/parameters/VacancyId"}], "responses": {"200": {"description": "Public vacancy and approved company fields"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
+        "/api/vacancies/{vacancy_id}/": {"get": {"tags": ["Vacancies"], "summary": "Get public vacancy details", "security": [], "parameters": [{"$ref": "#/components/parameters/VacancyId"}], "responses": {"200": {"description": "Public vacancy and approved company fields", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VacancySourceAttribution"}}}}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/candidate/profile/": {
             "get": {
                 "tags": ["Candidate"],
@@ -194,13 +220,34 @@ OPENAPI_SCHEMA = {
                 },
             }
         },
-        "/api/candidate/applications/": {"get": {"tags": ["Applications"], "summary": "List own applications", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated applications, CV metadata, and status"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Applications"], "summary": "Apply to a public vacancy", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"vacancy_id": 7, "cv_document_id": 3, "portfolio_links": [], "supporting_document_ids": []}}}}, "responses": {"201": {"description": "Application created"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "409": {"description": "Duplicate application"}}}},
+        "/api/candidate/applications/": {"get": {"tags": ["Applications"], "summary": "List own applications", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated applications, CV metadata, and status"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Applications"], "summary": "Apply to a public vacancy", "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"vacancy_id": 7, "cv_document_id": 3, "portfolio_links": [], "supporting_document_ids": []}}}}, "responses": {"201": {"description": "Application created"}, "400": {"$ref": "#/components/responses/ValidationError"}, "401": {"$ref": "#/components/responses/Unauthenticated"}, "409": {"description": "Duplicate application"}}}},
         "/api/candidate/applications/{application_id}/": {"get": {"tags": ["Applications"], "summary": "Read own application and status history", "security": [{"sessionCookie": []}], "parameters": [{"name": "application_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "Application details and ordered history"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/candidate/documents/": {"get": {"tags": ["Candidate"], "summary": "List own document metadata", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Private document metadata; file bytes are not included"}}}, "post": {"tags": ["Candidate"], "summary": "Upload a private CV or supporting document", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "responses": {"201": {"description": "Document metadata"}, "400": {"$ref": "#/components/responses/ValidationError"}}}},
         "/api/candidate/favorites/": {"get": {"tags": ["Candidate"], "summary": "List saved vacancies", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Own saved vacancies"}}}},
         "/api/candidate/saved-searches/": {"get": {"tags": ["Candidate"], "summary": "List own saved vacancy searches", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Own named criteria and reapplicable public search URL"}, "401": {"$ref": "#/components/responses/Unauthenticated"}}}, "post": {"tags": ["Candidate"], "summary": "Save public vacancy search criteria", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "requestBody": {"required": True, "content": {"application/json": {"example": {"name": "Remote Python", "criteria": {"q": "python", "work_format": "remote", "skills": ["Python"]}}}}}, "responses": {"201": {"description": "Saved search"}, "400": {"$ref": "#/components/responses/ValidationError"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
         "/api/candidate/saved-searches/{saved_search_id}/": {"patch": {"tags": ["Candidate"], "summary": "Rename or update own saved criteria", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "parameters": [{"name": "saved_search_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}], "requestBody": {"content": {"application/json": {"example": {"name": "Junior remote", "criteria": {"work_format": "remote"}}}}}, "responses": {"200": {"description": "Updated saved search"}, "400": {"$ref": "#/components/responses/ValidationError"}, "404": {"$ref": "#/components/responses/NotFound"}}}, "delete": {"tags": ["Candidate"], "summary": "Delete own saved search", "security": [{"sessionCookie": []}, {"csrfCookie": []}], "parameters": [{"name": "saved_search_id", "in": "path", "required": True, "schema": {"type": "integer", "minimum": 1}}], "responses": {"204": {"description": "Deleted"}, "404": {"$ref": "#/components/responses/NotFound"}}}},
         "/api/interviews/": {"get": {"tags": ["Interviews"], "summary": "List interviews visible to the signed-in candidate or employer", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}, {"name": "start_after", "in": "query", "schema": {"type": "string", "format": "date-time"}}, {"name": "start_before", "in": "query", "schema": {"type": "string", "format": "date-time"}}], "responses": {"200": {"description": "Role-scoped interview list"}, "400": {"$ref": "#/components/responses/ValidationError"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
+        "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/": {
+            "parameters": _VACANCY_IDS,
+            "get": {
+                "tags": ["Employer"],
+                "summary": "Read a company vacancy",
+                "security": [{"sessionCookie": []}],
+                "responses": {
+                    "200": {"description": "Company vacancy"},
+                    "403": {"$ref": "#/components/responses/Forbidden"},
+                    "404": {"$ref": "#/components/responses/NotFound"},
+                },
+            },
+            "patch": {
+                **_vacancy_write("Edit a company vacancy"),
+                "requestBody": {"content": {"application/json": {"example": {"title": "Junior developer"}}}},
+            },
+        },
+        "/api/employer/companies/{company_id}/vacancies/{vacancy_id}/submit/": {
+            "parameters": _VACANCY_IDS,
+            "post": _vacancy_write("Submit a company vacancy for moderation"),
+        },
         "/api/employer/companies/{company_id}/applications/": {"get": {"tags": ["Employer"], "summary": "List applications for an authorized company", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/CompanyId"}, {"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Candidate application data visible to the company"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
         "/api/admin/vacancies/pending/": {"get": {"tags": ["Admin"], "summary": "List pending vacancies for administrators", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Paginated moderation queue"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
         "/api/admin/dashboard/summary/": {"get": {"tags": ["Admin"], "summary": "Read administrator dashboard counts", "security": [{"sessionCookie": []}], "responses": {"200": {"description": "Persisted user, employer, vacancy-state, and application-state counts"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
@@ -209,6 +256,19 @@ OPENAPI_SCHEMA = {
         "/api/admin/dashboard/vacancies/": {"get": {"tags": ["Admin"], "summary": "List vacancies and moderation states for administrators", "security": [{"sessionCookie": []}], "parameters": [{"$ref": "#/components/parameters/Page"}, {"$ref": "#/components/parameters/PageSize"}], "responses": {"200": {"description": "Paginated minimal vacancy and company summaries"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
     },
     "components": {
+        "schemas": {
+            "VacancySourceAttribution": {
+                "type": "object",
+                "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
+                "properties": {
+                    "source_type": {"type": "string", "enum": ["ats", "employer", "curated"]},
+                    "source_name": {"type": "string"},
+                    "source_url": {"type": "string", "format": "uri"},
+                    "last_fetched_at": {"type": "string", "format": "date-time"},
+                    "application_delivery_verified": {"type": "boolean", "description": "False for all imported listings."},
+                },
+            },
+        },
         "securitySchemes": {
             "sessionCookie": {"type": "apiKey", "in": "cookie", "name": "sessionid", "description": "Django session cookie issued by sign-in."},
             "csrfCookie": {"type": "apiKey", "in": "cookie", "name": "csrftoken", "description": "Send the matching value in the X-CSRFToken header for unsafe requests."},

@@ -207,7 +207,13 @@ if not VACANCY_REMINDER_DAYS or any(days <= 0 for days in VACANCY_REMINDER_DAYS)
     raise ValueError("VACANCY_REMINDER_DAYS must contain positive day counts.")
 CELERY_ENABLE_UTC = True
 CELERY_TIMEZONE = "UTC"
+ATS_IMPORT_ENABLED = os.environ.get("ATS_IMPORT_ENABLED") == "1"
+ATS_OPENAI_ENABLED = os.environ.get("ATS_OPENAI_ENABLED") == "1"
 CELERY_BEAT_SCHEDULE = {
+    "refresh-approved-ats-boards": {
+        "task": "domain.schedule_ats",
+        "schedule": crontab(minute=15, hour="*/6"),
+    },
     "expire-past-deadline-vacancies-hourly": {
         "task": "domain.expire_vacancies",
         "schedule": crontab(minute=0),

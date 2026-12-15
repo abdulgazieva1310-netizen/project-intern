@@ -21,6 +21,25 @@ from domain.microsoft_calendar import sync_microsoft_calendar_interview  # noqa:
 logger = logging.getLogger(__name__)
 
 
+@shared_task(name="domain.schedule_ats")
+def schedule_ats():
+    from domain.models import VacancySource
+
+    if settings.ATS_IMPORT_ENABLED:
+        for pk in VacancySource.objects.exclude(permission_verified_at=None).values_list("pk", flat=True):
+            refresh_ats.delay(pk)
+
+
+@shared_task(name="domain.refresh_ats", autoretry_for=(OSError,), retry_backoff=5,
+             retry_jitter=True, max_retries=3)
+def refresh_ats(source_id):
+    from domain.ats import synchronize
+
+    if settings.ATS_IMPORT_ENABLED:
+        return synchronize(source_id)
+    return 0
+
+
 @shared_task(bind=True, name="domain.send_email_delivery", max_retries=5)
 def send_email_delivery(self, delivery_id, subject, body):
     with transaction.atomic():

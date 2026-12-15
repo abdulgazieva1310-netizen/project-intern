@@ -258,7 +258,7 @@ export function VacancyDetailPage() {
           <dl className="detail-facts detail-facts-quad">
             <div>
               <dt>Experience</dt>
-              <dd>{vacancy.experience_required ? "Prior experience" : "None required"}</dd>
+              <dd>{vacancy.experience_required ? (externalOnly ? "Check original listing" : "Prior experience") : "None required"}</dd>
             </div>
             <div>
               <dt>English</dt>

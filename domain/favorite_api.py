@@ -24,7 +24,7 @@ def candidate_favorites(request):
         favorites = CandidateFavorite.objects.filter(
             user=request.user,
             vacancy__in=_public_visibility_queryset(),
-        ).select_related("vacancy__company")
+        ).select_related("vacancy__company", "vacancy__source")
         rows = [_favorite_payload(favorite) for favorite in favorites]
         return Response({"count": len(rows), "results": rows})
 
