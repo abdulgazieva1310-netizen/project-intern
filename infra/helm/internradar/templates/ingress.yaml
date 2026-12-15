@@ -1,14 +1,29 @@
 {{- if .Values.ingress.enabled }}
-{{- $tlsSecret := default (printf "%s-api-tls" (include "internradar.fullname" .)) .Values.ingress.tls.secretName }}
+{{- $fullname := include "internradar.fullname" . }}
+{{- $tlsSecret := default (printf "%s-tls" $fullname) .Values.ingress.tls.secretName }}
+{{- $hosts := concat (list .Values.apiHost) .Values.webHosts | uniq }}
+# One Ingress for every host of this environment (#68): the web hosts serve the
+# React app and send /api/ (and /admin/) to the API, so the browser stays on one
+# origin; apiHost serves only the API. cert-manager gets one certificate for all.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: {{ include "internradar.fullname" . }}-api
+  name: {{ $fullname }}
   labels:
     {{- include "internradar.labels" . | nindent 4 }}
   annotations:
     {{- if .Values.ingress.tls.enabled }}
     cert-manager.io/cluster-issuer: {{ .Values.ingress.tls.clusterIssuer }}
+    {{- end }}
+    {{- if eq .Values.ingress.className "traefik" }}
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    {{- $ns := .Release.Namespace }}
+    {{- $mws := list }}
+    {{- range list "rate-limit" "body-limit" "security-headers" "compress" }}
+    {{- $mws = append $mws (printf "%s-%s-%s@kubernetescrd" $ns $fullname .) }}
+    {{- end }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," $mws | quote }}
     {{- end }}
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}
@@ -17,7 +32,10 @@ spec:
   ingressClassName: {{ .Values.ingress.className }}
   {{- if .Values.ingress.tls.enabled }}
   tls:
-    - hosts: [{{ .Values.apiHost | quote }}]
+    - hosts:
+        {{- range $hosts }}
+        - {{ . | quote }}
+        {{- end }}
       secretName: {{ $tlsSecret }}
   {{- end }}
   rules:
@@ -28,7 +46,56 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "internradar.fullname" . }}-api
-                port:
-                  name: http
+                name: {{ $fullname }}-api
+                port: { name: http }
+    {{- if .Values.web.enabled }}
+    {{- range .Values.webHosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          {{- range list "/api/" "/admin/" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-api
+                port: { name: http }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-web
+                port: { name: http }
+    {{- end }}
+    {{- end }}
+{{- if eq .Values.ingress.className "traefik" }}
+---
+# Port 80: every request is redirected to HTTPS. cert-manager's HTTP-01 solver
+# adds its own Ingress for /.well-known/acme-challenge/<token>; Traefik ranks the
+# longer rule first, so the challenge is answered instead of redirected.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $fullname }}-http
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s-redirect-https@kubernetescrd" .Release.Namespace $fullname | quote }}
+spec:
+  ingressClassName: traefik
+  rules:
+    {{- range $hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-api
+                port: { name: http }
+    {{- end }}
+{{- end }}
 {{- end }}

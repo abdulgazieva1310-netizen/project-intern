@@ -10,10 +10,24 @@ image:
 imagePullSecrets: []
 
 # Host names. The API answers on apiHost; probes send it as the Host header so
-# Django's ALLOWED_HOSTS and HTTPS redirect behave as for real traffic.
-apiHost: api.dev.internradar.example
+# Django's ALLOWED_HOSTS and HTTPS redirect behave as for real traffic. The web
+# hosts serve the React app and pass /api/ to the API on the same origin, so
+# they are also allowed hosts and CSRF origins.
+apiHost: api.dev.internradar.kz
+webHosts: [dev.internradar.kz]
 extraAllowedHosts: []
-csrfTrustedOrigins: []      # e.g. ["https://dev.internradar.example"]
+csrfTrustedOrigins: []      # added to https://<each web host>
+
+# The React app (#68), built by frontend/Dockerfile.
+web:
+  enabled: true
+  image:
+    repository: ghcr.io/abdulgazieva1310-netizen/project-intern/web
+    tag: main
+  replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 200m, memory: 64Mi }
 
 # Non-secret settings, rendered into a ConfigMap.
 config:
@@ -98,13 +112,20 @@ migrations:
     limits: { cpu: 500m, memory: 512Mi }
 
 ingress:
-  enabled: false            # turned on per environment once the ingress controller exists (#68)
-  className: nginx
+  enabled: false            # on in values-dev/prod; needs infra/cluster/ applied first (#68)
+  className: traefik        # k3s ships Traefik; the middlewares below are Traefik CRDs
   annotations: {}
   tls:
     enabled: true
-    secretName: ""          # default: <release>-api-tls (cert-manager fills it)
+    secretName: ""          # default: <release>-tls (cert-manager fills it)
     clusterIssuer: letsencrypt-prod
+  middlewares:
+    hstsSeconds: 31536000   # one year
+    hstsPreload: false      # only after every subdomain is HTTPS for good
+    rateLimit:
+      average: 20           # requests per second per client IP
+      burst: 60
+    maxRequestBodyBytes: 12582912   # 12 MiB: a 10 MiB CV plus form overhead
 
 rollout:
   maxUnavailable: 0
