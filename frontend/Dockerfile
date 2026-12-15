@@ -20,6 +20,9 @@ RUN mkdir -p /web && npm run build \
  && ! grep -q __CSP_SCRIPT_HASHES__ /web/default.conf
 
 FROM ${NGINX_IMAGE} AS runtime
+# Pick up Alpine security fixes released after the pinned base (Trivy gate).
+USER root
+RUN apk upgrade --no-cache
 COPY --from=build /web/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /src/frontend/dist /usr/share/nginx/html
 USER 101
