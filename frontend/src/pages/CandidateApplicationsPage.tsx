@@ -42,8 +42,9 @@ function CandidateApplicationsContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const applyParam = Number(searchParams.get("apply"));
   const applyVacancyId = Number.isInteger(applyParam) && applyParam > 0 ? applyParam : null;
+  const requestedTab = searchParams.get("tab") === "interviews" ? "interviews" : null;
 
-  const [tab, setTab] = useState<CandidateTab>("applications");
+  const [tab, setTab] = useState<CandidateTab>(requestedTab ?? "applications");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -107,6 +108,12 @@ function CandidateApplicationsContent() {
   }, [fetchWorkspace]);
 
   useEffect(() => {
+    if (requestedTab) {
+      setTab(requestedTab);
+    }
+  }, [requestedTab]);
+
+  useEffect(() => {
     setApplyVacancy(null);
     setFailedCv(null);
     setApplyError(null);
@@ -152,7 +159,7 @@ function CandidateApplicationsContent() {
 
   const handleApplySubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!applyVacancy) return;
+    if (!applyVacancy || submitting) return;
     const cvId = Number(selectedCvId);
     if (!Number.isInteger(cvId) || cvId <= 0) {
       setApplyError("Select or upload a CV before submitting your application.");
@@ -213,6 +220,7 @@ function CandidateApplicationsContent() {
     interviewId: number,
     decision: "accepted" | "declined",
   ) => {
+    if (respondingId !== null) return;
     setRespondingId(interviewId);
     setInterviewError(null);
     try {
@@ -256,6 +264,9 @@ function CandidateApplicationsContent() {
           </p>
         </div>
         <div className="notice-actions" style={{ marginTop: 0 }}>
+          <Link to="/notifications" className="btn btn-secondary btn-sm">
+            Notifications
+          </Link>
           <Link to="/candidate/profile" className="btn btn-secondary btn-sm">
             Profile &amp; CVs
           </Link>

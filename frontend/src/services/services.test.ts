@@ -4,6 +4,13 @@ import { registerAccount, signInAccount, signOutAccount } from "./authService.ts
 import { ApiError } from "./httpClient.ts";
 import { evaluateVacancyMatch } from "./matchingService.ts";
 import {
+  formatNotificationDescription,
+  formatNotificationTitle,
+  loadNotifications,
+  notificationActionTarget,
+  setNotificationReadState,
+} from "./notificationService.ts";
+import {
   OPENAPI_CONTRACT_VERSION,
   WORK_FORMAT_VALUES,
 } from "./openapi.generated.ts";
@@ -199,5 +206,76 @@ describe("OpenAPI generated contract & service layer", () => {
     expect(utcFormatted).toContain("UTC");
     expect(almatyFormatted).toContain("Jan 11, 2027");
     expect(almatyFormatted).toMatch(/GMT\+5|UTC\+5|\+05/);
+  });
+
+  it("loads recipient notifications with filter params and toggles read state with CSRF", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [
+            {
+              id: 7,
+              event_type: "interview_invitation",
+              application_id: null,
+              interview_id: 12,
+              created_at: "2027-01-10T21:00:00Z",
+              is_read: false,
+              read_at: null,
+              href: "/applications/3/",
+            },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-notif" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          id: 7,
+          event_type: "interview_invitation",
+          application_id: null,
+          interview_id: 12,
+          created_at: "2027-01-10T21:00:00Z",
+          is_read: true,
+          read_at: "2027-01-10T21:05:00Z",
+          href: "/applications/3/",
+        }),
+      );
+
+    const page = await loadNotifications({ filter: "unread" });
+    expect(page.count).toBe(1);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "/api/notifications/?unread_only=true",
+      expect.objectContaining({ method: "GET", credentials: "include" }),
+    );
+
+    const updated = await setNotificationReadState(7, true);
+    expect(updated.is_read).toBe(true);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      "/api/notifications/7/",
+      expect.objectContaining({
+        method: "PATCH",
+        credentials: "include",
+        headers: expect.objectContaining({ "X-CSRFToken": "csrf-notif" }),
+        body: JSON.stringify({ is_read: true }),
+      }),
+    );
+
+    expect(formatNotificationTitle(updated.event_type)).toBe("Interview invitation");
+    expect(formatNotificationDescription(updated)).toContain("Interview #12");
+    expect(notificationActionTarget(updated, "candidate")).toEqual({
+      to: "/candidate/applications?tab=interviews",
+      label: "View interview",
+    });
+    expect(notificationActionTarget(updated, "employer")).toEqual({
+      to: "/employer",
+      label: "Open employer workspace",
+    });
   });
 });

@@ -35,6 +35,7 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
     let vacancyId = 0;
     let applicationId = 0;
     let interviewId = 0;
+    let applicantNotifId = 0;
 
     try {
       const empPage = await employerAContext.newPage();
@@ -284,11 +285,11 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         expect(cvDownload.headers()["content-type"]).toContain("application/pdf");
         expect((await cvDownload.body()).subarray(0, 5).toString("utf-8")).toBe("%PDF-");
 
-        // Employer applicant filter error retains selected vacancy and recovers on Retry
-        let failFilterOnce = true;
+        // Employer applicant filter error retains selected vacancy and shows loading state on Retry
+        let filterPhase: "fail" | "delay" | "pass" = "fail";
         await empPage.route(`**/api/employer/companies/${companyAId}/applications/?*`, async (route) => {
-          if (failFilterOnce) {
-            failFilterOnce = false;
+          if (filterPhase === "fail") {
+            filterPhase = "delay";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
@@ -296,13 +297,20 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
             });
             return;
           }
+          if (filterPhase === "delay") {
+            filterPhase = "pass";
+            await new Promise((resolve) => setTimeout(resolve, 350));
+          }
           await route.continue();
         });
         await empPage.getByLabel("Vacancy").selectOption(String(vacancyId));
         await expect(empPage.getByRole("alert")).toContainText(/could not load employer workspace/i);
         await empPage.getByRole("button", { name: "Retry" }).click();
-        await empPage.unroute(`**/api/employer/companies/${companyAId}/applications/?*`);
+        await expect(
+          empPage.getByRole("progressbar", { name: /loading employer workspace/i }),
+        ).toBeVisible();
         await expect(empPage.getByLabel("Vacancy")).toHaveValue(String(vacancyId));
+        await empPage.unroute(`**/api/employer/companies/${companyAId}/applications/?*`);
 
         // Forward status transitions: applied -> under_review -> interview
         await empPage.getByRole("button", { name: /move to under review/i }).click();
@@ -333,10 +341,19 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         await expect(empPage.getByText(/interview invitation sent to candidate/i)).toBeVisible();
       });
 
-      await test.step("7. Candidate verifies explicit timezone across UTC/Almaty day boundary, accepts interview, and Employer cancels it", async () => {
-        // Asia/Almaty browser context: 2027-01-10T21:00:00Z renders as Jan 11, 2027, 2:00 AM GMT+5
+      await test.step("7. Candidate verifies updated application status, explicit timezone across UTC/Almaty day boundary, accepts/cancels and declines interviews", async () => {
+        // Asia/Almaty browser context: verify candidate UI reflects employer-updated status & full history
         const almatyPage = candidateAlmatyContext.pages()[0];
         await almatyPage.goto("/candidate/applications");
+        const candidateAppCard = almatyPage.locator("li", { hasText: vacancyTitle });
+        await expect(candidateAppCard).toBeVisible();
+        await expect(candidateAppCard).toContainText("Interview");
+        await candidateAppCard.getByRole("button", { name: "Status history" }).click();
+        await expect(candidateAppCard.locator(".status-timeline")).toContainText("Applied");
+        await expect(candidateAppCard.locator(".status-timeline")).toContainText("Under review");
+        await expect(candidateAppCard.locator(".status-timeline")).toContainText("Interview");
+
+        // Asia/Almaty browser context: 2027-01-10T21:00:00Z renders as Jan 11, 2027, 2:00 AM GMT+5
         await almatyPage.getByRole("tab", { name: /interviews/i }).click();
         const almatyInterviewCard = almatyPage.locator("li", { hasText: vacancyTitle });
         await expect(almatyInterviewCard).toBeVisible();
@@ -379,36 +396,56 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         await almatyPage.reload();
         await almatyPage.getByRole("tab", { name: /interviews/i }).click();
         await expect(almatyPage.locator("li", { hasText: vacancyTitle })).toContainText("Cancelled");
+
+        // Employer schedules a follow-up interview and Candidate declines it via UI
+        await empPage.getByRole("tab", { name: /applicants/i }).click();
+        await empPage.getByRole("button", { name: "Schedule interview" }).click();
+        await empPage.getByLabel("Start date & time").fill("2027-01-12T10:00");
+        await empPage.getByLabel("End date & time").fill("2027-01-12T10:45");
+        await empPage.getByLabel("IANA timezone").fill("Asia/Almaty");
+        await empPage
+          .getByLabel(/meeting url/i)
+          .fill(`https://meet.e2e.internradar.invalid/followup-${attempt}`);
+        await empPage.getByLabel(/notes for candidate/i).fill("Rescheduled technical interview.");
+        await empPage.getByRole("button", { name: "Send interview invitation" }).click();
+        await expect(empPage.getByText(/interview invitation sent to candidate/i)).toBeVisible();
+
+        await almatyPage.goto("/candidate/applications?tab=interviews");
+        const pendingFollowupCard = almatyPage.locator("li", { hasText: "Rescheduled technical interview." });
+        await expect(pendingFollowupCard).toBeVisible();
+        await pendingFollowupCard.getByRole("button", { name: "Decline" }).click();
+        await expect(pendingFollowupCard.getByText("Declined")).toBeVisible();
+
+        await empPage.reload();
+        await empPage.getByRole("tab", { name: /interviews/i }).click();
+        await expect(empPage.locator("li", { hasText: "Candidate: declined" })).toBeVisible();
       });
 
-      await test.step("8. Notification recipients and read-state controls are strictly user-scoped", async () => {
-        const candNotifsResp = await apiWithSession(candidateAlmatyContext, "GET", "/api/notifications/");
-        expect(candNotifsResp.status()).toBe(200);
-        const candNotifs = (await candNotifsResp.json()) as {
-          results: Array<{
-            id: number;
-            event_type: string;
-            application_id: number | null;
-            interview_id: number | null;
-            is_read: boolean;
-          }>;
-        };
-        const eventTypes = new Set(candNotifs.results.map((item) => item.event_type));
-        expect(eventTypes.has("application_submitted")).toBe(true);
-        expect(eventTypes.has("application_status_changed")).toBe(true);
-        expect(eventTypes.has("interview_invitation")).toBe(true);
-        expect(eventTypes.has("interview_cancelled")).toBe(true);
+      await test.step("8. Notification UI renders recipient-scoped lifecycle events and read/unread controls", async () => {
+        const almatyPage = candidateAlmatyContext.pages()[0];
+        await almatyPage.goto("/notifications");
+        await expect(
+          almatyPage.getByRole("heading", { level: 1, name: "Notifications" }),
+        ).toBeVisible();
 
-        // Candidate can mark own notification read
-        const firstNotif = candNotifs.results[0];
-        const markRead = await apiWithSession(
-          candidateAlmatyContext,
-          "PATCH",
-          `/api/notifications/${firstNotif.id}/`,
-          { is_read: true },
-        );
-        expect(markRead.status()).toBe(200);
-        expect(((await markRead.json()) as { is_read: boolean }).is_read).toBe(true);
+        await expect(almatyPage.locator('li[data-event-type="application_submitted"]').first()).toBeVisible();
+        await expect(almatyPage.locator('li[data-event-type="application_status_changed"]').first()).toBeVisible();
+        await expect(almatyPage.locator('li[data-event-type="interview_invitation"]').first()).toBeVisible();
+        await expect(almatyPage.locator('li[data-event-type="interview_cancelled"]').first()).toBeVisible();
+
+        // Mark first notification as read, verify Read filter, then mark unread again
+        const firstCard = almatyPage.locator("li[data-notification-id]").first();
+        applicantNotifId = Number(await firstCard.getAttribute("data-notification-id"));
+        expect(applicantNotifId).toBeGreaterThan(0);
+
+        await firstCard.getByRole("button", { name: /mark as read/i }).click();
+        await expect(firstCard.getByRole("button", { name: /mark as unread/i })).toBeVisible();
+
+        await almatyPage.getByRole("tab", { name: /^read/i }).click();
+        const readCard = almatyPage.locator(`li[data-notification-id="${applicantNotifId}"]`);
+        await expect(readCard).toBeVisible();
+        await readCard.getByRole("button", { name: /mark as unread/i }).click();
+        await expect(almatyPage.getByText(/no read notifications yet/i)).toBeVisible();
 
         // Admin summary endpoint works without exposing private candidate profiles or CVs
         const adminDashResp = await apiWithSession(adminContext, "GET", "/api/admin/dashboard/summary/");
@@ -459,10 +496,16 @@ test.describe("Employer, administrator, interview timezone, and isolation workfl
         );
         expect(mutateStatusResp.status()).toBe(403);
 
-        // Unrelated Employer B receives none of Candidate's notifications
-        const rivalNotifs = await apiWithSession(employerBContext, "GET", "/api/notifications/");
-        expect(rivalNotifs.status()).toBe(200);
-        expect(((await rivalNotifs.json()) as { count: number }).count).toBe(0);
+        // Unrelated Employer B sees zero notifications in UI and gets 404 mutating Applicant's notification
+        await rivalPage.goto("/notifications");
+        await expect(rivalPage.getByText(/no notifications yet/i)).toBeVisible();
+        const rivalPatchNotif = await apiWithSession(
+          employerBContext,
+          "PATCH",
+          `/api/notifications/${applicantNotifId}/`,
+          { is_read: true },
+        );
+        expect(rivalPatchNotif.status()).toBe(404);
 
         // Role gates block Employer B from /admin and Candidate from /employer & /admin
         await rivalPage.goto("/admin");

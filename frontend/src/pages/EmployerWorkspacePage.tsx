@@ -231,6 +231,7 @@ function EmployerWorkspaceContent() {
 
   const handleCreateOrUpdateCompany = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (companyBusy) return;
     setCompanyBusy(true);
     setCompanyError(null);
     setCompanyMessage(null);
@@ -269,7 +270,7 @@ function EmployerWorkspaceContent() {
 
   const handleSubmitVerification = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeCompany) return;
+    if (!activeCompany || verifyBusy) return;
     setVerifyBusy(true);
     setVerifyError(null);
     setVerifyMessage(null);
@@ -326,7 +327,7 @@ function EmployerWorkspaceContent() {
 
   const handleSaveVacancy = async (event: FormEvent<HTMLFormElement>, submitAfterSave: boolean) => {
     event.preventDefault();
-    if (!activeCompany) return;
+    if (!activeCompany || vacBusy) return;
     setVacBusy(true);
     setVacError(null);
     setVacMessage(null);
@@ -404,7 +405,7 @@ function EmployerWorkspaceContent() {
   };
 
   const handleStatusChange = async (app: EmployerApplicationReview, nextStatus: ApplicationStatus) => {
-    if (!activeCompany) return;
+    if (!activeCompany || updatingAppId !== null) return;
     setUpdatingAppId(app.id);
     setAppError(null);
     setAppMessage(null);
@@ -427,7 +428,7 @@ function EmployerWorkspaceContent() {
 
   const handleScheduleInterview = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!activeCompany || !scheduleApp) return;
+    if (!activeCompany || !scheduleApp || ivBusy) return;
     setIvBusy(true);
     setIvError(null);
     try {
@@ -457,7 +458,7 @@ function EmployerWorkspaceContent() {
   };
 
   const handleCancelInterview = async (interviewId: number) => {
-    if (!activeCompany) return;
+    if (!activeCompany || cancellingIvId !== null) return;
     setCancellingIvId(interviewId);
     setIvError(null);
     try {

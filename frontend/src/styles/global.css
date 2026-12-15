@@ -2558,6 +2558,11 @@ h2 {
   flex: 1 1 240px;
 }
 
+.notification-card-unread {
+  border-inline-start: 3px solid var(--accent);
+  background: linear-gradient(90deg, var(--accent-glow), transparent 28%), var(--surface);
+}
+
 .checkbox-card {
   display: flex;
   align-items: flex-start;
