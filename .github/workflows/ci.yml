@@ -74,6 +74,8 @@ jobs:
         run: uv run python manage.py export_openapi --check
       - name: Unit and API tests
         run: uv run python manage.py test
+      - name: Orchestrator and Telegram intake tests
+        run: uv run python -m unittest orchestrator.tests telegram_bot.tests
 
   skills-matching-eval:
     name: Skills matching golden-set eval

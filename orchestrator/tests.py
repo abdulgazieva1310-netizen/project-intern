@@ -73,3 +73,23 @@ class ConfigurationTests(unittest.TestCase):
                 workflow._agent_node(state, "eng_review", repo)
             self.assertEqual(state.node_logs[-1].status, "fail")
             self.assertEqual(workflow.store.load(state.run_id).used_usd, 0.75)
+
+    def test_intake_can_pause_for_a_phone_clarification(self) -> None:
+        class ClarifyingClaude:
+            def run(self, prompt: str, *, cwd: Path, remaining_usd: float) -> AgentReply:
+                return AgentReply("INTAKE: CLARIFY: Which candidate roles should be included?", Usage(5, 8, 0.01))
+
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            workflow = Orchestrator(repo, max_usd=1.0, claude=ClarifyingClaude())
+            workflow._prompt = lambda state, node, extra="": "test prompt"
+            state = RunState(
+                run_id="54-clarify", issue_number=54, issue_title="phone request", issue_url="https://example/54",
+                issue_body_sha256="abc", branch="agent/54", base_ref="origin/main", status="running",
+                current_node="intake", created_at=utc_now(), updated_at=utc_now(), max_qa_retries=3,
+                max_tokens=1000, max_usd=1.0,
+            )
+            response = workflow.intake_node(state, repo)
+            self.assertEqual(response, "INTAKE: CLARIFY: Which candidate roles should be included?")
+            self.assertEqual(state.status, "needs_clarification")
+            self.assertEqual(state.summaries["intake_reply"], "Which candidate roles should be included?")
