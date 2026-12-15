@@ -150,7 +150,7 @@ jobs:
           infra/cluster/bootstrap.sh
           for env in dev prod; do
             helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
-              -f "infra/helm/internradar/values-$env.yaml" --wait --timeout 10m
+              -f "infra/helm/internradar/values-$env.yaml" --wait --timeout 15m
           done
           kubectl get pods,ingress,certificate -A
 
