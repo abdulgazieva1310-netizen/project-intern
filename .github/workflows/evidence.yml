@@ -1,0 +1,74 @@
+name: Live evidence
+
+# Read-only checks against the live site that the sandbox cannot reach (#68).
+# Results are uploaded as run artifacts and committed through a normal PR.
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "ssllabs (grade + screenshot for docs/infra/tls-proof.png)"
+        type: choice
+        options: [ssllabs]
+        default: ssllabs
+      host:
+        description: "Host to test"
+        default: internradar.kz
+
+permissions:
+  contents: read
+
+jobs:
+  ssllabs:
+    if: inputs.check == 'ssllabs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright Chromium
+        run: |
+          npm init -y > /dev/null
+          npm install --no-save playwright@1.66.0 > /dev/null
+          npx playwright install --with-deps chromium > /dev/null
+      - name: Run the SSL Labs test and take the screenshot
+        env:
+          HOST: ${{ inputs.host }}
+        run: |
+          cat > ssllabs.cjs <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const host = process.env.HOST;
+            const url = `https://www.ssllabs.com/ssltest/analyze.html?d=${encodeURIComponent(host)}&hideResults=on&latest`;
+            const browser = await chromium.launch();
+            const page = await browser.newPage({ viewport: { width: 1280, height: 1400 }, deviceScaleFactor: 2 });
+            await page.goto(url, { waitUntil: 'domcontentloaded' });
+            // The test takes a few minutes; the page reloads itself until the report is ready.
+            const deadline = Date.now() + 15 * 60 * 1000;
+            let grades = [];
+            while (Date.now() < deadline) {
+              await page.waitForTimeout(20000);
+              try { await page.reload({ waitUntil: 'domcontentloaded' }); } catch (e) {}
+              // One server: the report itself. Several IPs: a table with a grade per server.
+              grades = await page.$$eval('div[class^="rating_"], .rating_g, .rating_r, .rating_a', els =>
+                els.map(e => e.textContent.trim()).filter(Boolean));
+              if (grades.length) break;
+            }
+            await page.screenshot({ path: 'tls-proof.png', fullPage: false });
+            console.log(`URL: ${url}`);
+            console.log(`GRADES: ${grades.join(' ') || 'none (timed out)'}`);
+            await browser.close();
+            if (!grades.length) process.exit(1);
+          })();
+          JS
+          node ssllabs.cjs | tee result.txt
+          echo "### SSL Labs: ${HOST}" >> "$GITHUB_STEP_SUMMARY"
+          cat result.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tls-proof
+          path: |
+            tls-proof.png
+            result.txt
+          if-no-files-found: ignore
