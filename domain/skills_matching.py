@@ -1,5 +1,6 @@
 """Privacy-minimized AI skills comparison with a deterministic fallback."""
 
+import http.client
 import json
 import logging
 from urllib.error import HTTPError, URLError
@@ -9,6 +10,7 @@ from django.conf import settings
 
 
 from config.telemetry import provider_calls
+from domain.http_resilience import CircuitOpenError, resilient_urlopen
 
 logger = logging.getLogger(__name__)
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
@@ -147,7 +149,7 @@ def _call_openai(candidate_skills, required_skills):
 
 
 def request_structured_output(payload):
-    """Shared OpenAI Responses transport for strict JSON schemas."""
+    """Shared resilient OpenAI Responses transport for strict JSON schemas."""
     request = Request(
         OPENAI_RESPONSES_URL,
         data=json.dumps(payload).encode("utf-8"),
@@ -158,13 +160,18 @@ def request_structured_output(payload):
         method="POST",
     )
     try:
-        with urlopen(request, timeout=20) as response:
-            result = json.loads(response.read())
+        # OpenAI Responses POST has no Idempotency-Key and returns 429 for both
+        # rate limits and insufficient_quota; keep retries disabled (single
+        # bounded attempt + circuit breaker) and fall back to rule-based match.
+        response = resilient_urlopen("openai", request, opener=urlopen, retryable=False)
+        result = json.loads(response.body)
+    except CircuitOpenError:
+        raise SkillsMatchError("provider_circuit_open") from None
     except HTTPError as error:
         code = f"provider_http_{error.code}"
         error.close()
         raise SkillsMatchError(code) from None
-    except (URLError, TimeoutError, OSError):
+    except (URLError, TimeoutError, OSError, http.client.HTTPException):
         raise SkillsMatchError("provider_unavailable") from None
     except (ValueError, TypeError):
         raise SkillsMatchError("invalid_provider_response") from None
