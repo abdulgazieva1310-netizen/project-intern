@@ -145,24 +145,50 @@ OPENAPI_SCHEMA = {
         "/api/candidate/vacancies/{vacancy_id}/match/": {
             "post": {
                 "tags": ["Candidate"],
-                "summary": "Evaluate advisory skills match against a public vacancy",
+                "summary": "Evaluate an advisory profile-skills or evidence-backed CV assessment",
                 "description": (
-                    "Compares the signed-in candidate's listed profile skills against the target "
-                    "public vacancy's required_skills and returns an advisory comparison. Private "
-                    "candidate profile fields and CV bytes are not exposed or sent to the baseline "
-                    "matcher. Falls back to deterministic rule-based comparison when the AI provider "
-                    "is unavailable or returns invalid output. Evidence-backed CV assessment fields "
-                    "will extend this contract additively in #78."
+                    "With an empty object, compares listed profile skills against the public vacancy without reading a CV. "
+                    "With cv_document_id and consent=true, reads only the signed-in candidate's own PDF or DOCX, extracts "
+                    "and redacts bounded text locally, then sends that text and public vacancy text to OpenAI for this "
+                    "request. Original CV bytes and extracted text are not sent to the provider together; only extracted "
+                    "text is sent. The response storage flag is disabled, but provider retention remains subject to its "
+                    "applicable policy. InternRadar does not persist extracted text or assessment results. Returned "
+                    "evidence quotes must be verbatim source excerpts; absent evidence is not proof of a missing skill. "
+                    "This is advisory and not a hiring prediction. Provider failure and unreadable CVs return a clearly "
+                    "labeled deterministic or insufficient-evidence result; vacancy browsing and applying remain available."
                 ),
                 "security": [{"sessionCookie": [], "csrfCookie": []}],
                 "parameters": [{"$ref": "#/components/parameters/VacancyId"}],
                 "requestBody": {
                     "required": False,
-                    "description": "Optional empty JSON object for the baseline profile-skills matcher.",
+                    "description": (
+                        "Send {} for the profile-skills-only comparison. CV analysis requires both the ID of a CV "
+                        "owned by the signed-in candidate and explicit per-request consent."
+                    ),
                     "content": {
                         "application/json": {
-                            "schema": {"type": "object"},
-                            "example": {},
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object",
+                                        "maxProperties": 0,
+                                        "additionalProperties": False,
+                                    },
+                                    {
+                                        "type": "object",
+                                        "properties": {
+                                            "cv_document_id": {"type": "integer", "minimum": 1},
+                                            "consent": {"type": "boolean", "const": True},
+                                        },
+                                        "required": ["cv_document_id", "consent"],
+                                        "additionalProperties": False,
+                                    },
+                                ],
+                            },
+                            "examples": {
+                                "profileSkillsOnly": {"value": {}},
+                                "consentedCvAssessment": {"value": {"cv_document_id": 7, "consent": True}},
+                            },
                         }
                     },
                 },
@@ -200,6 +226,43 @@ OPENAPI_SCHEMA = {
                                             "enum": ["ai", "rule_based"],
                                         },
                                         "notice": {"type": "string"},
+                                        "assessment_mode": {
+                                            "type": "string",
+                                            "enum": ["profile_skills", "cv_evidence"],
+                                        },
+                                        "assessment_status": {
+                                            "type": "string",
+                                            "enum": ["complete", "provider_fallback", "insufficient_evidence"],
+                                        },
+                                        "evidence_items": {
+                                            "type": "array",
+                                            "items": {
+                                                "type": "object",
+                                                "required": [
+                                                    "requirement", "priority", "status", "cv_evidence",
+                                                    "vacancy_evidence", "note",
+                                                ],
+                                                "properties": {
+                                                    "requirement": {"type": "string"},
+                                                    "priority": {
+                                                        "type": "string",
+                                                        "enum": ["mandatory", "preferred", "unknown"],
+                                                    },
+                                                    "status": {
+                                                        "type": "string",
+                                                        "enum": ["matched", "gap", "uncertain"],
+                                                    },
+                                                    "cv_evidence": {"type": ["string", "null"]},
+                                                    "vacancy_evidence": {"type": "string"},
+                                                    "note": {"type": "string"},
+                                                },
+                                                "additionalProperties": False,
+                                            },
+                                        },
+                                        "uncertainty_notes": {
+                                            "type": "array",
+                                            "items": {"type": "string"},
+                                        },
                                     },
                                 },
                                 "example": {
@@ -213,10 +276,12 @@ OPENAPI_SCHEMA = {
                             }
                         },
                     },
+                    "400": {"$ref": "#/components/responses/ValidationError"},
                     "401": {"$ref": "#/components/responses/Unauthenticated"},
                     "403": {"$ref": "#/components/responses/Forbidden"},
                     "404": {"$ref": "#/components/responses/NotFound"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Private CV storage is unavailable; browsing and applying remain available."},
                 },
             }
         },

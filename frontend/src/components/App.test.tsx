@@ -202,6 +202,8 @@ describe("InternRadar Milestone 1 UI flows", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL))
+      // CV selection loads independently; this test exercises profile-skills mode.
+      .mockResolvedValueOnce(jsonResponse([]))
       // First assessment click fails -> verify non-blocking unavailable state
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
       .mockResolvedValueOnce(jsonResponse({ detail: "Service unavailable." }, 503))
@@ -238,7 +240,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(
       within(screen.getByRole("list", { name: /gaps to review/i })).getByText("Django"),
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
   });
 
   it("preserves sign-in input on error and supports Show/Hide password toggle", async () => {
