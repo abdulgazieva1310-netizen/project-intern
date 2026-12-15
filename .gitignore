@@ -11,3 +11,9 @@ e2e/playwright-report/
 e2e/.mail/
 e2e/.seed.json
 load-testing/results/
+
+# Cluster bootstrap secrets (infra/cluster/bootstrap.sh)
+infra/cluster/.secrets.env
+infra/terraform/.terraform/
+infra/terraform/tfplan
+infra/terraform/plan.txt
