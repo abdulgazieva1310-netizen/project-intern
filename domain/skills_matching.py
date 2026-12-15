@@ -13,7 +13,6 @@ from config.telemetry import provider_calls
 from domain.http_resilience import CircuitOpenError, resilient_urlopen
 
 logger = logging.getLogger(__name__)
-OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 MATCH_LEVELS = ("strong", "moderate", "developing", "insufficient_data")
 MATCH_SCHEMA = {
     "type": "object",
@@ -151,7 +150,7 @@ def _call_openai(candidate_skills, required_skills):
 def request_structured_output(payload):
     """Shared resilient OpenAI Responses transport for strict JSON schemas."""
     request = Request(
-        OPENAI_RESPONSES_URL,
+        f"{settings.OPENAI_BASE_URL.rstrip('/')}/responses",
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
