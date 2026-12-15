@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.tsx";
+import { loadCandidateDocuments, type CandidateDocument } from "../services/candidateService.ts";
 import type { FitAssessmentResult, MatchLevel, PublicVacancyDetail } from "../services/apiTypes.ts";
 import { formatApiError } from "../services/httpClient.ts";
 import {
@@ -91,16 +92,72 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
   const [result, setResult] = useState<FitAssessmentResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<readonly CandidateDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
+  const [selectedDocumentId, setSelectedDocumentId] = useState("");
+  const [cvConsent, setCvConsent] = useState(false);
+  const [lastUsedCv, setLastUsedCv] = useState(false);
 
   const isCandidate = session.authenticated && session.user?.role === "candidate";
+  const candidateId = isCandidate ? session.user?.id ?? null : null;
   const showDevMockButton = isDevMockEvidenceEnabled();
 
-  const runLiveAssessment = async () => {
+  useEffect(() => {
+    if (candidateId === null) {
+      setDocuments([]);
+      setDocumentsError(null);
+      setSelectedDocumentId("");
+      setCvConsent(false);
+      return;
+    }
+    const controller = new AbortController();
+    setCvConsent(false);
+    setDocumentsLoading(true);
+    setDocumentsError(null);
+    loadCandidateDocuments(controller.signal)
+      .then((items) => {
+        if (controller.signal.aborted) return;
+        const supported = items.filter(
+          (item) =>
+            item.content_type === "application/pdf" ||
+            item.content_type ===
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        );
+        setDocuments(supported);
+        setSelectedDocumentId((current) =>
+          supported.some((item) => String(item.id) === current)
+            ? current
+            : String(supported[0]?.id ?? ""),
+        );
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setDocumentsError(formatApiError(reason, "Your CV list could not be loaded."));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setDocumentsLoading(false);
+      });
+    return () => controller.abort();
+  }, [candidateId]);
+
+  const runLiveAssessment = async (useCv = false) => {
     if (loading) return;
+    if (useCv && (!selectedDocumentId || !cvConsent)) {
+      setError("Select a CV and agree to the one-time analysis before continuing.");
+      return;
+    }
     setLoading(true);
+    setLastUsedCv(useCv);
     setError(null);
     try {
-      const response = await evaluateVacancyMatch(vacancy.id);
+      const response = await evaluateVacancyMatch(
+        vacancy.id,
+        useCv
+          ? { cvDocumentId: Number(selectedDocumentId), consent: true }
+          : undefined,
+      );
       setResult(response);
     } catch (reason) {
       setError(
@@ -143,7 +200,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
             variant="ghost"
             size="sm"
             loading={loading}
-            onClick={runLiveAssessment}
+            onClick={() => runLiveAssessment(lastUsedCv)}
             style={{ alignSelf: "flex-start" }}
           >
             Re-run
@@ -159,6 +216,22 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
               <span className="text-sm">
                 This preview displays synthetic #78 fixture data for local UI testing only. It is
                 not computed from your account or CV.
+              </span>
+            </InlineNotice>
+          )}
+          {result.assessment_status === "provider_fallback" && (
+            <InlineNotice tone="warning" title="AI evidence review unavailable">
+              <span className="text-sm">
+                This result uses exact text checks for structured skills only. Other vacancy
+                requirements were not assessed by AI.
+              </span>
+            </InlineNotice>
+          )}
+          {result.assessment_status === "insufficient_evidence" && (
+            <InlineNotice tone="warning" title="Insufficient evidence">
+              <span className="text-sm">
+                The selected CV or vacancy did not contain enough readable evidence. No conclusion
+                was made; you can still review the vacancy and apply.
               </span>
             </InlineNotice>
           )}
@@ -346,7 +419,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
                     illustrative
                   />
                   <div className="fit-score-meta">
-                    <strong className="fit-preview-heading">Ready to compare</strong>
+                    <strong className="fit-preview-heading">Choose how to compare</strong>
                     <span className="text-sm muted">
                       Check your listed skills against this vacancy&apos;s{" "}
                       {vacancy.required_skills.length > 0
@@ -356,8 +429,61 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
                   </div>
                 </div>
               </div>
+              <div className="form-stack">
+                <label className="text-sm" htmlFor="fit-cv-select">
+                  CV for this assessment
+                </label>
+                <select
+                  id="fit-cv-select"
+                  value={selectedDocumentId}
+                  onChange={(event) => {
+                    setSelectedDocumentId(event.target.value);
+                    setCvConsent(false);
+                  }}
+                  disabled={documentsLoading || documents.length === 0}
+                >
+                  <option value="">
+                    {documentsLoading ? "Loading your CVs…" : "Select a PDF or DOCX CV"}
+                  </option>
+                  {documents.map((document) => (
+                    <option key={document.id} value={document.id}>
+                      {document.filename}
+                    </option>
+                  ))}
+                </select>
+                {documentsError && <p className="text-sm" role="alert">{documentsError}</p>}
+                {!documentsLoading && documents.length === 0 && !documentsError && (
+                  <p className="text-sm muted">
+                    Upload a PDF or DOCX CV in your profile to use evidence assessment. Profile-only
+                    comparison remains available.
+                  </p>
+                )}
+                <label className="text-sm" style={{ display: "flex", gap: "var(--space-2)" }}>
+                  <input
+                    type="checkbox"
+                    checked={cvConsent}
+                    disabled={!selectedDocumentId}
+                    onChange={(event) => setCvConsent(event.target.checked)}
+                  />
+                  <span>
+                    I consent to use this CV for this assessment. The server extracts text locally,
+                    removes obvious contact details, and sends the text with this public vacancy to
+                    OpenAI for analysis. The file bytes are not sent. The response is not stored by
+                    InternRadar; provider retention follows its applicable policy.
+                  </span>
+                </label>
+              </div>
               <div className="notice-actions">
-                <Button variant="primary" loading={loading} onClick={runLiveAssessment}>
+                <Button
+                  variant="primary"
+                  loading={loading}
+                  disabled={!selectedDocumentId || !cvConsent}
+                  onClick={() => runLiveAssessment(true)}
+                >
+                  <RadarTargetIcon size={16} />
+                  <span>Assess selected CV</span>
+                </Button>
+                <Button variant="secondary" loading={loading} onClick={() => runLiveAssessment(false)}>
                   <RadarTargetIcon size={16} />
                   <span>Check my fit</span>
                 </Button>
@@ -383,7 +509,11 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
       {loading && (
         <div className="loading-row text-sm" role="progressbar" aria-label="Analyzing fit">
           <span className="spinner" aria-hidden="true" />
-          <span>Comparing listed skills against vacancy requirements...</span>
+          <span>
+            {lastUsedCv
+              ? "Extracting redacted CV text and comparing vacancy evidence..."
+              : "Comparing listed profile skills against vacancy requirements..."}
+          </span>
         </div>
       )}
 
@@ -392,7 +522,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
         <ErrorBanner
           title="Fit assessment unavailable"
           message={`${error} You can still read the full vacancy details and apply normally.`}
-          onRetry={isCandidate ? runLiveAssessment : undefined}
+          onRetry={isCandidate ? () => runLiveAssessment(lastUsedCv) : undefined}
         />
       )}
 
@@ -404,8 +534,11 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
             What data is used
           </strong>
           <span>
-            Uses only your listed profile skills and this vacancy&apos;s required skills. Private
-            profile fields and CVs are not sent in the baseline comparison.
+            Profile-only comparison sends your listed skills and this vacancy&apos;s requirements.
+            CV analysis is separate and requires selection and consent. The server extracts text
+            locally, redacts obvious contact details, and sends only extracted text—not file bytes—
+            to OpenAI. InternRadar does not retain extracted text or results; provider retention
+            follows its applicable policy.
           </span>
         </div>
       </div>

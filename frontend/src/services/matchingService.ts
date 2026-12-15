@@ -11,13 +11,16 @@ import type {
  */
 export function evaluateVacancyMatch(
   vacancyId: number,
+  options?: { readonly cvDocumentId: number; readonly consent: true },
   signal?: AbortSignal,
 ): Promise<FitAssessmentResult> {
   return apiRequest<CandidateVacancyMatchResponse>(
     `/api/candidate/vacancies/${vacancyId}/match/`,
     {
       method: "POST",
-      body: {},
+      body: options
+        ? { cv_document_id: options.cvDocumentId, consent: options.consent }
+        : {},
       signal,
     },
   );

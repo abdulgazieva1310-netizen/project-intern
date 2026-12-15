@@ -284,7 +284,9 @@ class OpenApiContractRegressionTests(TestCase):
             skills=["Python"],
         )
         url = f"/api/candidate/vacancies/{vacancy.pk}/match/"
-        example_body = op["requestBody"]["content"]["application/json"]["example"]
+        example_body = op["requestBody"]["content"]["application/json"]["examples"][
+            "profileSkillsOnly"
+        ]["value"]
 
         # 401 Unauthenticated
         self.assertEqual(self.client.post(url, example_body, format="json").status_code, 401)

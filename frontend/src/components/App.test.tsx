@@ -200,9 +200,11 @@ describe("InternRadar Milestone 1 UI flows", () => {
     };
 
     let matchCalls = 0;
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/vacancies/11/") return jsonResponse(SAMPLE_VACANCY_DETAIL);
+      // CV selection loads independently; this test exercises profile-skills mode.
+      if (url === "/api/candidate/documents/") return jsonResponse([]);
       if (url === "/api/candidate/favorites/") return jsonResponse({ count: 0, results: [] });
       if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: `csrf-${matchCalls + 1}` });
       if (url === "/api/candidate/vacancies/11/match/") {
@@ -242,7 +244,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(
       within(screen.getByRole("list", { name: /gaps to review/i })).getByText("Django"),
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(matchCalls).toBe(2);
   });
 
   it("hydrates saved bookmark state on vacancy detail and surfaces retryable bookmark errors", async () => {
@@ -258,6 +260,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/vacancies/11/") return jsonResponse(SAMPLE_VACANCY_DETAIL);
+      if (url === "/api/candidate/documents/") return jsonResponse([]);
       if (url === "/api/candidate/favorites/" && (!init?.method || init.method === "GET")) {
         favGetCount += 1;
         if (favGetCount === 1) {

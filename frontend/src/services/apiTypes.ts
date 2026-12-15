@@ -171,6 +171,8 @@ export interface EvidenceItem {
 }
 
 export interface FitAssessmentResult extends CandidateVacancyMatchResponse {
+  readonly assessment_mode?: "profile_skills" | "cv_evidence";
+  readonly assessment_status?: "complete" | "provider_fallback" | "insufficient_evidence";
   readonly evidence_items?: readonly EvidenceItem[];
   readonly uncertainty_notes?: readonly string[];
   /** True ONLY for explicit local development preview fixtures; never true for live API data. */
