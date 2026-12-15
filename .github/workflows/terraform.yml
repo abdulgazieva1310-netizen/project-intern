@@ -1,0 +1,151 @@
+name: Terraform (Yandex Cloud KZ)
+
+# Infrastructure as code for #67: fmt and validate on every PR, plan when the
+# cloud key is configured, apply and cluster bootstrap only by hand (Actions ->
+# Terraform -> Run workflow). Nothing is created by clicking in the console.
+#
+# Needs: secret YC_SA_KEY_JSON (authorized key of the "terraform" service
+# account, role admin on the folder). Optional secrets for the app:
+# OPENAI_API_KEY, RESEND_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**", "infra/cluster/**", ".github/workflows/terraform.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan, apply (create/update the cloud), or bootstrap (apply + install cluster add-ons and the app)"
+        type: choice
+        options: [plan, apply, bootstrap]
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  CHECKPOINT_DISABLE: "1"
+  TF_DIR: infra/terraform
+
+jobs:
+  terraform:
+    name: terraform ${{ github.event.inputs.action || 'plan' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: fmt and validate
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+      - name: Cloud credentials present?
+        id: creds
+        env:
+          KEY: ${{ secrets.YC_SA_KEY_JSON }}
+        run: |
+          if [ -n "$KEY" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "YC_SA_KEY_JSON is not set: skipping plan (fmt and validate passed)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: yc CLI, state bucket, short-lived S3 key
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          KEY: ${{ secrets.YC_SA_KEY_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/yc-key.json"
+          echo "YC_SERVICE_ACCOUNT_KEY_FILE=$RUNNER_TEMP/yc-key.json" >> "$GITHUB_ENV"
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n > /dev/null
+          export PATH="$HOME/yc/bin:$PATH"; echo "$HOME/yc/bin" >> "$GITHUB_PATH"
+          folder="$(sed -n 's/^folder_id *= *"\(.*\)"/\1/p' "$TF_DIR/terraform.tfvars")"
+          yc config set endpoint api.yandexcloud.kz:443
+          yc config set service-account-key "$RUNNER_TEMP/yc-key.json"
+          yc config set folder-id "$folder"
+          bucket="internradar-tfstate-${folder:0:8}"
+          # The state bucket is the one thing Terraform cannot create for itself.
+          if ! yc storage bucket get "$bucket" > /dev/null 2>&1; then
+            yc storage bucket create --name "$bucket" --max-size 104857600 > /dev/null
+            yc storage bucket update --name "$bucket" --versioning versioning-enabled > /dev/null
+          fi
+          echo "STATE_BUCKET=$bucket" >> "$GITHUB_ENV"
+          sa_id="$(jq -r .service_account_id "$RUNNER_TEMP/yc-key.json")"
+          yc iam access-key create --service-account-id "$sa_id" --description "github run $GITHUB_RUN_ID" --format json > "$RUNNER_TEMP/s3.json"
+          echo "S3_KEY_ID=$(jq -r .access_key.id "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+          echo "::add-mask::$(jq -r .secret "$RUNNER_TEMP/s3.json")"
+          echo "AWS_ACCESS_KEY_ID=$(jq -r .access_key.key_id "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=$(jq -r .secret "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+
+      - name: plan
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform init -reconfigure -backend-config="bucket=$STATE_BUCKET"
+          terraform plan -out=tfplan -no-color | tee plan.txt
+          { echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: apply
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'plan'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform apply -no-color tfplan
+          echo "### DNS records for PS.kz" >> "$GITHUB_STEP_SUMMARY"
+          terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cluster bootstrap and first deploy
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'bootstrap'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$TF_DIR"
+          terraform output -raw ssh_private_key > "$RUNNER_TEMP/node_key"
+          target="$(terraform output -raw ssh_user_host)"
+          ssh_opts=(-i "$RUNNER_TEMP/node_key" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          for i in $(seq 1 60); do
+            ssh "${ssh_opts[@]}" "$target" 'sudo test -f /etc/rancher/k3s/k3s.yaml' && break; sleep 10
+          done
+          ssh "${ssh_opts[@]}" "$target" 'sudo cat /etc/rancher/k3s/k3s.yaml' \
+            | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > "$RUNNER_TEMP/kubeconfig"
+          ssh "${ssh_opts[@]}" -f -N -L 16443:127.0.0.1:6443 "$target"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          {
+            echo "S3_ENDPOINT_URL=https://storage.yandexcloud.kz"
+            echo "S3_BUCKET_PREFIX=$(terraform output -raw s3_bucket_prefix)"
+            echo "S3_ACCESS_KEY_ID=$(terraform output -raw s3_access_key_id)"
+            echo "S3_SECRET_ACCESS_KEY=$(terraform output -raw s3_secret_access_key)"
+            echo "OPENAI_API_KEY=$OPENAI_API_KEY"
+            echo "RESEND_API_KEY=$RESEND_API_KEY"
+            echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
+            echo "TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID"
+          } > ../cluster/.secrets.env
+          cd ../..
+          kubectl wait --for=condition=Ready node --all --timeout=300s
+          infra/cluster/bootstrap.sh
+          for env in dev prod; do
+            helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
+              -f "infra/helm/internradar/values-$env.yaml" --wait --timeout 10m
+          done
+          kubectl get pods,ingress,certificate -A
+
+      - name: Remove the short-lived S3 key
+        if: always() && env.S3_KEY_ID != ''
+        run: yc iam access-key delete --id "$S3_KEY_ID" || true

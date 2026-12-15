@@ -1,0 +1,29 @@
+#cloud-config
+# k3s single node (#66). Traefik from k3s is disabled: infra/cluster/bootstrap.sh
+# installs the pinned Traefik chart with our TLS options instead. The API server
+# (6443) is closed in the security group; admins and CI reach it over SSH.
+users:
+  - name: ops
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ${ssh_public_key}
+ssh_pwauth: false
+disable_root: true
+package_update: true
+packages: [curl, unattended-upgrades]
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-hardening.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+runcmd:
+  - systemctl restart ssh
+  - >-
+    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION='${k3s_version}' sh -s - server
+    --disable traefik
+    --tls-san ${public_ip}
+    --write-kubeconfig-mode 600
+    --secrets-encryption
