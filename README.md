@@ -62,6 +62,7 @@ and returns `{"status":"ok"}`.
 - [Data Model](./docs/specs/DATA_MODEL.md) — entities, relations, constraints, and Mermaid ER diagram
 - [Architecture Decision Records (ADRs)](./docs/adr/README.md) — recorded architectural decisions
 - [Product Review Summary](./docs/product/review-changes.md) — consolidated gstack review decisions (#40)
+- [Customer development synthesis](./docs/product/cusdev-synthesis.md) — candidate interview findings, limitations, and open questions (#45)
 
 ## Client and deployment
 
