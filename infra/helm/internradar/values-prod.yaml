@@ -2,7 +2,7 @@
 # api.internradar.kz (API). Promoted from dev after approval.
 environment: prod
 apiHost: api.internradar.kz
-webHosts: [internradar.kz, app.internradar.kz]
+webHosts: [internradar.kz, www.internradar.kz, app.internradar.kz]
 ingress:
   enabled: true
 web:
