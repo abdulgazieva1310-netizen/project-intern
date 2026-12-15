@@ -8,13 +8,17 @@ ingress:
 web:
   replicas: 2
 # One k3s node for now (#66): HPA ceilings sized to it; raise them with more nodes.
+# CPU requests at the HPA maximum, whole node (2 vCPU = 2000m):
+#   k3s + Traefik ~300m, Postgres + Redis 150m, Grafana 200m, dev 210m,
+#   prod api 3x250m + worker 2x100m + pgbouncer 2x50m + web 2x10m = 1070m -> 1930m.
+# The first bootstrap had api max 4 / worker min 2 and left pods Pending.
 api:
   replicas: 2
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
   pdb: { enabled: true, minAvailable: 1 }
 worker:
-  replicas: 2
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 75 }
+  replicas: 1
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 2, targetCPUUtilizationPercentage: 75 }
   pdb: { enabled: true, minAvailable: 1 }
 # In-cluster Postgres (infra/cluster/data.yaml): plain TCP inside the cluster,
 # max_connections 100 shared by dev and prod, CONNECTION LIMIT 45 per app role.
