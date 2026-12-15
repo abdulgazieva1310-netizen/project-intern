@@ -1,16 +1,101 @@
 id,source_url,locator,paraphrased_complaint,primary_theme
-P01,https://www.reddit.com/r/csMajors/comments/1ihdg3w/,Original post,Few replies or interviews after months of applying; worries about graduating without experience.,low_response
-P02,https://www.reddit.com/r/csMajors/comments/1nzx3l9/,Original post,Around 200 applications and no follow-up after some assessments; lacks prior experience.,low_response
-P03,https://www.reddit.com/r/csMajors/comments/1pztyho/,Original post,Online applications produced no progress; a tailored application took over an hour and was rejected.,application_effort
-P04,https://www.reddit.com/r/csMajors/comments/1pztyho/comment/nwsw484/,Comment,"Over 300 applications, two first-round interviews and no internship lined up.",low_response
-P05,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mghhcp7/,Comment,Over 300 applications yielded one interview.,low_response
-P06,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgnuknf/,Comment,Over 450 applications yielded one offer after applying since September.,application_volume
-P07,https://www.reddit.com/r/internships/comments/1j5j53f/comment/ntf7cvh/,Comment,Tailoring cover letters and researching companies takes substantial time.,application_effort
-P08,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgqedy1/,Comment,Reported needing hundreds of applications to obtain internship offers.,application_volume
-P09,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrdhyl/,Comment,Nine months of applying and outreach yielded one interview.,low_response
-P10,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrljcz/,Comment,Over 400 applications yielded three interviews.,low_response
-P11,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjh7py/,Comment,Needed over 500 internship applications across several months.,application_volume
-P12,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhf6ht/,Comment,No recruiting progress despite prior big-tech internship experience.,low_response
-P13,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfh1feh/,Comment,"Reported applying to 1,000 roles to get a first internship.",application_volume
-P14,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhe88j/,Comment,Over 400 applications with no interviews.,low_response
-P15,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjnefi/,Comment,No interviews despite multiple previous internships.,low_response
+P001,https://www.reddit.com/r/csMajors/comments/1ihdg3w/,Original post,Few replies or interviews after months of applying; worries about graduating without experience.,low_response
+P002,https://www.reddit.com/r/csMajors/comments/1nzx3l9/,Original post,Around 200 applications and no follow-up after some assessments; lacks prior experience.,low_response
+P003,https://www.reddit.com/r/csMajors/comments/1pztyho/,Original post,Online applications produced no progress; a tailored application took over an hour and was rejected.,application_effort
+P004,https://www.reddit.com/r/csMajors/comments/1pztyho/comment/nwsw484/,Comment,"Over 300 applications, two first-round interviews and no internship lined up.",low_response
+P005,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mghhcp7/,Comment,Over 300 applications yielded one interview.,low_response
+P006,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgnuknf/,Comment,Over 450 applications yielded one offer after applying since September.,application_volume
+P007,https://www.reddit.com/r/internships/comments/1j5j53f/comment/ntf7cvh/,Comment,Tailoring cover letters and researching companies takes substantial time.,application_effort
+P008,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgqedy1/,Comment,Reported needing hundreds of applications to obtain internship offers.,application_volume
+P009,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrdhyl/,Comment,Nine months of applying and outreach yielded one interview.,low_response
+P010,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrljcz/,Comment,Over 400 applications yielded three interviews.,low_response
+P011,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjh7py/,Comment,Needed over 500 internship applications across several months.,application_volume
+P012,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhf6ht/,Comment,No recruiting progress despite prior big-tech internship experience.,low_response
+P013,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfh1feh/,Comment,"Reported applying to 1,000 roles to get a first internship.",application_volume
+P014,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhe88j/,Comment,Over 400 applications with no interviews.,low_response
+P015,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjnefi/,Comment,No interviews despite multiple previous internships.,low_response
+P016,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngrk2lp/,harrisce44,Wants to hide all listings from a company rather than dismissing each one.,filters
+P017,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngrai5y/,LibraryActive5637,Reports suspect vacancies and entry-level posts demanding years of experience.,listing_trust
+P018,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngr2o6p/,akinfinity713,Reports scammers operating on the job platforms.,listing_trust
+P019,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngtmtde/,deuxchartreuse,Finds reporting recruiter impersonation difficult.,listing_trust
+P020,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngr86zv/,cheeseburghers,Cannot effectively filter LinkedIn suggested jobs.,filters
+P021,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngqynbb/,TerriblePokemon,Sees many differently worded agency postings for the same jobs.,listing_trust
+P022,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngtbjag/,Which_way_witcher,Says LinkedIn search emphasizes job titles rather than desired keywords.,filters
+P023,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/nhftz2c/,DoctorDifferent8601,Reports stale listings and mismatched recommended jobs; checks employer sites.,listing_trust
+P024,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngsbsb3/,JJCookieMonster,Recruiters initiate contact but then fail to respond.,low_response
+P025,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngscrw7/,GoodishCoder,Finds stale and inaccurately scraped job-board data frustrating.,listing_trust
+P026,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngsl521/,jaysmith1987,Finds repeated LinkedIn Premium promotions intrusive.,pricing_and_promotions
+P027,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngsprju/,maruchan0317,Finds LinkedIn focused on social networking rather than finding jobs.,interface
+P028,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngtffb0/,ApexTankSlapper,Reports having to re-enter resume details and difficulty filtering searches.,application_effort
+P029,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/ngtrhtm/,QualityOverQuant,Says alerts arrive when roles already have many applicants.,alerts
+P030,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/nh4gdet/,panickedimmigrant,Reports no replies and believes easy application floods vacancies.,low_response
+P031,https://www.reddit.com/r/recruitinghell/comments/1nt46iu/comment/nhd2num/,Phantomco1,Says Indeed returns distant jobs despite a local search radius.,filters
+P032,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/,Original post,Reports apparently persistent fake or stale vacancies on LinkedIn and Indeed.,listing_trust
+P033,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2a7q1v/,YoungBagg,Says Lensa listings lead to closed opportunities and subsequent spam.,listing_trust
+P034,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2ao19e/,DudeBroBrah,Finds LinkedIn job alerts redirect to Lensa reposts.,listing_trust
+P035,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n332ceg/,gillyrosh,Says Lensa redirects to other sites to read job descriptions.,application_effort
+P036,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2b7m5d/,AdJunior4923,Reports frequent emails containing expired or paywalled listings.,alerts
+P037,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2aorzl/,outdoorszy,Reports an Indeed listing requesting a Social Security number during application.,listing_trust
+P038,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2b4mei/,post-capitalist,Receives alerts for jobs already closed when opened.,alerts
+P039,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/n2akmnt/,Christen0526,Reports ZipRecruiter recommending listings marked a year old.,listing_trust
+P040,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/ncchnpb/,No_Lie_8710,Reports LinkedIn recommending a vacancy reposted a year earlier.,listing_trust
+P041,https://www.reddit.com/r/recruitinghell/comments/1lvzrxq/comment/o50noqh/,Example026,Reports recurring postings for the same roles across years.,listing_trust
+P042,https://www.reddit.com/r/recruitinghell/comments/1gjujx7/comment/lvin7wi/,cooldude_47,Must fill in work and education history after uploading a resume in Workday.,application_effort
+P043,https://www.reddit.com/r/recruitinghell/comments/1gjujx7/comment/lvj6bj8/,Working-Quantity-322,Reports re-entering the same information for each Workday application.,application_effort
+P044,https://www.reddit.com/r/recruitinghell/comments/1gjujx7/comment/lvj7hhg/,SometimesElise,Finds repeated account creation for Workday applications frustrating.,application_effort
+P045,https://www.reddit.com/r/linkedin/comments/1x9yqgq/,Original post,Reports contradictory date counts and on-site positions in remote search results.,filters
+P046,https://www.reddit.com/r/linkedin/comments/1rc54lk/,Original post,Cannot find previous date and remote filters after a LinkedIn interface change.,filters
+P047,https://www.reddit.com/r/linkedin/comments/1smy56u/,Original post,Most-recent sorting displays older listings after changing filters.,filters
+P048,https://www.reddit.com/r/linkedin/comments/1vi936v/,Original post,Remote filter displays on-site and hybrid jobs and recent sort is missing.,filters
+P049,https://www.reddit.com/r/linkedin/comments/1vcir3a/,Original post,Saved alerts disregard remote preferences and repeatedly show dismissed listings.,alerts
+P050,https://www.reddit.com/r/linkedin/comments/1wpf7iu/,Original post,Reports losing useful industry filters and missing jobs in AI search results.,filters
+P051,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19sa8wkk5cmox/,Comfortfoods,Says search groups unrelated job types based on superficial shared skills.,filters
+P052,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19sahs3aar4ro/,nxmimi99,Reports losing most-recent sorting with classic search.,filters
+P053,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19saqbjfh45pc/,Psylocke01,Remote search returns on-site and hybrid work; recent filter is missing.,filters
+P054,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19samfddbwusj/,palindrome_91,Industry searches include unrelated consultancies and lack chronological sorting.,filters
+P055,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19saxk70p49nk/,Bradst3r,Cannot exclude unrelated lab technician roles using Boolean NOT.,filters
+P056,https://www.reddit.com/r/linkedin/comments/1xq8808/comment/19sa90uceb00x/,whammy90,Reports missing date filters and result totals in job search.,filters
+P057,https://apps.apple.com/us/app/ziprecruiter-job-search/id541933937?platform=iphone&see-all=reviews,Review: Slight Confusion; Khiostin,Remote searches include hybrid or on-site roles.,filters
+P058,https://apps.apple.com/us/app/ziprecruiter-job-search/id541933937?platform=iphone&see-all=reviews,Review: Good-ish app; reecieeee,Cannot dismiss unsuitable recommendations or discard incomplete applications.,interface
+P059,https://apps.apple.com/us/app/ziprecruiter-job-search/id541933937?platform=iphone&see-all=reviews,Review: Job search; ZZs Detail man,Recommended jobs do not fit experience or search.,filters
+P060,https://apps.apple.com/gb/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,Review: Easily the best job search app; Hiikari,Search distance and sorting preferences reset between searches.,filters
+P061,https://apps.apple.com/gb/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,"Review: Good overall, some issues; MissMisaAmane",Local search returns nationwide jobs without useful distance information.,filters
+P062,https://apps.apple.com/gb/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,Review: Seems to be getting worse; Crispy8438a,Search criteria no longer persist and indicators for visited jobs disappeared.,filters
+P063,https://apps.apple.com/gb/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,Review: Freezes and filters don’t work; Deni09,"Reports freezes, unsaved filters and irrelevant alert emails.",alerts
+P064,https://apps.apple.com/gb/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,Review: Search Criteria Is Awful; Clock151,Saved-search counts do not update and dismissed jobs reappear in other searches.,interface
+P065,https://apps.apple.com/us/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,"Review: Easy to Use, Hard to Get Hired; lesley.03.m",Reports very few employer responses to applications.,low_response
+P066,https://apps.apple.com/us/app/indeed-job-search/id309735670?platform=ipad&see-all=reviews,Review: Age Requirements; Cherriiir,Search for a teenager returns vacancies requiring adults.,filters
+P067,https://apps.apple.com/ie/app/indeed-job-search/id309735670?platform=iphone&see-all=reviews,Review: Useless; mark is a loser,Search returns distant jobs despite a maximum location.,filters
+P068,https://apps.apple.com/ie/app/indeed-job-search/id309735670?platform=iphone&see-all=reviews,Review: A feature to give anonymous feedback to companies on their ads; Nonyabizzness2k,Finds ads unclear about candidate requirements and wants feedback on them.,listing_trust
+P069,https://apps.apple.com/us/app/glassdoor-jobs-careers/id589698942?platform=ipad&see-all=reviews,Review: Constantly crashes; softball mom#72,App repeatedly crashes and includes listings the reviewer says were no longer hiring.,reliability
+P070,https://apps.apple.com/us/app/glassdoor-jobs-careers/id589698942?platform=ipad&see-all=reviews,Review: Minor Tweaks; The Super Villain,Back and exit buttons do not return to the previous application page.,interface
+P071,https://apps.apple.com/ph/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Filters are not working; Imkeeeeee,Location filter for company reviews does not work.,filters
+P072,https://apps.apple.com/ph/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Having trouble uploading my resume; cwistined,Repeated resume upload and review takes too long for each job.,application_effort
+P073,https://apps.apple.com/ph/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Too many needed input before access; hothoneyonpizza,Reports a highly inflated salary comparison and limited search.,listing_trust
+P074,https://apps.apple.com/ph/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: No Delete Account Option; bljrjeudbdb,Account deletion redirects to login rather than completing.,account_and_privacy
+P075,https://apps.apple.com/ph/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Bad UX; Tiny meow,Keyboard hides save button and entered work experience is lost.,reliability
+P076,https://apps.apple.com/za/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Makes job searching super frustrating; Delliebolic,App crashed while submitting after the reviewer typed a cover letter twice.,reliability
+P077,https://apps.apple.com/za/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Really bad state configuration; Artus87,App loses profile state after leaving and requires repeated reinstallation.,reliability
+P078,https://apps.apple.com/za/app/glassdoor-jobs-careers/id589698942?platform=iphone&see-all=reviews,Review: Not impressed; SiyamaMafu,App lacks location filters and shows fewer salary results than website.,filters
+P079,https://play.google.com/store/apps/details?hl=ru&id=ru.hh.android&listing=podrabotka,Review: Валерий Солдатов; 21 November 2026,Reports suspected fraudulent job advertisements and ineffective moderation.,listing_trust
+P080,https://play.google.com/store/apps/details?hl=ru&id=ru.hh.android,Review: V; 1 September 2026,Reports repetitive support automation and unexpected entries in saved searches.,reliability
+P081,https://www.trustpilot.com/reviews/6b1fd3afc0fd4c9334d2e532,Review: email spam; 14 December 2026,Reports receiving unwanted email after beginning account signup.,alerts
+P082,https://www.trustpilot.com/reviews/6b1e8bfaa5a962727a89d76c,Review: This website is trash; 13 December 2026,Reports job searches dominated by irrelevant results.,filters
+P083,https://www.trustpilot.com/reviews/6b1dd9777219a29fe50b8c48,Review: Literally listed 2 jobs in my area; 12 December 2026,Reports remote and distant jobs despite local in-person settings.,filters
+P084,https://www.trustpilot.com/reviews/6b1da06130522ac5a42737fa,Review: A bit too simplistic to be truly good; 12 December 2026,Sees recommendations mismatched to the desired seniority.,filters
+P085,https://www.trustpilot.com/reviews/6b1adbb6fdc9df43693e113a,"Review: Built for employers, tolerated by job seekers; 10 December 2026",Reports skills missing from matching data and irrelevant job recommendations.,filters
+P086,https://www.trustpilot.com/reviews/6b1a53925db9b58768221d12,Review: The app and website doesnt work; 10 December 2026,Reports distant recommendations and unsuitable job alert emails.,filters
+P087,https://www.trustpilot.com/reviews/6b19158c46b75cd7101c43ec,Review: I dislike that in new app; 9 December 2026,Cannot find a city input when opening the app.,filters
+P088,https://www.trustpilot.com/reviews/6b159ea74f31fa134f2a057c,Review: Unqualified applicants a consistent problem; 1 December 2026,Employer reports receiving many irrelevant applicants and difficulty reaching support.,employer_workflow
+P089,https://www.trustpilot.com/reviews/6b00504676a3a09ff9af4868,Review: 20 November 2026,A five-mile search radius changes to 25 miles.,filters
+P090,https://www.trustpilot.com/reviews/6af8e1dda68cb279730a3235,Review: 15 November 2026,Nurse receives recommendations for unrelated licensed professions.,filters
+P091,https://www.trustpilot.com/reviews/6af4e70fa06b92b6515fea4c,Review: 11 November 2026,Reports many applications without finding a job and earlier employer recruitment costs without qualified hires.,low_response
+P092,https://www.trustpilot.com/reviews/6b0d8c2ae6d4842933494f28,Review: 30 November 2026,Premium subscriber receives listings requiring a language absent from their profile and wants a language filter.,filters
+P093,https://www.trustpilot.com/reviews/6b0b862b9078057d8e6712ac,Review: 29 November 2026,Profile changes repeatedly fail to save and support offers generic troubleshooting.,reliability
+P094,https://www.trustpilot.com/reviews/6b073e16e0827e7e92dd77b6,Review: 25 November 2026,Account closure interrupted contact with companies applied to; reviewer reports no explanation.,account_and_privacy
+P095,https://apps.apple.com/us/app/glassdoor-jobs-careers/id589698942,Review: Nurse Practitioner; NP in Vancouver WA,Salary ranges are too broad and listings extend outside preferred location.,filters
+P096,https://apps.apple.com/us/app/glassdoor-jobs-careers/id589698942,Review: Could be so much better; umichguy,"Reports stale listings, filters resetting and alerts with old jobs.",listing_trust
+P097,https://apps.apple.com/th/app/glassdoor-jobs-careers/id589698942?platform=ipad&see-all=reviews,Review: Hard to use; Annonymous_Ja,Some actions still require the website even when using the app.,interface
+P098,https://apps.apple.com/th/app/glassdoor-jobs-careers/id589698942?platform=ipad&see-all=reviews,Review: App cannot even do basic thing; Songkiet,Salary search for a Thai company returns US results and the interface feels slow.,filters
+P099,https://apps.apple.com/th/app/glassdoor-jobs-careers/id589698942?platform=ipad&see-all=reviews,Review: Review automatically removed; Bambang Airmata,Reviewer reports an interview experience review was automatically removed.,interface
+P100,https://www.reddit.com/r/recruitinghell/comments/1e6og48/,Original post,Reports hundreds of LinkedIn applications with rejections or no response.,low_response

@@ -1,21 +1,43 @@
-# Internship-search pain mining
+# Internship search and competitor pain mining
 
-Status: **incomplete** for [#48](https://github.com/abdulgazieva1310-netizen/project-intern/issues/48). The [CSV](pain-mining.csv) contains 15 traceable accounts, below the requested 100. These are leads for further research, not proof of demand for InternRadar or a representative survey.
+The [dataset](pain-mining.csv) contains **100 distinct source records**: 15 explicitly describe internship searches (P001–P015), and 85 describe job-platform or competitor experiences more broadly (P016–P100). The broader records answer the competitor-research request, but do **not** fulfill [#48](https://github.com/abdulgazieva1310-netizen/project-intern/issues/48)'s target of 100 complaints about internship search. At least 85 further internship-specific records are needed; the issue remains incomplete.
 
-## Method
+## Method and limitations
 
-On 2026-12-15, search public Reddit internship and computer-science discussions for first-person accounts of internship search difficulties. Read the linked threads and include an original post or comment when it describes a specific difficulty or outcome. Each row is one account, paraphrased and assigned one primary theme; the permalink identifies the post or comment. The linked parent discussion provides context if a comment permalink fails to load. Exclude generic advice, other people's stories, and duplicate accounts within a thread. Account identities and claims are not independently verified; the source text, not the underlying personal experience, was checked. The sample is convenience-selected, heavily clustered in a few threads, and may include repeated people across threads. Most geography is unknown or US-oriented; it cannot establish prevalence in Kazakhstan or among the target cohort.
+On 2026-12-15, search Reddit and public review pages on Trustpilot, Google Play and Apple's App Store for specific complaints about searching, applying, vacancies or competing job platforms. Include one record per distinct post, comment or review and paraphrase its reported problem. Reddit and Trustpilot permalinks identify individual records where available. App Store and Google Play page links may show several reviews; use the title, reviewer and/or date in `locator` to find the relevant review. Store pages can change which reviews they display. When an individual Reddit or Trustpilot permalink is inaccessible, the parent discussion or review listing may still show the text.
 
-| Primary theme | Accounts | Interpretation |
-|---|---:|---|
-| Few interviews or responses | 9 | Applicants describe many attempts with little response; a tracker cannot force a response. |
-| High application volume or duration | 4 | Some describe a long search or hundreds of applications even when they eventually received an offer. |
-| Application effort | 2 | Tailoring and researching applications can take substantial time. |
+We checked the public source text, not the authors' identities or the truth of their experiences. A report of a scam or stale listing is a claim by the reviewer, not a verified finding about the listing. Record selection was convenience-based and deliberately sought complaints; it excludes generic agreement and positive reviews without a specific issue. Several records come from the same discussions, and some public reviewers have commercial interests. We did not establish whether different accounts belong to different people. The sample is not random, representative, or a basis for estimating prevalence. Most locations are unknown or outside Kazakhstan; Google Play reviews of the hh app do not establish that their authors used hh.kz. These accounts do not establish willingness to pay or demand for InternRadar.
 
-These mutually exclusive codes describe the selected accounts, not population rates. Several accounts could fit more than one theme. The small and clustered sample cannot rank general market pains, establish causation, or validate any solution. For broader context only, [Handshake's 2025 internship index](https://joinhandshake.com/network-trends/handshake-internships-index-2025/) reports declining internship postings and rising applications on its own platform; its platform population and period are different from this sample and from Kazakhstan.
+Each record has one primary theme, chosen for its main described problem; a review may mention several. Counts are about **records**, not unique people, and comparisons across samples would be misleading.
+
+## Internship-search accounts: 15
+
+| Primary theme | Records |
+|---|---:|
+| Few interviews or responses | 9 |
+| High application volume or duration | 4 |
+| Application effort | 2 |
+
+For broader context only, [Handshake's 2025 internship index](https://joinhandshake.com/network-trends/handshake-internships-index-2025/) reports declining internship postings and rising applications on its own platform. Its population and period differ from this sample and from Kazakhstan.
+
+## Broader competitor accounts: 85
+
+| Primary theme | Records |
+|---|---:|
+| Filters and search relevance | 35 |
+| Listing trust, freshness and clarity | 17 |
+| Application effort | 6 |
+| Alerts | 6 |
+| Interface | 6 |
+| Reliability | 6 |
+| Few interviews or responses | 5 |
+| Account access or privacy | 2 |
+| Pricing and promotions | 1 |
+| Employer workflow | 1 |
+
+The most common coded competitor concern in this selected sample is search and filtering. Stale or suspect listings are another recurring concern, but a product cannot guarantee that employers will respond or that every external listing is genuine. Sources for the 85 records are Reddit (42), App Store (27), Trustpilot (14), and Google Play (2). The employer-workflow record concerns a reviewer of a competing service, not participation in an InternRadar pilot.
 
 ## Remaining work
 
-- Collect at least 85 more distinct, source-checkable complaints, using a documented search and deduplication process; prioritize Kazakhstan-relevant accounts and do not assume nationality from language or platform.
-- Recode and recount all included records, record access dates and uncertainty, and report source and geographic limitations. Avoid private Telegram content without appropriate permission.
-- Test whether any proposed product capability addresses these problems with eligible candidates; the reports above do not show a preference for InternRadar.
+- Collect at least 85 more distinct, source-checkable internship-search complaints, prioritize Kazakhstan-relevant accounts, and document selection and deduplication. Do not infer nationality from language or platform.
+- Test candidate needs and proposed capabilities with eligible participants. Employer participation and LOI gaps are recorded separately in [lois.md](lois.md).
