@@ -33,3 +33,8 @@ output "s3_secret_access_key" {
   value     = yandex_iam_service_account_static_access_key.app.secret_key
   sensitive = true
 }
+
+output "ci_service_account_id" {
+  description = "Set as the repository variable YC_SA_ID to switch CI to OIDC (#124)"
+  value       = data.yandex_iam_service_account.terraform.id
+}
