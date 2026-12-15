@@ -227,3 +227,12 @@ export function GraduationCapIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function BellIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M15 13.75H5l1.25-1.75V9a3.75 3.75 0 0 1 7.5 0v3L15 13.75Z" />
+      <path d="M8.5 16a1.65 1.65 0 0 0 3 0" />
+    </IconBase>
+  );
+}

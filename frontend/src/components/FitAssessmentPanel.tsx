@@ -96,6 +96,7 @@ export function FitAssessmentPanel({ vacancy }: { vacancy: PublicVacancyDetail }
   const showDevMockButton = isDevMockEvidenceEnabled();
 
   const runLiveAssessment = async () => {
+    if (loading) return;
     setLoading(true);
     setError(null);
     try {

@@ -28,6 +28,7 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
 
     let attachedCvId = 0;
     let createdApplicationId = 0;
+    let candidateANotifId = 0;
 
     try {
       const page = await candidateAContext.newPage();
@@ -147,19 +148,27 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         ).toBeVisible();
       });
 
-      await test.step("4. Vacancy detail shows AI transparency notice, survives fit error, and runs rule-based match", async () => {
+      await test.step("4. Vacancy detail shows AI transparency notice, survives fit error, shows loading/busy state on retry, and runs rule-based match", async () => {
         await expect(page.getByText(/what data is used/i)).toBeVisible();
 
-        let failMatchOnce = true;
+        let matchPhase: "fail" | "hold" | "pass" = "fail";
+        let releaseMatch!: () => void;
+        const matchGate = new Promise<void>((resolve) => {
+          releaseMatch = resolve;
+        });
         await page.route("**/api/candidate/vacancies/*/match/", async (route) => {
-          if (failMatchOnce) {
-            failMatchOnce = false;
+          if (matchPhase === "fail") {
+            matchPhase = "hold";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
               body: JSON.stringify({ detail: "Matcher temporarily unavailable." }),
             });
             return;
+          }
+          if (matchPhase === "hold") {
+            matchPhase = "pass";
+            await matchGate;
           }
           await route.continue();
         });
@@ -170,9 +179,16 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         await expect(page.getByRole("link", { name: /apply with cv/i })).toBeVisible();
 
         await page.getByRole("button", { name: "Retry" }).click();
-        await page.unroute("**/api/candidate/vacancies/*/match/");
+        await expect(page.getByRole("progressbar", { name: /analyzing fit/i })).toBeVisible();
+        await expect(page.getByRole("button", { name: /check my fit/i })).toBeDisabled();
+        await expect(page.getByRole("button", { name: /check my fit/i })).toHaveAttribute(
+          "aria-busy",
+          "true",
+        );
+        releaseMatch();
 
         await expect(page.getByText(/rule-based/i)).toBeVisible();
+        await page.unroute("**/api/candidate/vacancies/*/match/");
         await expect(page.getByRole("list", { name: /matched skills/i })).toContainText("Python");
         await expect(page.getByRole("list", { name: /matched skills/i })).toContainText("SQL");
         await expect(page.getByRole("list", { name: /gaps to review/i })).toContainText("Django");
@@ -226,15 +242,24 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         attachedCvId = ((await (await retryUploadDone).json()) as { id: number }).id;
         expect(attachedCvId).toBeGreaterThan(0);
 
-        // Simulate transient application submission failure and assert portfolio input is retained
-        let failSubmitOnce = true;
+        // Simulate transient 503 and invalid-CSRF failures on application submission, retaining portfolio input
+        let submitPhase: "error503" | "csrf403" | "pass" = "error503";
         await page.route("**/api/candidate/applications/", async (route) => {
-          if (route.request().method() === "POST" && failSubmitOnce) {
-            failSubmitOnce = false;
+          if (route.request().method() === "POST" && submitPhase === "error503") {
+            submitPhase = "csrf403";
             await route.fulfill({
               status: 503,
               contentType: "application/json",
               body: JSON.stringify({ detail: "Temporary submission error." }),
+            });
+            return;
+          }
+          if (route.request().method() === "POST" && submitPhase === "csrf403") {
+            submitPhase = "pass";
+            await route.fulfill({
+              status: 403,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "CSRF Failed: CSRF token from the 'X-Csrftoken' HTTP header incorrect." }),
             });
             return;
           }
@@ -245,15 +270,54 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         await expect(page.getByRole("alert")).toContainText(/temporary submission error/i);
         await expect(page.getByLabel(/portfolio or github links/i)).toHaveValue(portfolioUrl);
 
+        await page.getByRole("button", { name: /submit application/i }).click();
+        await expect(page.getByRole("alert")).toContainText(/security check failed/i);
+        await expect(page.getByLabel(/portfolio or github links/i)).toHaveValue(portfolioUrl);
         await page.unroute("**/api/candidate/applications/");
+
+        // Simulate real expired session cookie: Django rejects with 403 unauthenticated,
+        // form preserves entered portfolio links, re-signing in another tab allows clean retry
+        await candidateAContext.clearCookies({ name: "sessionid" });
+        await page.getByRole("button", { name: /submit application/i }).click();
+        await expect(page.getByRole("alert")).toContainText(/sign in again with the same account/i);
+        await expect(page.getByLabel(/portfolio or github links/i)).toHaveValue(portfolioUrl);
+
+        const reauthPage = await candidateAContext.newPage();
+        try {
+          await signInViaUi(reauthPage, candidateAEmail, password);
+          await expect(reauthPage).toHaveURL(/\/vacancies/);
+        } finally {
+          await reauthPage.close();
+        }
+
+        // Verify in-flight duplicate-submission prevention (disabled + aria-busy) while POST is pending
+        let postAttempts = 0;
+        let releaseSubmit!: () => void;
+        const submitGate = new Promise<void>((resolve) => {
+          releaseSubmit = resolve;
+        });
+        await page.route("**/api/candidate/applications/", async (route) => {
+          if (route.request().method() === "POST") {
+            postAttempts += 1;
+            await submitGate;
+          }
+          await route.continue();
+        });
+
         const createAppPromise = page.waitForResponse(
           (res) =>
             res.url().endsWith("/api/candidate/applications/") &&
             res.request().method() === "POST" &&
             res.status() === 201,
         );
-        await page.getByRole("button", { name: /submit application/i }).click();
+        const submitBtn = page.getByRole("button", { name: /submit application/i });
+        await submitBtn.click();
+        await expect(submitBtn).toBeDisabled();
+        await expect(submitBtn).toHaveAttribute("aria-busy", "true");
+        releaseSubmit();
         const createdApp = (await (await createAppPromise).json()) as { id: number; status: string };
+        await page.unroute("**/api/candidate/applications/");
+        expect(postAttempts).toBe(1);
         createdApplicationId = createdApp.id;
         expect(createdApplicationId).toBeGreaterThan(0);
 
@@ -279,18 +343,43 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         });
         expect(dupResp.status()).toBe(409);
 
-        // Candidate A received application_submitted notification
-        const notifResp = await apiWithSession(candidateAContext, "GET", "/api/notifications/");
-        expect(notifResp.status()).toBe(200);
-        const notifBody = (await notifResp.json()) as {
-          results: Array<{ event_type: string; application_id: number | null }>;
-        };
-        expect(
-          notifBody.results.some(
-            (n) =>
-              n.event_type === "application_submitted" && n.application_id === createdApplicationId,
-          ),
-        ).toBe(true);
+        // Candidate A verifies application_submitted notification in the Notifications UI,
+        // including error/retry recovery and read/unread toggle
+        let failNotifsOnce = true;
+        await page.route("**/api/notifications/", async (route) => {
+          if (route.request().method() === "GET" && failNotifsOnce) {
+            failNotifsOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "Temporary notifications error." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        await page.getByRole("link", { name: "Notifications" }).first().click();
+        await expect(page).toHaveURL(/\/notifications$/);
+        await expect(page.getByRole("alert")).toContainText(/temporary notifications error/i);
+        await page.unroute("**/api/notifications/");
+        await page.getByRole("button", { name: "Retry" }).click();
+
+        const submittedNotifCard = page.locator(
+          'li[data-event-type="application_submitted"]',
+        ).first();
+        await expect(submittedNotifCard).toBeVisible();
+        await expect(submittedNotifCard).toContainText(`Application #${createdApplicationId}`);
+        await expect(submittedNotifCard).toContainText("Unread");
+        candidateANotifId = Number(
+          await submittedNotifCard.getAttribute("data-notification-id"),
+        );
+        expect(candidateANotifId).toBeGreaterThan(0);
+
+        await submittedNotifCard.getByRole("button", { name: /mark as read/i }).click();
+        await expect(submittedNotifCard.getByRole("button", { name: /mark as unread/i })).toBeVisible();
+        await submittedNotifCard.getByRole("button", { name: /mark as unread/i }).click();
+        await expect(submittedNotifCard.getByRole("button", { name: /mark as read/i })).toBeVisible();
 
         // Deleting a CV referenced by an application is blocked (409) in UI
         await page.goto("/candidate/profile");
@@ -329,13 +418,20 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
         );
         expect(otherCvResp.status()).toBe(404);
 
-        // Candidate B must not receive Candidate A's notifications
-        const otherNotifsResp = await apiWithSession(candidateBContext, "GET", "/api/notifications/");
-        expect(otherNotifsResp.status()).toBe(200);
-        const otherNotifs = (await otherNotifsResp.json()) as {
-          results: Array<{ application_id: number | null }>;
-        };
-        expect(otherNotifs.results.some((n) => n.application_id === createdApplicationId)).toBe(false);
+        // Candidate B must not see Candidate A's notifications in UI or mutate their read state
+        await otherPage.goto("/notifications");
+        await expect(otherPage.getByText(/no notifications yet/i)).toBeVisible();
+        await expect(
+          otherPage.locator(`li[data-notification-id="${candidateANotifId}"]`),
+        ).toHaveCount(0);
+
+        const crossNotifPatch = await apiWithSession(
+          candidateBContext,
+          "PATCH",
+          `/api/notifications/${candidateANotifId}/`,
+          { is_read: true },
+        );
+        expect(crossNotifPatch.status()).toBe(404);
       });
 
       await test.step("7. Sign-out clears session and password reset link works end to end", async () => {

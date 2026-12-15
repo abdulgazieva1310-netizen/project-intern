@@ -152,6 +152,7 @@ function CandidateProfileContent() {
 
   const handleSaveProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setSaveError(null);
     setSaveSuccess(null);

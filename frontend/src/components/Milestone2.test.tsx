@@ -534,4 +534,114 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     fireEvent.click(screen.getByRole("button", { name: /approve & publish/i }));
     expect(await screen.findByText(/vacancy #21 approved and published/i)).toBeInTheDocument();
   });
+
+  it("renders recipient-scoped notifications with error retry, read/unread toggle, and filter tabs", async () => {
+    let failInitial = true;
+    let failPatchOnce = true;
+    const notifications: Array<{
+      id: number;
+      event_type: string;
+      application_id: number | null;
+      interview_id: number | null;
+      created_at: string;
+      is_read: boolean;
+      read_at: string | null;
+      href: string | null;
+    }> = [
+      {
+        id: 101,
+        event_type: "interview_invitation",
+        application_id: null,
+        interview_id: 9,
+        created_at: "2027-01-10T21:00:00Z",
+        is_read: false,
+        read_at: null,
+        href: "/applications/5/",
+      },
+      {
+        id: 102,
+        event_type: "application_submitted",
+        application_id: 5,
+        interview_id: null,
+        created_at: "2027-01-09T12:00:00Z",
+        is_read: true,
+        read_at: "2027-01-09T12:15:00Z",
+        href: "/applications/5/",
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/notifications/" && failInitial) {
+        failInitial = false;
+        return jsonResponse({ detail: "Temporary notification outage." }, 503);
+      }
+      if (url === "/api/notifications/") {
+        return jsonResponse({
+          count: notifications.length,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: notifications,
+        });
+      }
+      if (url === "/api/notifications/?unread_only=true") {
+        const unread = notifications.filter((n) => !n.is_read);
+        return jsonResponse({
+          count: unread.length,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: unread,
+        });
+      }
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-notif-ui" });
+      if (url === "/api/notifications/101/" && init?.method === "PATCH") {
+        if (failPatchOnce) {
+          failPatchOnce = false;
+          return jsonResponse({ detail: "Temporary toggle failure." }, 503);
+        }
+        const parsed = JSON.parse(String(init.body)) as { is_read: boolean };
+        notifications[0] = {
+          ...notifications[0],
+          is_read: parsed.is_read,
+          read_at: parsed.is_read ? "2027-01-10T21:10:00Z" : null,
+        };
+        return jsonResponse(notifications[0]);
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/notifications"], {
+      authenticated: true,
+      user: { id: 3, email: "student@example.kz", role: "candidate" },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary notification outage/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Interview invitation")).toBeInTheDocument();
+    expect(screen.getByText("Application submitted")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /mark as read: interview invitation/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary toggle failure/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /mark as unread: interview invitation/i }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /^unread/i }));
+    expect(await screen.findByText(/no unread notifications/i)).toBeInTheDocument();
+  });
+
+  it("gates /notifications behind sign-in for anonymous visitors", async () => {
+    renderWithSession(["/notifications"], { authenticated: false, user: null });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeInTheDocument();
+    expect(screen.getByText(/sign in to view your recipient-scoped/i)).toBeInTheDocument();
+  });
 });

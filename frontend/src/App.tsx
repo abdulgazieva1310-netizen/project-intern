@@ -41,6 +41,9 @@ const EmployerWorkspacePage = lazy(() =>
 const AdminDashboardPage = lazy(() =>
   import("./pages/AdminDashboardPage.tsx").then((m) => ({ default: m.AdminDashboardPage })),
 );
+const NotificationsPage = lazy(() =>
+  import("./pages/NotificationsPage.tsx").then((m) => ({ default: m.NotificationsPage })),
+);
 
 function NotFoundPage() {
   useDocumentTitle("Page not found");
@@ -81,6 +84,7 @@ export function AppRoutes() {
         <Route path="/candidate/profile" element={<CandidateProfilePage />} />
         <Route path="/employer" element={<EmployerWorkspacePage />} />
         <Route path="/admin" element={<AdminDashboardPage />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
 
         <Route path="*" element={<NotFoundPage />} />
       </Route>

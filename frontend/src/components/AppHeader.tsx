@@ -158,6 +158,13 @@ export function AppHeader() {
                 </NavLink>
               </li>
             )}
+            {session.authenticated && (
+              <li>
+                <NavLink to="/notifications" className="nav-link">
+                  Notifications
+                </NavLink>
+              </li>
+            )}
           </ul>
         </nav>
 
@@ -289,6 +296,13 @@ export function AppHeader() {
                 <li>
                   <NavLink to="/admin" className="nav-link">
                     Admin Dashboard
+                  </NavLink>
+                </li>
+              )}
+              {session.authenticated && (
+                <li>
+                  <NavLink to="/notifications" className="nav-link">
+                    Notifications
                   </NavLink>
                 </li>
               )}

@@ -9,20 +9,22 @@ under `@e2e.internradar.invalid`.
 - `tests/01-candidate-journey.spec.ts` (**#31**, **#63**, **#40**): candidate registration,
   real email verification link confirmation, sign-in, profile skills, private PDF CV upload
   (including invalid-file rejection and protected attached-CV deletion `409`), search loading,
-  empty, and error/retry states with retained inputs, fit assessment transparency notice &
-  error recovery, CV upload and application submission error/retry retaining portfolio links,
-  direct reload on `/candidate/applications`, duplicate-application `409`, sign-out and
-  password-reset link flow, and cross-candidate isolation for applications, CV downloads, and
-  notifications.
+  empty, and error/retry states with retained inputs, fit assessment transparency notice,
+  loading/busy state & error recovery, CV upload and application submission error/CSRF/expired-session
+  recovery retaining portfolio links, in-flight duplicate-submission prevention, direct reload on
+  `/candidate/applications`, duplicate-application `409`, `/notifications` UI error/retry & read/unread
+  controls, sign-out and password-reset link flow, and cross-candidate isolation for applications,
+  CV downloads, and notification read/write isolation (`404`).
 - `tests/02-employer-admin-journey.spec.ts` (**#32**, **#63**, **#40**): employer registration,
   company onboarding, unverified publish gating, domain verification retry retaining input,
   administrator approval, all three contextual employer entry states (post-first, vacancies-first
   empty applicants, applicants-first), vacancy authoring with error/retry input retention, public
   visibility gating until admin approval, candidate private-profile redaction, authorized CV
-  download, applicant filter error/retry, status transitions, interview scheduling across UTC /
-  `Asia/Almaty` day boundaries with explicit timezone rendering, candidate acceptance, repeated
-  response `409`, employer cancellation, notification recipient isolation, and cross-employer /
-  cross-role authorization checks.
+  download, applicant filter error/loading/retry, status transitions verified on the candidate's
+  applications tracker & status timeline, interview scheduling across UTC / `Asia/Almaty` day
+  boundaries with explicit timezone rendering, candidate accept, repeated response `409`, employer
+  cancellation, follow-up interview decline, recipient-scoped `/notifications` UI & read/unread
+  filters, and cross-employer (`403`/`404`) + cross-role authorization checks.
 - `tests/03-responsive-states-a11y.spec.ts` (**#63**, **#40**): landing hierarchy, theme toggle,
   retained sign-in input and password visibility toggle, direct SPA reloads, and mobile
   expandable navigation keyboard open/close with focus return.
