@@ -96,6 +96,7 @@ function AdminDashboardContent() {
   }, [fetchAll]);
 
   const handleInspectVacancy = async (vacancyId: number) => {
+    if (inspectBusyId !== null) return;
     setInspectBusyId(vacancyId);
     setActionError(null);
     try {
@@ -108,6 +109,7 @@ function AdminDashboardContent() {
   };
 
   const handleVacancyDecision = async (vacancyId: number, approve: boolean) => {
+    if (actionBusyKey !== null) return;
     const key = `vac-${vacancyId}`;
     setActionBusyKey(key);
     setActionError(null);
@@ -130,6 +132,7 @@ function AdminDashboardContent() {
   };
 
   const handleEmployerDecision = async (companyId: number, approve: boolean) => {
+    if (actionBusyKey !== null) return;
     const key = `emp-${companyId}`;
     setActionBusyKey(key);
     setActionError(null);
@@ -326,6 +329,7 @@ function AdminDashboardContent() {
                         variant="primary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        disabled={actionBusyKey !== null && actionBusyKey !== key}
                         aria-label={`Approve & publish: ${vac.title}`}
                         onClick={() => handleVacancyDecision(vac.id, true)}
                       >
@@ -336,6 +340,7 @@ function AdminDashboardContent() {
                         variant="secondary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        disabled={actionBusyKey !== null && actionBusyKey !== key}
                         aria-label={`Reject: ${vac.title}`}
                         onClick={() => handleVacancyDecision(vac.id, false)}
                       >
@@ -398,6 +403,7 @@ function AdminDashboardContent() {
                         variant="primary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        disabled={actionBusyKey !== null && actionBusyKey !== key}
                         aria-label={`Verify & approve: ${sub.company_name}`}
                         onClick={() => handleEmployerDecision(sub.company_id, true)}
                       >
@@ -408,6 +414,7 @@ function AdminDashboardContent() {
                         variant="secondary"
                         size="sm"
                         loading={actionBusyKey === key}
+                        disabled={actionBusyKey !== null && actionBusyKey !== key}
                         aria-label={`Reject: ${sub.company_name}`}
                         onClick={() => handleEmployerDecision(sub.company_id, false)}
                       >

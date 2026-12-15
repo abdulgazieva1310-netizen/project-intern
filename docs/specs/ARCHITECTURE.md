@@ -156,7 +156,7 @@ All implemented external HTTP provider clients route through `domain/http_resili
 - Single multi-stage `Dockerfile` (`python:3.13-slim` pinned by digest, `uv.lock`, non-root uid `10001`, health check on `/api/health/`) serves both the Gunicorn API and Celery workers.
 - `.github/workflows/image.yml` scans images with Trivy (failing on fixable critical CVEs) and publishes `ghcr.io/<owner>/project-intern/api` on `main`.
 - `infra/helm/internradar` deploys separate `dev` (`values-dev.yaml`) and `prod` (`values-prod.yaml`) releases with `pre-install,pre-upgrade` migration hook Jobs, startup/readiness/liveness probes, CPU/memory HPAs, production PDBs (`minAvailable: 1`), `RollingUpdate` (`maxUnavailable: 0`), read-only root filesystems, and external Secrets (never committed to values).
-- CI (`.github/workflows/ci.yml`, `helm.yml`) validates PostgreSQL + Redis backend tests, `makemigrations --check --dry-run`, `export_openapi --check`, frontend Vitest tests + generated API typecheck + production Vite build, Playwright E2E against Compose, `helm lint` + `kubeconform`, and `gitleaks`.
+- CI (`.github/workflows/ci.yml`, `helm.yml`) validates PostgreSQL + Redis backend tests, `makemigrations --check --dry-run`, `export_openapi --check`, deterministic skills-matching golden-set replay (`evals/run_skills_matching.py`, #55), frontend Vitest tests + generated API typecheck + production Vite build, Playwright E2E against Compose, `helm lint` + `kubeconform`, and `gitleaks`.
 - Backup, restore, and operational procedures are documented in [`_docs/operations.md`](../../_docs/operations.md).
 
 ## 8. Open technical decisions and blockers
@@ -164,6 +164,6 @@ All implemented external HTTP provider clients route through `domain/http_resili
 | Item | Tracking | Current Status |
 |---|---|---|
 | **ATS provider, permissions & R1 application delivery** | #60 | Owner selected Option C in Engineering Review: select a permitted ATS source and participating employer, and verify real application delivery before claiming imported-vacancy delivery works. `ATS_IMPORT_ENABLED` remains off (`0`). |
-| **Evidence-backed CV analysis contract & consent** | #78, #55 | Define CV text extraction, data minimization/consent flow, mandatory-vs-preferred evidence schema, and evaluation benchmarks. |
+| **Evidence-backed CV analysis contract & consent** | #78 | Define CV text extraction, data minimization/consent flow, mandatory-vs-preferred evidence schema, and extend the #55 baseline synthetic eval suite. |
 | **Production Ingress, TLS & cookie topology** | #68 | Serve the built `frontend/dist` bundle and `/api/` on a shared HTTPS origin behind Ingress (matching `e2e/nginx.conf`) and enable TLS/security headers. |
 | **CV retention & malware scanning** | Operations | Automatic CV purge/account-deletion retention policy and production malware scanning remain to be defined before public launch. |

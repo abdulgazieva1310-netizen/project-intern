@@ -392,7 +392,7 @@ function EmployerWorkspaceContent() {
   };
 
   const handleSubmitDraftVacancy = async (vacancy: EmployerVacancy) => {
-    if (!activeCompany) return;
+    if (!activeCompany || submittingVacId !== null) return;
     setSubmittingVacId(vacancy.id);
     setVacError(null);
     setVacMessage(null);
@@ -610,7 +610,7 @@ function EmployerWorkspaceContent() {
             <select
               aria-label="Switch company"
               className="select"
-              style={{ width: "auto" }}
+              style={{ width: "auto", minWidth: 0, maxWidth: "100%" }}
               value={String(activeCompany.id)}
               onChange={(e) => {
                 const next = companies.find((c) => c.id === Number(e.target.value));
@@ -688,7 +688,7 @@ function EmployerWorkspaceContent() {
               <select
                 id="emp-vacancy-filter"
                 className="select"
-                style={{ width: "auto", maxWidth: "100%" }}
+                style={{ width: "auto", minWidth: 0, maxWidth: "100%" }}
                 value={vacancyFilter ?? ""}
                 onChange={(event) => setVacancyFilter(Number(event.target.value) || undefined)}
               >
@@ -703,7 +703,7 @@ function EmployerWorkspaceContent() {
               <select
                 id="emp-status-filter"
                 className="select"
-                style={{ width: "auto" }}
+                style={{ width: "auto", minWidth: 0, maxWidth: "100%" }}
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as ApplicationStatus | "")}
               >
@@ -871,6 +871,7 @@ function EmployerWorkspaceContent() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="btn btn-secondary btn-sm"
+                          aria-label={`Download CV for application #${app.id}`}
                         >
                           <span>Download CV</span>
                           <ExternalLinkIcon size={13} />
@@ -880,6 +881,7 @@ function EmployerWorkspaceContent() {
                             type="button"
                             variant="secondary"
                             size="sm"
+                            aria-label={`Schedule interview for application #${app.id}`}
                             onClick={() => {
                               setScheduleApp(app);
                               setIvError(null);
@@ -933,6 +935,8 @@ function EmployerWorkspaceContent() {
                             variant={nextStatus === "rejected" ? "ghost" : "secondary"}
                             size="sm"
                             loading={updatingAppId === app.id}
+                            disabled={updatingAppId !== null && updatingAppId !== app.id}
+                            aria-label={`Move to ${formatApplicationStatus(nextStatus)} for application #${app.id}`}
                             onClick={() => handleStatusChange(app, nextStatus)}
                           >
                             Move to {formatApplicationStatus(nextStatus)}
@@ -1021,6 +1025,7 @@ function EmployerWorkspaceContent() {
                           type="button"
                           variant="secondary"
                           size="sm"
+                          aria-label={`Edit: ${vac.title || "Untitled draft"}`}
                           onClick={() => startEditVacancy(vac)}
                         >
                           Edit
@@ -1033,6 +1038,8 @@ function EmployerWorkspaceContent() {
                             variant="primary"
                             size="sm"
                             loading={submittingVacId === vac.id}
+                            disabled={submittingVacId !== null && submittingVacId !== vac.id}
+                            aria-label={`Submit for review: ${vac.title || "Untitled draft"}`}
                             onClick={() => handleSubmitDraftVacancy(vac)}
                           >
                             Submit for review
@@ -1369,6 +1376,8 @@ function EmployerWorkspaceContent() {
                         variant="ghost"
                         size="sm"
                         loading={cancellingIvId === iv.id}
+                        disabled={cancellingIvId !== null && cancellingIvId !== iv.id}
+                        aria-label={`Cancel interview: ${iv.vacancy.title} (#${iv.application_id})`}
                         onClick={() => handleCancelInterview(iv.id)}
                       >
                         Cancel interview

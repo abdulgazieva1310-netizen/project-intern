@@ -19,7 +19,7 @@ InternRadar is a responsive web platform connecting university students and rece
 **Current delivery posture (per #40):**
 - InternRadar is **pre-launch**. The repository contains the tested Django + Django REST Framework backend API, the in-repo React + TypeScript + Vite browser client (`frontend/`, without Lovable, #58/#27), the reconciled OpenAPI 3.1 contract (`config/api_schema.py` / `openapi.yaml`, #79/#58), and the Playwright E2E suite (`e2e/`, #63).
 - The team will deliver a **single functional MVP** rather than a separate pilot application, with lightweight manual validation (candidate interviews and manual fit assessments) informing rollout.
-- Launch readiness remains **conditional** on resolving open upstream implementation and deployment blockers: permitted live ATS source onboarding and R1 employer application delivery (#60), evidence-backed CV assessment (#78) and evaluation (#55), and production TLS/Ingress (#68).
+- Launch readiness remains **conditional** on resolving open upstream implementation and deployment blockers: permitted live ATS source onboarding and R1 employer application delivery (#60), evidence-backed CV assessment (#78; baseline synthetic skill-matcher replay evals are in CI via #55), and production TLS/Ingress (#68).
 
 ## 2. Target users, opportunity types, and geography
 
@@ -68,8 +68,8 @@ Access rules (**Implemented (Backend API)**):
 | **Vacancy Supply** | Direct employer vacancy authoring, submission, admin moderation, scheduled expiry & deadline reminders | **Implemented (MVP)** | `domain/vacancy_api.py`, `domain/vacancy_moderation_api.py`, `domain/tasks.py`, `frontend/src/pages/EmployerWorkspacePage.tsx`, `AdminDashboardPage.tsx` |
 | **Vacancy Supply** | Permitted ATS vacancy aggregation (e.g., Greenhouse/Lever/Workable/career pages) | **Fixture-tested, live onboarding pending** | Approved in CEO Review (#40); tracked in #60 (`ATS_IMPORT_ENABLED=0`). Synthetic browser attribution and blocked direct-apply coverage in `e2e/`. **Blocker (R1):** verified employer application delivery for imported vacancies |
 | **Vacancy Supply** | Broad web scraping & source marketplace | **Post-MVP (Deferred)** | Out of MVP scope |
-| **AI Assessment** | Baseline advisory skill-label matching (OpenAI + deterministic rule-based fallback) | **Implemented (MVP)** | `domain/matching_api.py`, `domain/skills_matching.py`, `frontend/src/components/FitAssessmentPanel.tsx` (reconciled in #79) |
-| **AI Assessment** | Evidence-backed AI-assisted CV & vacancy analysis (matched requirements, gaps, traceable CV/vacancy evidence, mandatory vs. preferred/unknown, data-use notice) | **Planned (MVP)** | Approved in CEO/Design/Eng Reviews (#40); tracked in #78 and evaluated in #55 |
+| **AI Assessment** | Baseline advisory skill-label matching (OpenAI + deterministic rule-based fallback) | **Implemented (MVP)** | `domain/matching_api.py`, `domain/skills_matching.py`, `frontend/src/components/FitAssessmentPanel.tsx` (reconciled in #79; synthetic golden-set replay eval in CI via #55) |
+| **AI Assessment** | Evidence-backed AI-assisted CV & vacancy analysis (matched requirements, gaps, traceable CV/vacancy evidence, mandatory vs. preferred/unknown, data-use notice) | **Planned (MVP)** | Approved in CEO/Design/Eng Reviews (#40); tracked in #78 (will extend #55 evals once implemented) |
 | **AI Assessment** | AI CV rewriting / improvement suggestions & AI job recommendations | **Post-MVP (Deferred)** | Explicitly excluded from #78 MVP scope |
 | **Applications** | Direct application submission with CV/supporting docs, duplicate protection, immutable status history, employer review & status updates | **Implemented (MVP)** | `domain/application_api.py`, `domain/employer_application_api.py`, `frontend/src/pages/CandidateApplicationsPage.tsx`, `EmployerWorkspacePage.tsx` |
 | **Applications** | Candidate application withdrawal | **Post-MVP (Deferred)** | Recommended policy; not yet implemented |

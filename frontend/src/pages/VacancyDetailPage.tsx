@@ -37,6 +37,7 @@ import {
   formatWorkFormat,
   loadPublicVacancy,
   requiresExternalApplication,
+  safeExternalHttpUrl,
 } from "../services/vacancyService.ts";
 
 export function VacancyDetailPage() {
@@ -57,6 +58,8 @@ export function VacancyDetailPage() {
   >(null);
   const [bookmarkAnnouncement, setBookmarkAnnouncement] = useState("");
   const favoriteFetchRef = useRef<AbortController | null>(null);
+  const savingBookmarkRef = useRef(false);
+  const activeVacancyIdRef = useRef<number | null>(null);
 
   const isCandidate = session.authenticated && session.user?.role === "candidate";
 
@@ -122,8 +125,11 @@ export function VacancyDetailPage() {
 
   useEffect(() => {
     favoriteFetchRef.current?.abort();
+    activeVacancyIdRef.current = Number.isInteger(numericId) && numericId > 0 ? numericId : null;
+    savingBookmarkRef.current = false;
     setSaved(false);
     setLoadingBookmark(false);
+    setSavingBookmark(false);
     setBookmarkError(null);
     setFailedBookmarkAction(null);
     setBookmarkAnnouncement("");
@@ -135,21 +141,27 @@ export function VacancyDetailPage() {
   }, [hydrateFavoriteState, isCandidate, numericId, vacancy]);
 
   const performBookmarkAction = async (action: "save" | "remove") => {
-    if (!vacancy || savingBookmark) return;
+    if (!vacancy || savingBookmarkRef.current) return;
+    const targetId = vacancy.id;
+    const targetTitle = vacancy.title;
+    savingBookmarkRef.current = true;
     setSavingBookmark(true);
     setBookmarkError(null);
     setFailedBookmarkAction(null);
     try {
       if (action === "remove") {
-        await removeCandidateFavorite(vacancy.id);
+        await removeCandidateFavorite(targetId);
+        if (activeVacancyIdRef.current !== targetId) return;
         setSaved(false);
-        setBookmarkAnnouncement(`Removed "${vacancy.title}" from saved vacancies.`);
+        setBookmarkAnnouncement(`Removed "${targetTitle}" from saved vacancies.`);
       } else {
-        await addCandidateFavorite(vacancy.id);
+        await addCandidateFavorite(targetId);
+        if (activeVacancyIdRef.current !== targetId) return;
         setSaved(true);
-        setBookmarkAnnouncement(`Saved "${vacancy.title}" to your bookmarks.`);
+        setBookmarkAnnouncement(`Saved "${targetTitle}" to your bookmarks.`);
       }
     } catch (reason) {
+      if (activeVacancyIdRef.current !== targetId) return;
       setFailedBookmarkAction(action);
       setBookmarkError(
         formatApiError(
@@ -160,7 +172,10 @@ export function VacancyDetailPage() {
         ),
       );
     } finally {
-      setSavingBookmark(false);
+      if (activeVacancyIdRef.current === targetId) {
+        savingBookmarkRef.current = false;
+        setSavingBookmark(false);
+      }
     }
   };
 
@@ -218,8 +233,7 @@ export function VacancyDetailPage() {
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const deadline = formatDeadlineDate(vacancy.application_deadline);
   const externalOnly = requiresExternalApplication(vacancy);
-  const sourceUrl = vacancy.source_url && /^https?:\/\//i.test(vacancy.source_url)
-    && URL.canParse(vacancy.source_url) ? vacancy.source_url : null;
+  const sourceUrl = safeExternalHttpUrl(vacancy.source_url);
 
   const bookmarkButton = isCandidate ? (
     <Button
@@ -422,7 +436,7 @@ export function VacancyDetailPage() {
           </section>
         </article>
 
-        <FitAssessmentPanel vacancy={vacancy} />
+        <FitAssessmentPanel key={vacancy.id} vacancy={vacancy} />
       </div>
     </div>
   );

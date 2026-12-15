@@ -274,6 +274,18 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
         ).toBeVisible();
         await assertWorkspaceSemantics(page, "/candidate/profile");
 
+        // Verify Skip to main content link and programmatic hint association on FormField inputs
+        const skipLink = page.getByRole("link", { name: /skip to main content/i });
+        await expect(skipLink).toHaveAttribute("href", "#main-content");
+        await expect(page.locator("#prof-headline")).toHaveAttribute(
+          "aria-describedby",
+          "prof-headline-hint",
+        );
+        await expect(page.locator("#prof-skill-input")).toHaveAttribute(
+          "aria-describedby",
+          "prof-skill-input-hint",
+        );
+
         const profileTab = page.getByRole("tab", { name: /profile & privacy/i });
         const docsTab = page.getByRole("tab", { name: /private cv vault/i });
         const savedTab = page.getByRole("tab", { name: /saved/i });
@@ -349,14 +361,36 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
         ).toBeVisible();
         await assertWorkspaceSemantics(empPage, "/employer");
 
-        // Verify Employer tabs keyboard navigation and Post vacancy English requirement enum alignment
+        // Verify Employer tabs keyboard navigation (order-independent across standalone and full-suite runs)
+        const applicantsTab = empPage.getByRole("tab", { name: /^applicants/i });
+        const vacanciesTab = empPage.getByRole("tab", { name: /^vacancies/i });
         const postTab = empPage.getByRole("tab", { name: "Post vacancy" });
-        await postTab.click();
+        const companyTab = empPage.getByRole("tab", { name: /company & verification/i });
+        const initialActiveTab = empPage.locator('[role="tab"][aria-selected="true"]').first();
+        await initialActiveTab.focus();
+        await empPage.keyboard.press("Home");
+        await expect(applicantsTab).toBeFocused();
+        await expect(applicantsTab).toHaveAttribute("aria-selected", "true");
+        await empPage.keyboard.press("ArrowRight");
+        await expect(vacanciesTab).toBeFocused();
+        await expect(vacanciesTab).toHaveAttribute("aria-selected", "true");
+        await empPage.keyboard.press("ArrowRight");
+        await expect(postTab).toBeFocused();
+        await expect(postTab).toHaveAttribute("aria-selected", "true");
+        await expect(empPage.getByRole("tabpanel")).toHaveAttribute(
+          "aria-labelledby",
+          (await postTab.getAttribute("id")) ?? "",
+        );
         await assertWorkspaceSemantics(empPage, "/employer#post");
         const englishValues = await empPage
           .locator("#vac-eng option")
           .evaluateAll((opts) => opts.map((o) => (o as HTMLOptionElement).value));
         expect(englishValues).toEqual(["none", "basic", "intermediate", "advanced", "fluent"]);
+        await postTab.focus();
+        await empPage.keyboard.press("End");
+        await expect(companyTab).toBeFocused();
+        await expect(companyTab).toHaveAttribute("aria-selected", "true");
+        await assertWorkspaceSemantics(empPage, "/employer#company");
 
         const adminPage = await adminContext.newPage();
         await signInViaUi(adminPage, manifest.users.admin.email, password);

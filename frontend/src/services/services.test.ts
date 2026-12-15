@@ -28,6 +28,7 @@ import {
   formatSalary,
   formatWorkFormat,
   loadPublicVacancies,
+  safeExternalHttpUrl,
 } from "./vacancyService.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -236,6 +237,16 @@ describe("OpenAPI generated contract & service layer", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).isRateLimited).toBe(true);
     }
+  });
+
+  it("validates external ATS source URLs and rejects unsafe or malformed values", () => {
+    expect(safeExternalHttpUrl("https://job-boards.greenhouse.io/acme/jobs/123")).toBe(
+      "https://job-boards.greenhouse.io/acme/jobs/123",
+    );
+    expect(safeExternalHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(safeExternalHttpUrl("https://")).toBeNull();
+    expect(safeExternalHttpUrl("")).toBeNull();
+    expect(safeExternalHttpUrl(undefined)).toBeNull();
   });
 
   it("formats salary ranges and natural deadline dates cleanly", () => {

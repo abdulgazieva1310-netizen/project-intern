@@ -75,6 +75,7 @@ function CandidateProfileContent() {
   const [docError, setDocError] = useState<string | null>(null);
   const [docSuccess, setDocSuccess] = useState<string | null>(null);
   const [deletingDocId, setDeletingDocId] = useState<number | null>(null);
+  const deletingDocRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Saved vacancies & searches
@@ -85,6 +86,8 @@ function CandidateProfileContent() {
   const [removingFavoriteId, setRemovingFavoriteId] = useState<number | null>(null);
   const [deletingSavedSearchId, setDeletingSavedSearchId] = useState<number | null>(null);
   const [failedSavedRetry, setFailedSavedRetry] = useState<(() => void) | null>(null);
+  const removingFavoriteRef = useRef(false);
+  const deletingSavedSearchRef = useRef(false);
 
   const hydrateProfile = (profile: CandidateProfile) => {
     setFirstName(profile.first_name);
@@ -203,6 +206,8 @@ function CandidateProfileContent() {
   };
 
   const handleDeleteDocument = async (doc: CandidateDocument) => {
+    if (deletingDocRef.current) return;
+    deletingDocRef.current = true;
     setDeletingDocId(doc.id);
     setDocError(null);
     setDocSuccess(null);
@@ -218,12 +223,14 @@ function CandidateProfileContent() {
         ),
       );
     } finally {
+      deletingDocRef.current = false;
       setDeletingDocId(null);
     }
   };
 
   const handleRemoveFavorite = async (vacancyId: number, vacancyTitle: string) => {
-    if (removingFavoriteId !== null) return;
+    if (removingFavoriteRef.current) return;
+    removingFavoriteRef.current = true;
     setRemovingFavoriteId(vacancyId);
     setSavedError(null);
     setFailedSavedRetry(null);
@@ -235,12 +242,14 @@ function CandidateProfileContent() {
       setSavedError(formatApiError(reason, "Could not remove saved vacancy."));
       setFailedSavedRetry(() => () => void handleRemoveFavorite(vacancyId, vacancyTitle));
     } finally {
+      removingFavoriteRef.current = false;
       setRemovingFavoriteId(null);
     }
   };
 
   const handleDeleteSavedSearch = async (savedSearchId: number, searchName: string) => {
-    if (deletingSavedSearchId !== null) return;
+    if (deletingSavedSearchRef.current) return;
+    deletingSavedSearchRef.current = true;
     setDeletingSavedSearchId(savedSearchId);
     setSavedError(null);
     setFailedSavedRetry(null);
@@ -252,6 +261,7 @@ function CandidateProfileContent() {
       setSavedError(formatApiError(reason, "Could not delete saved search."));
       setFailedSavedRetry(() => () => void handleDeleteSavedSearch(savedSearchId, searchName));
     } finally {
+      deletingSavedSearchRef.current = false;
       setDeletingSavedSearchId(null);
     }
   };
@@ -593,6 +603,7 @@ function CandidateProfileContent() {
                       variant="ghost"
                       size="sm"
                       loading={deletingDocId === doc.id}
+                      disabled={deletingDocId !== null && deletingDocId !== doc.id}
                       aria-label={`Delete ${doc.filename}`}
                       onClick={() => handleDeleteDocument(doc)}
                     >
