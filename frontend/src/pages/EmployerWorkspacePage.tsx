@@ -94,6 +94,7 @@ function EmployerWorkspaceContent() {
 
   const [companies, setCompanies] = useState<readonly EmployerCompany[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null);
+  const [requestedCompanyId, setRequestedCompanyId] = useState<number | null>(null);
   const [vacancies, setVacancies] = useState<readonly EmployerVacancy[]>([]);
   const applicationList = usePagedList<EmployerApplicationReview>();
   const interviewList = usePagedList<InterviewItem>();
@@ -188,7 +189,7 @@ function EmployerWorkspaceContent() {
         if (signal?.aborted) return;
         setCompanies(list);
         if (list.length > 0) {
-          const primary = list.find((c) => c.id === selectedCompanyId) ?? list[0];
+          const primary = list.find((c) => c.id === requestedCompanyId) ?? list[0];
           setSelectedCompanyId(primary.id);
           hydrateCompanyEditor(primary);
           const { vacList, appsCount } = await fetchCompanyWorkspace(primary, statusFilter, signal);
@@ -204,6 +205,8 @@ function EmployerWorkspaceContent() {
             }
             didSetContextualTabRef.current = true;
           }
+        } else {
+          setSelectedCompanyId(null);
         }
       } catch (reason) {
         if (reason instanceof DOMException && reason.name === "AbortError") return;
@@ -212,7 +215,7 @@ function EmployerWorkspaceContent() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [fetchCompanyWorkspace, selectedCompanyId, statusFilter],
+    [fetchCompanyWorkspace, requestedCompanyId, statusFilter],
   );
 
   useEffect(() => {
@@ -249,6 +252,7 @@ function EmployerWorkspaceContent() {
         const created = await createEmployerCompany(payload);
         setCompanies([created]);
         setSelectedCompanyId(created.id);
+        didSetContextualTabRef.current = true;
         hydrateCompanyEditor(created);
         setCompanyMessage(
           "Company profile created. Submit verification evidence below before publishing vacancies.",
@@ -612,6 +616,7 @@ function EmployerWorkspaceContent() {
                   setScheduleApp(null);
                   resetVacancyForm();
                   didSetContextualTabRef.current = false;
+                  setRequestedCompanyId(next.id);
                   setSelectedCompanyId(next.id);
                   hydrateCompanyEditor(next);
                 }
