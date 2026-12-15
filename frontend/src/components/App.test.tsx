@@ -364,7 +364,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(within(fitPanel).getByText(/not your personal score/i)).toBeInTheDocument();
     expect(within(fitPanel).queryByRole("link", { name: /create account/i })).not.toBeInTheDocument();
     expect(
-      within(fitPanel).getByRole("link", { name: /sign in to compare your skills/i }),
+      within(fitPanel).getByRole("link", { name: /sign in to assess your fit/i }),
     ).toBeInTheDocument();
   });
 

@@ -15,9 +15,12 @@ under `@e2e.internradar.invalid`.
   `/candidate/applications`, duplicate-application `409`, `/notifications` UI error/retry & read/unread
   controls, sign-out and password-reset link flow, cross-candidate isolation for applications,
   CV downloads, and notification read/write isolation (`404`), plus favorites state hydration across
-  reloads with retryable save/remove error handling and synthetic offline ATS discovery-only listing
+  reloads with retryable save/remove error handling, synthetic offline ATS discovery-only listing
   verification (source attribution badge, external CTA without direct apply, blocked `?apply=` route,
-  and backend `400`/`409` guards with `ATS_IMPORT_ENABLED` off).
+  and backend `400`/`409` guards with `ATS_IMPORT_ENABLED` off), and live consented evidence-backed
+  CV assessment (**#78**: CV list and assessment retry recovery, explicit CV selection,
+  fresh consent for every request, evidence excerpts and uncertainty, unreadable PDF
+  `insufficient_evidence`, sign-out session isolation, and cross-candidate `404` CV protection).
 - `tests/02-employer-admin-journey.spec.ts` (**#32**, **#63**, **#40**): employer registration,
   company onboarding, unverified publish gating, domain verification retry retaining input,
   administrator approval, all three contextual employer entry states (post-first, vacancies-first
@@ -34,7 +37,8 @@ under `@e2e.internradar.invalid`.
   and coarse-pointer `>= 44px` touch targets, plus authenticated workspace accessibility checks across
   `/candidate/profile`, `/candidate/applications`, `/notifications`, `/employer`, and `/admin`
   (landmarks, heading hierarchy, roving-tabindex keyboard tablist & linked `tabpanel`, semantic `<dl>`
-  and `<table>` captions/`scope="col"`, and 360px workspace reflow).
+  and `<table>` captions/`scope="col"`, and 360px workspace reflow). The vacancy fit panel
+  also checks accessible consent instructions and 44px CV control touch targets (**#78**).
 
 Each journey registers fresh per-attempt `@e2e.internradar.invalid` accounts so tests are
 order-independent and safe under Playwright retries.

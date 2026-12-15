@@ -128,7 +128,10 @@ export async function fetchCsrfToken(signal?: AbortSignal): Promise<string> {
       credentials: "include",
       signal,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
     throw new ApiError(0, "Could not reach the server. Check your connection and try again.");
   }
 

@@ -12,16 +12,26 @@ import {
 } from "./notificationService.ts";
 import {
   APPLICATION_STATUS_VALUES,
+  ASSESSMENT_MODE_VALUES,
+  ASSESSMENT_STATUS_VALUES,
   COMPANY_APPROVAL_STATUS_VALUES,
   COMPANY_VERIFICATION_STATUS_VALUES,
   ENGLISH_REQUIREMENT_VALUES,
+  EVIDENCE_ITEM_STATUS_VALUES,
   INTERVIEW_RESPONSE_STATUS_VALUES,
+  MATCH_LEVEL_VALUES,
+  MATCH_SOURCE_VALUES,
   NOTIFICATION_EVENT_TYPE_VALUES,
   OPENAPI_CONTRACT_VERSION,
+  REQUIREMENT_PRIORITY_VALUES,
   VACANCY_STATUS_VALUES,
   WORK_FORMAT_VALUES,
 } from "./openapi.generated.ts";
-import type { OpenApiPathMethods } from "./openapi.generated.ts";
+import type {
+  CandidateVacancyMatchRequest,
+  CandidateVacancyMatchResponse,
+  OpenApiPathMethods,
+} from "./openapi.generated.ts";
 import {
   buildPublicVacancySearchParams,
   formatDeadlineDate,
@@ -60,7 +70,45 @@ describe("OpenAPI generated contract & service layer", () => {
     expect(COMPANY_APPROVAL_STATUS_VALUES).toEqual(["pending", "approved", "rejected"]);
     expect(INTERVIEW_RESPONSE_STATUS_VALUES).toEqual(["pending", "accepted", "declined"]);
     expect(NOTIFICATION_EVENT_TYPE_VALUES).toContain("interview_invitation");
+    expect(MATCH_LEVEL_VALUES).toEqual(["strong", "moderate", "developing", "insufficient_data"]);
+    expect(MATCH_SOURCE_VALUES).toEqual(["ai", "rule_based"]);
+    expect(ASSESSMENT_MODE_VALUES).toEqual(["profile_skills", "cv_evidence"]);
+    expect(ASSESSMENT_STATUS_VALUES).toEqual([
+      "complete",
+      "provider_fallback",
+      "insufficient_evidence",
+    ]);
+    expect(REQUIREMENT_PRIORITY_VALUES).toEqual(["mandatory", "preferred", "unknown"]);
+    expect(EVIDENCE_ITEM_STATUS_VALUES).toEqual(["matched", "gap", "uncertain"]);
     expect(formatWorkFormat("on_site")).toBe("On-site");
+
+    // Compile-time check for #78 CV match request/response generated contracts.
+    const profileReq: CandidateVacancyMatchRequest = {};
+    const cvReq: CandidateVacancyMatchRequest = { cv_document_id: 7, consent: true };
+    const sampleCvResp: CandidateVacancyMatchResponse = {
+      match_level: "moderate",
+      matched_skills: ["Python"],
+      skill_gaps: ["Django"],
+      explanation: "Cited evidence.",
+      source: "ai",
+      notice: "Advisory.",
+      assessment_mode: "cv_evidence",
+      assessment_status: "complete",
+      evidence_items: [
+        {
+          requirement: "Python",
+          priority: "mandatory",
+          status: "matched",
+          cv_evidence: "Built APIs in Python",
+          vacancy_evidence: "Required skill: Python",
+          note: "Verified quote.",
+        },
+      ],
+      uncertainty_notes: ["Only supplied CV text was analyzed."],
+    };
+    expect(profileReq).toEqual({});
+    expect(cvReq.consent).toBe(true);
+    expect(sampleCvResp.assessment_mode).toBe("cv_evidence");
 
     // Compile-time check that key frontend-consumed routes and methods are in the generated contract.
     const verifiedMethods: {
@@ -237,6 +285,57 @@ describe("OpenAPI generated contract & service layer", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).isRateLimited).toBe(true);
     }
+
+    const controller = new AbortController();
+    const cvFetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-match-cv" }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          match_level: "moderate",
+          matched_skills: ["Python"],
+          skill_gaps: [],
+          explanation: "CV evidence supports 1 of 2 structured skill requirements.",
+          source: "rule_based",
+          notice: "Advisory evidence summary only.",
+          assessment_mode: "cv_evidence",
+          assessment_status: "provider_fallback",
+          evidence_items: [
+            {
+              requirement: "Python",
+              priority: "mandatory",
+              status: "matched",
+              cv_evidence: "Python",
+              vacancy_evidence: "Required skill: Python",
+              note: "Exact text overlap found.",
+            },
+          ],
+          uncertainty_notes: ["AI evidence review was unavailable."],
+        }),
+      );
+
+    const cvMatch = await evaluateVacancyMatch(
+      42,
+      { cvDocumentId: 7, consent: true },
+      controller.signal,
+    );
+    expect(cvMatch.assessment_mode).toBe("cv_evidence");
+    expect(cvMatch.assessment_status).toBe("provider_fallback");
+    expect(cvFetchMock).toHaveBeenLastCalledWith(
+      "/api/candidate/vacancies/42/match/",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        signal: controller.signal,
+        headers: expect.objectContaining({ "X-CSRFToken": "csrf-match-cv" }),
+        body: JSON.stringify({ cv_document_id: 7, consent: true }),
+      }),
+    );
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
+    await expect(evaluateVacancyMatch(42, undefined, controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
   });
 
   it("validates external ATS source URLs and rejects unsafe or malformed values", () => {

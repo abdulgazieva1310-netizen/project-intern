@@ -1,5 +1,6 @@
 import { apiRequest } from "./httpClient.ts";
 import type {
+  CandidateVacancyMatchRequest,
   CandidateVacancyMatchResponse,
   FitAssessmentResult,
   PublicVacancyDetail,
@@ -7,27 +8,29 @@ import type {
 
 /**
  * Call the live Django advisory matching endpoint (`POST /api/candidate/vacancies/{id}/match/`).
- * Reconciled in PR #83 (#79); additive evidence fields from #78 are tolerated automatically.
+ * Sends `{}` for profile-skills-only comparison or `{ cv_document_id, consent: true }` for
+ * per-request consented CV evidence assessment (#78).
  */
 export function evaluateVacancyMatch(
   vacancyId: number,
   options?: { readonly cvDocumentId: number; readonly consent: true },
   signal?: AbortSignal,
 ): Promise<FitAssessmentResult> {
+  const body: CandidateVacancyMatchRequest = options
+    ? { cv_document_id: options.cvDocumentId, consent: options.consent }
+    : {};
   return apiRequest<CandidateVacancyMatchResponse>(
     `/api/candidate/vacancies/${vacancyId}/match/`,
     {
       method: "POST",
-      body: options
-        ? { cv_document_id: options.cvDocumentId, consent: options.consent }
-        : {},
+      body,
       signal,
     },
   );
 }
 
 /**
- * Development-only preview toggle for the unfinished #78 evidence-backed CV assessment contract.
+ * Development-only preview toggle for synthetic #78 evidence-backed assessment layout checks.
  * Strictly guarded by `import.meta.env.DEV` so production builds can NEVER emit synthetic data.
  */
 export function isDevMockEvidenceEnabled(): boolean {
@@ -53,7 +56,9 @@ export function createDevMockEvidenceAssessment(
       "Synthetic development preview illustrating the #78 evidence-backed assessment layout. Not generated from a real candidate CV.",
     source: "rule_based",
     notice:
-      "Development mock preview only (synthetic data). Live evidence-backed CV analysis is being built in #78.",
+      "Development mock preview only (synthetic data). Not computed from your account or CV.",
+    assessment_mode: "cv_evidence",
+    assessment_status: "complete",
     is_dev_mock: true,
     evidence_items: [
       ...matched.map((skill) => ({
@@ -74,7 +79,7 @@ export function createDevMockEvidenceAssessment(
       })),
     ],
     uncertainty_notes: [
-      "Synthetic preview only: real CV evidence extraction and consent handling are pending #78.",
+      "Synthetic preview only: this data is local fixture output for UI testing, not a real CV analysis.",
       "Vacancy text does not explicitly separate mandatory from preferred requirements; marked unknown.",
     ],
   };

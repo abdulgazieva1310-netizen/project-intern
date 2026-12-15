@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
   apiWithSession,
   buildSyntheticPdf,
+  buildUnreadableSyntheticPdf,
   getE2EPassword,
   loadSeedManifest,
   registerVerifyAndSignInViaUi,
@@ -641,6 +642,277 @@ test.describe("Candidate journey and isolation (#31, #63)", () => {
       await publicContext.close();
       await candidateContext.close();
       await employerContext.close();
+    }
+  });
+
+  test("consented evidence-backed CV assessment, per-request consent, accurate scoring, unreadable CV, error recovery, and session isolation (#78)", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+    const password = getE2EPassword();
+    const attempt = uniqueTag(`${manifest.run_id}-cv78`);
+    const candidateAEmail = `cand-cv-a-${attempt}@${manifest.domain}`;
+    const candidateBEmail = `cand-cv-b-${attempt}@${manifest.domain}`;
+    const readableCvName = `evidence-cv-${attempt}.pdf`;
+    const scanCvName = `scan-only-${attempt}.pdf`;
+    const primaryVacancy = manifest.vacancies.primary;
+
+    const candidateAContext = await browser.newContext();
+    const candidateBContext = await browser.newContext();
+    let readableCvId = 0;
+    let scanCvId = 0;
+
+    try {
+      const page = await candidateAContext.newPage();
+
+      await test.step("1. Candidate A registers and uploads a readable PDF CV and an unreadable scan-only PDF CV", async () => {
+        await registerVerifyAndSignInViaUi(page, {
+          email: candidateAEmail,
+          password,
+          role: "candidate",
+        });
+
+        await page.goto("/candidate/profile");
+        await page.getByRole("tab", { name: /private cv vault/i }).click();
+
+        const upload1 = page.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/candidate/documents/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await page.locator("#cv-upload-input").setInputFiles({
+          name: readableCvName,
+          mimeType: "application/pdf",
+          buffer: buildSyntheticPdf(
+            [
+              `Email: private-cand-${attempt}@e2e.internradar.invalid`,
+              "Built backend APIs in Python and SQL.",
+              "Maintained reporting tools and wrote automated integration tests for the project.",
+              "No production experience with Django.",
+            ].join("\n"),
+          ),
+        });
+        readableCvId = ((await (await upload1).json()) as { id: number }).id;
+        expect(readableCvId).toBeGreaterThan(0);
+        await expect(page.getByText(readableCvName, { exact: true })).toBeVisible();
+
+        const upload2 = page.waitForResponse(
+          (res) =>
+            res.url().endsWith("/api/candidate/documents/") &&
+            res.request().method() === "POST" &&
+            res.status() === 201,
+        );
+        await page.locator("#cv-upload-input").setInputFiles({
+          name: scanCvName,
+          mimeType: "application/pdf",
+          buffer: buildUnreadableSyntheticPdf(),
+        });
+        scanCvId = ((await (await upload2).json()) as { id: number }).id;
+        expect(scanCvId).toBeGreaterThan(0);
+        await expect(page.getByText(scanCvName, { exact: true })).toBeVisible();
+      });
+
+      await test.step("2. Vacancy detail recovers from CV list outage, enforces explicit selection and per-request consent, and renders accurate evidence-backed scoring", async () => {
+        let failDocsOnce = true;
+        await page.route("**/api/candidate/documents/", async (route) => {
+          if (route.request().method() === "GET" && failDocsOnce) {
+            failDocsOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "CV list temporarily unavailable." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        await page.goto(`/vacancies/${primaryVacancy.id}`);
+        await expect(
+          page.getByRole("heading", { level: 1, name: primaryVacancy.title }),
+        ).toBeVisible();
+
+        const fitPanel = page.getByRole("complementary", { name: /fit assessment/i });
+        await expect(fitPanel.getByRole("alert")).toContainText(/cv list temporarily unavailable/i);
+        await expect(fitPanel.getByRole("button", { name: /check my fit/i })).toBeEnabled();
+        await expect(page.getByRole("link", { name: /apply with cv/i })).toBeVisible();
+
+        await page.unroute("**/api/candidate/documents/");
+        await fitPanel.getByRole("button", { name: /retry loading cvs/i }).click();
+
+        const cvSelect = fitPanel.getByLabel(/cv for this assessment/i);
+        await expect(cvSelect).toBeEnabled();
+        // With 2 CVs uploaded, candidate must pick explicitly (no silent default).
+        await expect(cvSelect).toHaveValue("");
+
+        const consentBox = fitPanel.getByLabel(
+          /i consent to analyze the selected cv for this request/i,
+        );
+        const assessBtn = fitPanel.getByRole("button", { name: /assess selected cv/i });
+        await expect(consentBox).toBeDisabled();
+        await expect(assessBtn).toBeDisabled();
+
+        // Select readable CV, confirm consent, then verify switching CVs resets consent.
+        await cvSelect.selectOption(String(readableCvId));
+        await expect(consentBox).toBeEnabled();
+        await expect(consentBox).not.toBeChecked();
+        await expect(assessBtn).toBeDisabled();
+
+        await consentBox.check();
+        await expect(assessBtn).toBeEnabled();
+        await cvSelect.selectOption(String(scanCvId));
+        await expect(consentBox).not.toBeChecked();
+        await expect(assessBtn).toBeDisabled();
+
+        // Re-select readable CV, consent, recover from a transient 503 via Retry, and inspect live response.
+        await cvSelect.selectOption(String(readableCvId));
+        await consentBox.check();
+
+        let failMatchOnce = true;
+        await page.route("**/api/candidate/vacancies/*/match/", async (route) => {
+          if (route.request().method() === "POST" && failMatchOnce) {
+            failMatchOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ detail: "CV storage is unavailable." }),
+            });
+            return;
+          }
+          await route.continue();
+        });
+
+        await assessBtn.click();
+        await expect(fitPanel.getByRole("alert")).toContainText(/cv storage is unavailable/i);
+        await expect(page.getByRole("link", { name: /apply with cv/i })).toBeVisible();
+        await expect(consentBox).not.toBeChecked();
+        await expect(assessBtn).toBeDisabled();
+        const retryBtn = fitPanel.getByRole("button", { name: "Retry", exact: true });
+        await expect(retryBtn).toHaveCount(0);
+
+        await page.unroute("**/api/candidate/vacancies/*/match/");
+        await consentBox.check();
+        const liveMatchResponsePromise = page.waitForResponse(
+          (res) =>
+            res.url().endsWith(`/api/candidate/vacancies/${primaryVacancy.id}/match/`) &&
+            res.request().method() === "POST" &&
+            res.status() === 200,
+        );
+        await retryBtn.click();
+        const liveMatchResponse = await liveMatchResponsePromise;
+        expect(liveMatchResponse.request().postDataJSON()).toEqual({
+          cv_document_id: readableCvId,
+          consent: true,
+        });
+
+        // Verify live backend deterministic fallback + accurate 2/3 (67%) denominator with uncertain Django.
+        await expect(fitPanel.getByText(/ai evidence review unavailable/i)).toBeVisible();
+        await expect(fitPanel.getByText(/67% supported/i)).toBeVisible();
+        await expect(fitPanel.getByText(/2 matched · 0 gaps · 1 uncertain/i)).toBeVisible();
+        await expect(fitPanel.getByText(`CV: ${readableCvName}`)).toBeVisible();
+        await expect(fitPanel.getByRole("list", { name: /matched skills/i })).toContainText(
+          "Python",
+        );
+        await expect(fitPanel.getByRole("list", { name: /matched skills/i })).toContainText("SQL");
+        await expect(fitPanel.getByRole("list", { name: /uncertain requirements/i })).toContainText(
+          "Django",
+        );
+        const evidenceList = fitPanel.getByRole("list", { name: /requirement evidence/i });
+        const pythonEvidence = evidenceList.getByRole("listitem").filter({
+          has: page.getByText("Required skill: Python", { exact: true }),
+        });
+        await expect(pythonEvidence.getByText("Matched", { exact: true })).toBeVisible();
+        await expect(pythonEvidence.getByText("Priority: Mandatory")).toBeVisible();
+        await expect(pythonEvidence.getByText("CV excerpt")).toBeVisible();
+        await expect(pythonEvidence.getByText("Python", { exact: true })).toHaveCount(2);
+        await expect(pythonEvidence.getByText("Vacancy excerpt")).toBeVisible();
+        await expect(evidenceList.getByText("Uncertain", { exact: true })).toBeVisible();
+        await expect(fitPanel.getByText("Uncertainty & limits", { exact: true })).toBeVisible();
+        await expect(fitPanel.getByText(/redacted locally before analysis/i)).toBeVisible();
+        await expect(fitPanel).not.toContainText(`private-cand-${attempt}@e2e.internradar.invalid`);
+        await expect(fitPanel.getByRole("status")).toHaveText(
+          "CV assessment ready: 2 of 3 requirements supported, 1 uncertain.",
+        );
+
+        const desktopViewport = page.viewportSize()!;
+        await page.setViewportSize({ width: 360, height: 640 });
+        await expect(evidenceList).toBeVisible();
+        expect(await evidenceList.getByRole("listitem").evaluateAll((items) =>
+          items.every((item) => item.scrollWidth <= item.clientWidth),
+        )).toBe(true);
+        expect(await page.evaluate(() =>
+          document.documentElement.scrollWidth <= window.innerWidth,
+        )).toBe(true);
+        await page.setViewportSize(desktopViewport);
+
+        // Per-request consent is consumed and reset; no Re-run button bypasses consent for CV mode.
+        await expect(consentBox).not.toBeChecked();
+        await expect(assessBtn).toBeDisabled();
+        await expect(fitPanel.getByRole("button", { name: /^re-run$/i })).toHaveCount(0);
+      });
+
+      await test.step("3. Candidate switches to unreadable scan-only CV (insufficient_evidence) and profile-skills mode without reloading", async () => {
+        const fitPanel = page.getByRole("complementary", { name: /fit assessment/i });
+        const cvSelect = fitPanel.getByLabel(/cv for this assessment/i);
+        const consentBox = fitPanel.getByLabel(
+          /i consent to analyze the selected cv for this request/i,
+        );
+        const assessBtn = fitPanel.getByRole("button", { name: /assess selected cv/i });
+
+        await cvSelect.selectOption(String(scanCvId));
+        await consentBox.check();
+        await assessBtn.click();
+
+        await expect(fitPanel.getByText("Insufficient evidence", { exact: true })).toBeVisible();
+        await expect(fitPanel.getByText(/0% supported|0% overlap/i)).toHaveCount(0);
+        await expect(
+          fitPanel.getByText(/insufficient evidence to mark any skills as matched/i),
+        ).toBeVisible();
+        await expect(consentBox).not.toBeChecked();
+        await expect(page.getByRole("link", { name: /apply with cv/i })).toBeVisible();
+
+        // Switch cleanly to profile-skills mode on the same page.
+        await fitPanel.getByRole("button", { name: /check my fit/i }).click();
+        await expect(fitPanel.getByRole("button", { name: /^re-run$/i })).toBeVisible();
+      });
+
+      await test.step("4. Signed-out visitors see no private results and Candidate B cannot assess Candidate A's CV", async () => {
+        const fitPanel = page.getByRole("complementary", { name: /fit assessment/i });
+        await fitPanel.getByLabel(/cv for this assessment/i).selectOption(String(readableCvId));
+        await fitPanel
+          .getByLabel(/i consent to analyze the selected cv for this request/i)
+          .check();
+        await fitPanel.getByRole("button", { name: /assess selected cv/i }).click();
+        await expect(fitPanel.getByText(`CV: ${readableCvName}`)).toBeVisible();
+
+        // The header returns to the landing page on sign-out. Revisit the vacancy as a guest.
+        await page.getByRole("button", { name: "Sign out", exact: true }).click();
+        await expect(page).toHaveURL("/");
+        await expect(page.getByText(`CV: ${readableCvName}`)).toHaveCount(0);
+        await page.goBack();
+        await expect(fitPanel.getByText(/illustrative preview/i)).toBeVisible();
+        await expect(fitPanel.getByText(`CV: ${readableCvName}`)).toHaveCount(0);
+        await expect(fitPanel.getByRole("list", { name: /requirement evidence/i })).toHaveCount(0);
+
+        // Different candidate attempting to assess Candidate A's CV ID gets 404.
+        const pageB = await candidateBContext.newPage();
+        await registerVerifyAndSignInViaUi(pageB, {
+          email: candidateBEmail,
+          password,
+          role: "candidate",
+        });
+        const foreignAssessResp = await apiWithSession(
+          candidateBContext,
+          "POST",
+          `/api/candidate/vacancies/${primaryVacancy.id}/match/`,
+          { cv_document_id: readableCvId, consent: true },
+        );
+        expect(foreignAssessResp.status()).toBe(404);
+      });
+    } finally {
+      await candidateAContext.close();
+      await candidateBContext.close();
     }
   });
 });
