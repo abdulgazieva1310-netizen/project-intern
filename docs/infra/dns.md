@@ -1,0 +1,59 @@
+# DNS for internradar.kz (#64)
+
+The domain is registered at PS.kz and its DNS stays there for now (the PS.kz
+name servers that came with the domain).
+
+## Hosting rule for .kz
+
+The rules for the .kz zone require the servers a .kz site runs on to be in
+Kazakhstan: the A records of the domain and every subdomain must point to Kazakh
+IP addresses. Hiding a foreign server behind a proxy is also a violation, and
+either one can get the domain suspended
+([nic.kz reminder](https://nic.kz/docs/domains/reminder-domain-violation-ru.pdf), item 6).
+Name servers and e-mail may be anywhere.
+
+That is why InternRadar runs in **Yandex Cloud, Kazakhstan region (zone kz1-a,
+Almaty)** and not on DigitalOcean, which has no region in Kazakhstan.
+
+## Records
+
+All names point at one static address, the k3s node's ingress IP from
+`terraform output public_ip` (the Terraform workflow prints the full list after
+`apply`).
+
+| Name | Type | Value | Serves |
+|---|---|---|---|
+| `internradar.kz` | A | ingress IP | prod web app |
+| `app.internradar.kz` | A | ingress IP | prod web app (same as above) |
+| `api.internradar.kz` | A | ingress IP | prod API |
+| `dev.internradar.kz` | A | ingress IP | dev web app |
+| `api.dev.internradar.kz` | A | ingress IP | dev API |
+| `obs.internradar.kz` | A | ingress IP | Grafana |
+| `internradar.kz` | CAA | `0 issue "letsencrypt.org"` | only Let's Encrypt may issue certificates |
+
+TTL 300 while we are setting up, 3600 once stable.
+
+The web hosts send `/api/` to the API on the same origin, so the browser never
+makes a cross-site request and the session and CSRF cookies stay first-party.
+`api.*` is for API clients (the Telegram bot, curl, the load tests).
+
+## How to enter them at PS.kz
+
+1. PS.kz → My domains → `internradar.kz` → DNS management (the zone editor).
+2. Add the six A records from the table with the IP from the workflow summary.
+   For `api.dev` the host field is `api.dev`.
+3. Add the CAA record if the editor offers the type.
+4. Check: `dig +short app.internradar.kz` returns the IP (minutes to an hour).
+5. Then run the Terraform workflow with `bootstrap`: cert-manager can only get
+   the certificates once the names resolve.
+
+If DNSSEC is switched on at the registrar, leave it as it is: we do not move the
+zone. (Moving the zone to another DNS provider with DNSSEC on is what usually
+breaks resolution for .kz domains.)
+
+## Checks once live
+
+- `curl -sI http://app.internradar.kz` → `308` to `https://`.
+- [SSL Labs](https://www.ssllabs.com/ssltest/analyze.html?d=app.internradar.kz):
+  target A or A+; save the result as `docs/infra/tls-proof.png` (#68).
+- Every host in the table answers over HTTPS with a Let's Encrypt certificate.
