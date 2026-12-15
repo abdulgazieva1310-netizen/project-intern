@@ -68,7 +68,9 @@ api:
   port: 8000
   workers: 3                # gunicorn workers per pod (WEB_CONCURRENCY)
   resources:
-    requests: { cpu: 250m, memory: 256Mi }
+    # Idle gunicorn uses ~250Mi (kubectl top, 15 Dec): the request sits above it
+    # so the 80% memory target does not keep the HPA at its maximum.
+    requests: { cpu: 250m, memory: 384Mi }
     limits: { cpu: "1", memory: 512Mi }
   autoscaling:
     enabled: true
