@@ -85,8 +85,132 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
       await page.getByRole("button", { name: "Close menu" }).click();
       await expect(menuBtn).toHaveAttribute("aria-expanded", "false");
       await expect(menuBtn).toBeFocused();
+
+      // Navigating via a drawer link closes the drawer without returning focus to Open menu
+      await menuBtn.click();
+      await page.locator("#mobile-nav-drawer").getByRole("link", { name: "For Employers" }).click();
+      await expect(page).toHaveURL(/\/employer$/);
+      await expect(page.getByRole("heading", { level: 1, name: /employer workspace/i })).toBeVisible();
+      await expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator("#mobile-nav-drawer")).not.toHaveAttribute("open", "");
+      await expect(menuBtn).not.toBeFocused();
     } finally {
       await context.close();
     }
+  });
+
+  test("narrow mobile reflow (320px/360px), search-dock keyboard focus outlines, and coarse touch targets (#27)", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+
+    await test.step("1. Narrow mobile viewports (320px and 360px) have zero horizontal overflow", async () => {
+      for (const width of [320, 360]) {
+        const context = await browser.newContext({ viewport: { width, height: 640 }, hasTouch: true });
+        try {
+          const page = await context.newPage();
+          await page.goto("/");
+          await expect(page.getByText(manifest.vacancies.primary.title)).toBeVisible();
+
+          const overflow = await page.evaluate(() => ({
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+          }));
+          expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+          const menuBox = await page.getByRole("button", { name: "Open menu" }).boundingBox();
+          expect(menuBox).not.toBeNull();
+          expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width + 0.5);
+        } finally {
+          await context.close();
+        }
+      }
+    });
+
+    await test.step("2. Hero search-dock inputs and selects show visible keyboard focus outlines", async () => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const page = await context.newPage();
+        await page.goto("/");
+        await expect(page.locator("#hero-q")).toBeVisible();
+
+        // Focus the search dock via keyboard Tab traversal so :focus-visible matches.
+        await page.locator("#hero-q").focus();
+        await page.keyboard.press("Tab"); // -> Search vacancies button
+        await page.keyboard.press("Shift+Tab"); // -> #hero-q via keyboard
+
+        for (const selector of ["#hero-q", "#hero-opportunity", "#hero-work-format"]) {
+          if (selector === "#hero-opportunity") {
+            await page.keyboard.press("Tab"); // button
+            await page.keyboard.press("Tab"); // #hero-opportunity
+          } else if (selector === "#hero-work-format") {
+            await page.keyboard.press("Tab"); // #hero-work-format
+          }
+          await expect(page.locator(selector)).toBeFocused();
+          const outline = await page.locator(selector).evaluate((el) => {
+            const style = getComputedStyle(el);
+            return {
+              style: style.outlineStyle,
+              width: Number.parseFloat(style.outlineWidth),
+            };
+          });
+          expect(outline.style).toBe("solid");
+          expect(outline.width).toBeGreaterThanOrEqual(2);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+
+    await test.step("3. Coarse-pointer mobile controls meet the 44x44px minimum touch target", async () => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        const page = await context.newPage();
+        await page.goto("/");
+        await expect(page.getByText(manifest.vacancies.primary.title)).toBeVisible();
+
+        const targets = await page.evaluate(() => {
+          const selectors = [
+            ".mobile-actions a",
+            ".mobile-actions button",
+            ".search-dock-input",
+            ".search-dock-select",
+            ".search-dock-submit",
+            ".quick-chip",
+            ".hero-employer-link",
+            ".section-link",
+            ".vacancy-title-link",
+            ".vacancy-company-link",
+            ".vacancy-view-link",
+            ".footer-links a",
+          ];
+          return selectors.flatMap((sel) =>
+            Array.from(document.querySelectorAll(sel)).map((el) => {
+              const rect = el.getBoundingClientRect();
+              return {
+                sel,
+                text: (el.getAttribute("aria-label") || el.textContent || el.id || "").trim().slice(0, 32),
+                width: Math.round(rect.width),
+                height: Math.round(rect.height),
+              };
+            }),
+          );
+        });
+
+        expect(targets.length).toBeGreaterThan(0);
+        for (const target of targets) {
+          expect(
+            target.height,
+            `${target.sel} (${target.text}) height should be >= 44px`,
+          ).toBeGreaterThanOrEqual(44);
+          expect(
+            target.width,
+            `${target.sel} (${target.text}) width should be >= 44px`,
+          ).toBeGreaterThanOrEqual(44);
+        }
+      } finally {
+        await context.close();
+      }
+    });
   });
 });

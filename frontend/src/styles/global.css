@@ -10,6 +10,7 @@ html {
   line-height: 1.5;
   background-color: var(--bg);
   color: var(--text-primary);
+  scroll-padding-top: 84px;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
@@ -119,9 +120,10 @@ a:hover {
 
 .header-inner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
   min-block-size: 68px;
 }
 
@@ -217,6 +219,37 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (max-width: 399px) {
+  .site-header .container {
+    padding-inline: var(--space-3);
+  }
+
+  .header-inner {
+    gap: var(--space-2);
+  }
+
+  .brand-link {
+    gap: 6px;
+    font-size: 0.9375rem;
+    padding-inline: 0;
+  }
+
+  .brand-link .brand-svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .mobile-actions {
+    gap: 6px;
+  }
+
+  .mobile-actions .btn-sm {
+    padding-inline: 10px;
+    gap: 5px;
+    font-size: 0.8125rem;
+  }
 }
 
 @media (min-width: 920px) {
@@ -1060,6 +1093,8 @@ h2 {
   width: 100%;
   min-width: 0;
   border: 0;
+  border-radius: var(--radius-sm);
+  padding-inline: var(--space-2);
   background: transparent;
   color: var(--text-primary);
   font-size: max(1rem, 1em);
@@ -1069,7 +1104,8 @@ h2 {
 
 .search-dock-input:focus-visible,
 .search-dock-select:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .search-dock-submit {
@@ -1129,13 +1165,14 @@ h2 {
   width: 100%;
   min-width: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background-color: transparent;
   background-image: var(--select-chevron);
   background-repeat: no-repeat;
-  background-position: right 4px center;
+  background-position: right 6px center;
   background-size: 16px 16px;
   appearance: none;
-  padding-inline-end: 26px;
+  padding-inline: var(--space-2) 28px;
   color: var(--text-primary);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -2660,6 +2697,40 @@ h2 {
 
 .data-table tbody tr:last-child td {
   border-bottom: 0;
+}
+
+/* Coarse-pointer touch target sizing (>= 44x44px per docs/product/design-review.md) */
+@media (pointer: coarse) {
+  .search-dock-input,
+  .search-dock-select,
+  .quick-chip,
+  .hero-employer-link,
+  .section-link,
+  .vacancy-title-link,
+  .vacancy-company-link,
+  .vacancy-view-link,
+  .footer-links a {
+    min-block-size: 44px;
+  }
+
+  .quick-chip {
+    min-inline-size: 44px;
+    padding: 8px 14px;
+  }
+
+  .hero-employer-link,
+  .section-link,
+  .vacancy-title-link,
+  .vacancy-company-link,
+  .vacancy-view-link,
+  .footer-links a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .footer-links {
+    gap: var(--space-1) var(--space-5);
+  }
 }
 
 /* Forced Colors Mode (Windows High Contrast) support per Modern Web Guidance */
