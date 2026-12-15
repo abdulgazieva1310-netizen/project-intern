@@ -20,6 +20,12 @@ export interface SeedManifest {
   readonly vacancies: {
     readonly primary: { readonly id: number; readonly title: string };
     readonly secondary: { readonly id: number; readonly title: string };
+    readonly ats_external: {
+      readonly id: number;
+      readonly title: string;
+      readonly source_name: string;
+      readonly source_url: string;
+    };
   };
 }
 

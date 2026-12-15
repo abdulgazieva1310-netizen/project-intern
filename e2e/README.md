@@ -6,15 +6,18 @@ under `@e2e.internradar.invalid`.
 
 ## What is covered
 
-- `tests/01-candidate-journey.spec.ts` (**#31**, **#63**, **#40**): candidate registration,
+- `tests/01-candidate-journey.spec.ts` (**#31**, **#58**, **#60**, **#63**, **#40**): candidate registration,
   real email verification link confirmation, sign-in, profile skills, private PDF CV upload
   (including invalid-file rejection and protected attached-CV deletion `409`), search loading,
   empty, and error/retry states with retained inputs, fit assessment transparency notice,
   loading/busy state & error recovery, CV upload and application submission error/CSRF/expired-session
   recovery retaining portfolio links, in-flight duplicate-submission prevention, direct reload on
   `/candidate/applications`, duplicate-application `409`, `/notifications` UI error/retry & read/unread
-  controls, sign-out and password-reset link flow, and cross-candidate isolation for applications,
-  CV downloads, and notification read/write isolation (`404`).
+  controls, sign-out and password-reset link flow, cross-candidate isolation for applications,
+  CV downloads, and notification read/write isolation (`404`), plus favorites state hydration across
+  reloads with retryable save/remove error handling and synthetic offline ATS discovery-only listing
+  verification (source attribution badge, external CTA without direct apply, blocked `?apply=` route,
+  and backend `400`/`409` guards with `ATS_IMPORT_ENABLED` off).
 - `tests/02-employer-admin-journey.spec.ts` (**#32**, **#63**, **#40**): employer registration,
   company onboarding, unverified publish gating, domain verification retry retaining input,
   administrator approval, all three contextual employer entry states (post-first, vacancies-first
@@ -25,9 +28,13 @@ under `@e2e.internradar.invalid`.
   boundaries with explicit timezone rendering, candidate accept, repeated response `409`, employer
   cancellation, follow-up interview decline, recipient-scoped `/notifications` UI & read/unread
   filters, and cross-employer (`403`/`404`) + cross-role authorization checks.
-- `tests/03-responsive-states-a11y.spec.ts` (**#63**, **#40**): landing hierarchy, theme toggle,
-  retained sign-in input and password visibility toggle, direct SPA reloads, and mobile
-  expandable navigation keyboard open/close with focus return.
+- `tests/03-responsive-states-a11y.spec.ts` (**#27**, **#58**, **#63**, **#40**): landing hierarchy,
+  theme toggle, retained sign-in input and password visibility toggle, direct SPA reloads, mobile
+  expandable navigation keyboard open/close with focus return, narrow mobile reflow (`320px`/`360px`)
+  and coarse-pointer `>= 44px` touch targets, plus authenticated workspace accessibility checks across
+  `/candidate/profile`, `/candidate/applications`, `/notifications`, `/employer`, and `/admin`
+  (landmarks, heading hierarchy, roving-tabindex keyboard tablist & linked `tabpanel`, semantic `<dl>`
+  and `<table>` captions/`scope="col"`, and 360px workspace reflow).
 
 Each journey registers fresh per-attempt `@e2e.internradar.invalid` accounts so tests are
 order-independent and safe under Playwright retries.

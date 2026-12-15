@@ -8,7 +8,9 @@ import {
   ErrorBanner,
   LoadingState,
   StatusBadge,
+  WorkspaceTabList,
   useDocumentTitle,
+  workspaceTabId,
 } from "../components/ui.tsx";
 import { useAuth } from "../context/AuthContext.tsx";
 import { formatDateTimeLocal } from "../services/candidateService.ts";
@@ -134,48 +136,43 @@ function NotificationsContent() {
         </div>
       </header>
 
-      <div className="workspace-tabs" role="tablist" aria-label="Notification filters">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === "all"}
-          className={`workspace-tab${filter === "all" ? " is-active" : ""}`}
-          onClick={() => setFilter("all")}
-        >
-          All{filter === "all" && !loading ? ` (${count})` : ""}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === "unread"}
-          className={`workspace-tab${filter === "unread" ? " is-active" : ""}`}
-          onClick={() => setFilter("unread")}
-        >
-          Unread
-          {filter === "all" && unreadVisibleCount > 0 ? (
-            <span className="tab-pill-count tabular-nums">
-              {unreadVisibleCount}
-              {next ? "+" : ""}
-            </span>
-          ) : filter === "unread" && !loading ? (
-            ` (${count})`
-          ) : null}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filter === "read"}
-          className={`workspace-tab${filter === "read" ? " is-active" : ""}`}
-          onClick={() => setFilter("read")}
-        >
-          Read{filter === "read" && !loading ? ` (${count})` : ""}
-        </button>
-      </div>
+      <WorkspaceTabList<NotificationFilter>
+        idPrefix="notifications"
+        ariaLabel="Notification filters"
+        activeTab={filter}
+        onSelect={setFilter}
+        activationMode="manual"
+        tabs={[
+          { id: "all", label: `All${filter === "all" && !loading ? ` (${count})` : ""}` },
+          {
+            id: "unread",
+            label: (
+              <>
+                <span>Unread</span>
+                {filter === "all" && unreadVisibleCount > 0 ? (
+                  <span className="tab-pill-count tabular-nums">
+                    {unreadVisibleCount}
+                    {next ? "+" : ""}
+                  </span>
+                ) : filter === "unread" && !loading ? (
+                  ` (${count})`
+                ) : null}
+              </>
+            ),
+          },
+          { id: "read", label: `Read${filter === "read" && !loading ? ` (${count})` : ""}` },
+        ]}
+      />
 
       <div className="visually-hidden" role="status" aria-live="polite">
         {announcement}
       </div>
 
+      <div
+        role="tabpanel"
+        aria-labelledby={workspaceTabId("notifications", filter)}
+        className="form-stack"
+      >
       {actionError && (
         <ErrorBanner
           title="Could not update notification"
@@ -298,6 +295,7 @@ function NotificationsContent() {
           />
         </section>
       )}
+      </div>
     </div>
   );
 }

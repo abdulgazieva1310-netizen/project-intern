@@ -11,7 +11,7 @@ import type {
 export interface AdminDashboardSummary {
   readonly users: number;
   readonly employers: number;
-  readonly vacancies: Record<VacancyModerationStatus, number>;
+  readonly vacancies: Partial<Record<VacancyModerationStatus, number>>;
   readonly applications: Record<string, number>;
 }
 

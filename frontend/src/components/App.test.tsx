@@ -199,26 +199,30 @@ describe("InternRadar Milestone 1 UI flows", () => {
       user: { id: 9, email: "alice@example.kz", role: "candidate" },
     };
 
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(jsonResponse(SAMPLE_VACANCY_DETAIL))
+    let matchCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/vacancies/11/") return jsonResponse(SAMPLE_VACANCY_DETAIL);
       // CV selection loads independently; this test exercises profile-skills mode.
-      .mockResolvedValueOnce(jsonResponse([]))
-      // First assessment click fails -> verify non-blocking unavailable state
-      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
-      .mockResolvedValueOnce(jsonResponse({ detail: "Service unavailable." }, 503))
-      // Retry succeeds -> verify matched skills & gaps
-      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-2" }))
-      .mockResolvedValueOnce(
-        jsonResponse({
+      if (url === "/api/candidate/documents/") return jsonResponse([]);
+      if (url === "/api/candidate/favorites/") return jsonResponse({ count: 0, results: [] });
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: `csrf-${matchCalls + 1}` });
+      if (url === "/api/candidate/vacancies/11/match/") {
+        matchCalls += 1;
+        if (matchCalls === 1) {
+          return jsonResponse({ detail: "Service unavailable." }, 503);
+        }
+        return jsonResponse({
           match_level: "moderate",
           matched_skills: ["Python"],
           skill_gaps: ["Django"],
           explanation: "Your listed skills match 1 of 2 requirements; 1 listed skill gaps remain.",
           source: "rule_based",
           notice: "This skills comparison is advisory and is not a hiring prediction.",
-        }),
-      );
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
 
     renderApp(["/vacancies/11"], candidateSession);
 
@@ -240,7 +244,83 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(
       within(screen.getByRole("list", { name: /gaps to review/i })).getByText("Django"),
     ).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(6);
+    expect(matchCalls).toBe(2);
+  });
+
+  it("hydrates saved bookmark state on vacancy detail and surfaces retryable bookmark errors", async () => {
+    const candidateSession: SessionState = {
+      authenticated: true,
+      user: { id: 9, email: "alice@example.kz", role: "candidate" },
+    };
+
+    let favGetCount = 0;
+    let favDeleteCount = 0;
+    let favPostCount = 0;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/vacancies/11/") return jsonResponse(SAMPLE_VACANCY_DETAIL);
+      if (url === "/api/candidate/documents/") return jsonResponse([]);
+      if (url === "/api/candidate/favorites/" && (!init?.method || init.method === "GET")) {
+        favGetCount += 1;
+        if (favGetCount === 1) {
+          return jsonResponse({ detail: "Favorites temporarily unavailable." }, 503);
+        }
+        return jsonResponse({
+          count: 1,
+          results: [{ created_at: "2026-12-10T10:00:00Z", vacancy: SAMPLE_VACANCY_SUMMARY }],
+        });
+      }
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-fav" });
+      if (url === "/api/candidate/favorites/11/" && init?.method === "DELETE") {
+        favDeleteCount += 1;
+        if (favDeleteCount === 1) {
+          return jsonResponse({ detail: "Could not reach favorites service." }, 503);
+        }
+        return new Response(null, { status: 204 });
+      }
+      if (url === "/api/candidate/favorites/" && init?.method === "POST") {
+        favPostCount += 1;
+        if (favPostCount === 1) {
+          return jsonResponse({ detail: "Save failed temporarily." }, 503);
+        }
+        return jsonResponse(
+          { created_at: "2026-12-10T10:05:00Z", vacancy: SAMPLE_VACANCY_SUMMARY },
+          201,
+        );
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderApp(["/vacancies/11"], candidateSession);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Backend Python Intern" }),
+    ).toBeInTheDocument();
+    // Initial hydration error is visible and non-blocking with Retry
+    expect(await screen.findByRole("alert")).toHaveTextContent(/favorites temporarily unavailable/i);
+    expect(screen.getByRole("link", { name: /apply with cv/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const savedBtn = await screen.findByRole("button", { name: /saved: backend python intern/i });
+    expect(savedBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Remove failure surfaces alert + Retry and succeeds on retry
+    fireEvent.click(savedBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not reach favorites service/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const saveBtn = await screen.findByRole("button", { name: /save: backend python intern/i });
+    expect(saveBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Re-save failure surfaces alert + Retry and succeeds on retry
+    fireEvent.click(saveBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/save failed temporarily/i);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /saved: backend python intern/i }),
+      ).toHaveAttribute("aria-pressed", "true");
+    });
   });
 
   it("preserves sign-in input on error and supports Show/Hide password toggle", async () => {

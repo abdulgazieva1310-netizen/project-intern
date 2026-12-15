@@ -1,9 +1,13 @@
 import { apiRequest, buildApiUrl } from "./httpClient.ts";
 import type {
+  CompanyApprovalStatus,
+  CompanyVerificationStatus,
+  EmployerMembershipRole,
   EmploymentType,
   EnglishRequirement,
   OpportunityType,
   PaginatedResponse,
+  VacancyStatus,
   WorkFormat,
 } from "./apiTypes.ts";
 import type {
@@ -12,14 +16,13 @@ import type {
   InterviewItem,
 } from "./candidateService.ts";
 
-export type CompanyVerificationStatus = "unverified" | "pending" | "verified" | "rejected";
-export type CompanyApprovalStatus = "pending" | "approved" | "rejected";
-export type VacancyModerationStatus =
-  | "draft"
-  | "pending_review"
-  | "approved"
-  | "rejected"
-  | "expired";
+export type {
+  CompanyApprovalStatus,
+  CompanyVerificationStatus,
+  EmployerMembershipRole,
+  VacancyStatus,
+};
+export type VacancyModerationStatus = VacancyStatus;
 
 export interface EmployerCompany {
   readonly id: number;
@@ -30,7 +33,7 @@ export interface EmployerCompany {
   readonly headquarters_city: string;
   readonly headquarters_country: string;
   readonly locations: readonly { readonly city: string; readonly country: string }[];
-  readonly membership_role: "owner" | "admin" | "recruiter";
+  readonly membership_role: EmployerMembershipRole;
   readonly can_manage: boolean;
   readonly verification_status: CompanyVerificationStatus;
   readonly approval_status: CompanyApprovalStatus;
@@ -297,6 +300,8 @@ export function formatVacancyStatus(status: VacancyModerationStatus): string {
       return "Approved";
     case "rejected":
       return "Changes requested";
+    case "closed":
+      return "Closed";
     case "expired":
       return "Expired";
   }

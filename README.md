@@ -1,12 +1,13 @@
 # InternRadar
 
 InternRadar is an opportunity platform for students and recent graduates. This
-repository contains the Django REST API; the browser client is maintained
-separately.
+repository contains the Django REST API (`config/`, `domain/`), the React + Vite
+browser client (`frontend/`), and the Playwright end-to-end suite (`e2e/`).
 
 ## Requirements
 
 - Python 3.10 or newer and [uv](https://docs.astral.sh/uv/)
+- Node.js 24 and npm (for `frontend/` and `e2e/`)
 - Docker Engine with the Compose v2 plugin
 
 ## Configure local services
@@ -66,10 +67,24 @@ and returns `{"status":"ok"}`.
 
 ## Client and deployment
 
-The client is maintained separately from this repository. Configure its public
-API base URL to the Django API origin; provider credentials stay on the server.
-See [deployment and recovery guidance](./_docs/operations.md) before deploying
-an environment or planning a restore.
+The React + TypeScript browser client lives in [`frontend/`](./frontend/README.md)
+and talks to the Django API over `/api/...` using HTTP-only session cookies and
+CSRF tokens. In local development, Vite proxies `/api` to `http://127.0.0.1:8000`
+when `VITE_API_BASE_URL` is left empty.
+
+```sh
+cd frontend
+npm ci
+npm test        # Vitest unit & component suite
+npm run build   # checks generated OpenAPI types, typechecks, and writes frontend/dist
+npm run dev     # local dev server on http://127.0.0.1:5173
+```
+
+See [`frontend/README.md`](./frontend/README.md) for local SQLite setup, generated
+OpenAPI type commands (`npm run generate:api-types` / `npm run check:api-types`),
+and same-origin vs. cross-origin deployment guidance, and see
+[deployment and recovery guidance](./_docs/operations.md) before deploying an
+environment or planning a restore. Provider credentials always stay on the server.
 
 The [public vacancy search contract](./_docs/public-vacancy-search.md)
 documents the backend filter parameters (basic filters are in the MVP; advanced

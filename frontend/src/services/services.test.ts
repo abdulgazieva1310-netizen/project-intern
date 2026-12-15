@@ -11,15 +11,24 @@ import {
   setNotificationReadState,
 } from "./notificationService.ts";
 import {
+  APPLICATION_STATUS_VALUES,
+  COMPANY_APPROVAL_STATUS_VALUES,
+  COMPANY_VERIFICATION_STATUS_VALUES,
+  ENGLISH_REQUIREMENT_VALUES,
+  INTERVIEW_RESPONSE_STATUS_VALUES,
+  NOTIFICATION_EVENT_TYPE_VALUES,
   OPENAPI_CONTRACT_VERSION,
+  VACANCY_STATUS_VALUES,
   WORK_FORMAT_VALUES,
 } from "./openapi.generated.ts";
+import type { OpenApiPathMethods } from "./openapi.generated.ts";
 import {
   buildPublicVacancySearchParams,
   formatDeadlineDate,
   formatSalary,
   formatWorkFormat,
   loadPublicVacancies,
+  safeExternalHttpUrl,
 } from "./vacancyService.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -30,10 +39,48 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("OpenAPI generated contract & service layer", () => {
-  it("exports reconciled OpenAPI 3.1 work_format enum including on_site", () => {
+  it("exports reconciled OpenAPI 3.1 enums and complete frontend route methods", () => {
     expect(OPENAPI_CONTRACT_VERSION).toBe("3.1.0");
     expect(WORK_FORMAT_VALUES).toEqual(["remote", "hybrid", "on_site"]);
+    expect(ENGLISH_REQUIREMENT_VALUES).toEqual(["none", "basic", "intermediate", "advanced", "fluent"]);
+    expect(APPLICATION_STATUS_VALUES).toEqual([
+      "applied",
+      "under_review",
+      "interview",
+      "rejected",
+      "accepted",
+    ]);
+    expect(VACANCY_STATUS_VALUES).toContain("closed");
+    expect(COMPANY_VERIFICATION_STATUS_VALUES).toEqual([
+      "unverified",
+      "pending",
+      "verified",
+      "rejected",
+    ]);
+    expect(COMPANY_APPROVAL_STATUS_VALUES).toEqual(["pending", "approved", "rejected"]);
+    expect(INTERVIEW_RESPONSE_STATUS_VALUES).toEqual(["pending", "accepted", "declined"]);
+    expect(NOTIFICATION_EVENT_TYPE_VALUES).toContain("interview_invitation");
     expect(formatWorkFormat("on_site")).toBe("On-site");
+
+    // Compile-time check that key frontend-consumed routes and methods are in the generated contract.
+    const verifiedMethods: {
+      favorites: OpenApiPathMethods["/api/candidate/favorites/"];
+      favoriteDelete: OpenApiPathMethods["/api/candidate/favorites/{vacancy_id}/"];
+      notifications: OpenApiPathMethods["/api/notifications/"];
+      notificationPatch: OpenApiPathMethods["/api/notifications/{notification_id}/"];
+      employerCompanies: OpenApiPathMethods["/api/employer/companies/"];
+      employerVacancies: OpenApiPathMethods["/api/employer/companies/{company_id}/vacancies/"];
+      adminApprove: OpenApiPathMethods["/api/admin/vacancies/{vacancy_id}/approve/"];
+    } = {
+      favorites: "POST",
+      favoriteDelete: "DELETE",
+      notifications: "GET",
+      notificationPatch: "PATCH",
+      employerCompanies: "POST",
+      employerVacancies: "POST",
+      adminApprove: "POST",
+    };
+    expect(verifiedMethods.favorites).toBe("POST");
   });
 
   it("serializes basic MVP vacancy filters cleanly", async () => {
@@ -190,6 +237,16 @@ describe("OpenAPI generated contract & service layer", () => {
       expect(error).toBeInstanceOf(ApiError);
       expect((error as ApiError).isRateLimited).toBe(true);
     }
+  });
+
+  it("validates external ATS source URLs and rejects unsafe or malformed values", () => {
+    expect(safeExternalHttpUrl("https://job-boards.greenhouse.io/acme/jobs/123")).toBe(
+      "https://job-boards.greenhouse.io/acme/jobs/123",
+    );
+    expect(safeExternalHttpUrl("javascript:alert(1)")).toBeNull();
+    expect(safeExternalHttpUrl("https://")).toBeNull();
+    expect(safeExternalHttpUrl("")).toBeNull();
+    expect(safeExternalHttpUrl(undefined)).toBeNull();
   });
 
   it("formats salary ranges and natural deadline dates cleanly", () => {

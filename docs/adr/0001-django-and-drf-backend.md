@@ -6,7 +6,7 @@
 
 ## Context
 
-InternRadar connects candidates, employers, and administrators across relational workflows (accounts, company verification, vacancy moderation, CV applications, status history, internal interviews, and notifications). The frontend browser client is developed separately without Lovable (#58, #27), so the backend must expose a clean, documented, server-enforced REST API while staying small enough for a four-person student team to build, test, and deploy cleanly.
+InternRadar connects candidates, employers, and administrators across relational workflows (accounts, company verification, vacancy moderation, CV applications, status history, internal interviews, and notifications). The browser client is developed without Lovable (#58, #27 — later brought in-repository under `frontend/`), so the backend must expose a clean, documented, server-enforced REST API while staying small enough for a four-person student team to build, test, and deploy cleanly.
 
 ## Decision
 
@@ -26,4 +26,4 @@ Build the backend as a **modular monolith** using **Python 3.13+**, **Django 5.2
 ## Consequences
 
 - **Positive:** Fast iteration with mature ORM migrations (`makemigrations --check`), built-in security middleware, strong Python ecosystem for document parsing and AI integration, and straightforward CI testing (`manage.py test`).
-- **Negative / Trade-offs:** Frontend and backend use different languages and repositories, requiring disciplined OpenAPI contract alignment (`config/api_schema.py`, `openapi.yaml`, tracked in #79).
+- **Negative / Trade-offs:** Frontend (`frontend/`, TypeScript/React) and backend (Python/Django) use different languages, requiring disciplined OpenAPI contract alignment (`config/api_schema.py`, `openapi.yaml`, and generated `frontend/src/services/openapi.generated.ts`, reconciled in #79 and #58).
