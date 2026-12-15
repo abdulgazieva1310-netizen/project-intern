@@ -24,6 +24,7 @@ All names point at one static address, the k3s node's ingress IP from
 | Name | Type | Value | Serves |
 |---|---|---|---|
 | `internradar.kz` | A | ingress IP | prod web app |
+| `www.internradar.kz` | CNAME | `internradar.kz.` | prod web app (PS.kz adds it with the zone) |
 | `app.internradar.kz` | A | ingress IP | prod web app (same as above) |
 | `api.internradar.kz` | A | ingress IP | prod API |
 | `dev.internradar.kz` | A | ingress IP | dev web app |
@@ -31,7 +32,9 @@ All names point at one static address, the k3s node's ingress IP from
 | `obs.internradar.kz` | A | ingress IP | Grafana |
 | `internradar.kz` | CAA | `0 issue "letsencrypt.org"` | only Let's Encrypt may issue certificates |
 
-TTL 300 while we are setting up, 3600 once stable.
+TTL 300 while we are setting up, 3600 once stable. PS.kz also creates `mail`, `MX`
+and an SPF `TXT` record with the zone; we send mail through Resend, so they are
+unused but harmless.
 
 The web hosts send `/api/` to the API on the same origin, so the browser never
 makes a cross-site request and the session and CSRF cookies stay first-party.
