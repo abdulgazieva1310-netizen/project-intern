@@ -644,4 +644,154 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Notifications" })).toBeInTheDocument();
     expect(screen.getByText(/sign in to view your recipient-scoped/i)).toBeInTheDocument();
   });
+
+  it("handles saved bookmark removal error with Retry on candidate profile Saved tab", async () => {
+    let deleteAttempts = 0;
+    const savedVacancy = {
+      id: 11,
+      title: "Backend Python Intern",
+      opportunity_type: "internship",
+      experience_required: false,
+      salary_min: "220000",
+      salary_max: "300000",
+      salary_currency: "KZT",
+      city: "Almaty",
+      country: "Kazakhstan",
+      work_format: "on_site",
+      employment_type: "part_time",
+      application_deadline: "2027-01-04",
+      english_requirement: "intermediate",
+      position_count: 2,
+      company: { id: 1, name: "Steppe Digital" },
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/candidate/profile/") {
+        return jsonResponse({
+          first_name: "Amina",
+          last_name: "Nurlan",
+          headline: "",
+          biography: "",
+          city: "",
+          country: "",
+          skills: [],
+          education: [],
+          experience: [],
+          links: [],
+          visible_to_employers: false,
+          employer_visible_sections: [],
+        });
+      }
+      if (url === "/api/candidate/documents/") return jsonResponse([]);
+      if (url === "/api/candidate/favorites/") {
+        return jsonResponse({
+          count: 1,
+          results: [{ created_at: "2026-12-10T10:00:00Z", vacancy: savedVacancy }],
+        });
+      }
+      if (url === "/api/candidate/saved-searches/") return jsonResponse({ count: 0, results: [] });
+      if (url === "/api/auth/csrf/") return jsonResponse({ csrfToken: "csrf-saved" });
+      if (url === "/api/candidate/favorites/11/" && init?.method === "DELETE") {
+        deleteAttempts += 1;
+        if (deleteAttempts === 1) {
+          return jsonResponse({ detail: "Temporary bookmark removal error." }, 503);
+        }
+        return new Response(null, { status: 204 });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/candidate/profile"], {
+      authenticated: true,
+      user: { id: 9, email: "amina@example.kz", role: "candidate" },
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /candidate profile & cvs/i }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /saved \(1\)/i }));
+    expect(await screen.findByText("Backend Python Intern")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /remove bookmark: backend python intern/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary bookmark removal error/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/no saved vacancies yet/i)).toBeInTheDocument();
+  });
+
+  it("supports keyboard tab navigation, roving tabindex, linked tabpanels, and semantic tables across workspaces", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/admin/dashboard/summary/") {
+        return jsonResponse({
+          users: 4,
+          employers: 1,
+          vacancies: { draft: 0, pending_review: 0, approved: 1, rejected: 0, closed: 0, expired: 0 },
+          applications: { applied: 1 },
+        });
+      }
+      if (url === "/api/admin/vacancies/pending/") return jsonResponse([]);
+      if (url === "/api/admin/employer-verifications/") return jsonResponse([]);
+      if (url === "/api/admin/dashboard/employers/") {
+        return jsonResponse({
+          count: 1,
+          page: 1,
+          page_size: 20,
+          next: null,
+          previous: null,
+          results: [
+            {
+              id: 1,
+              name: "Steppe Digital",
+              verification_status: "verified",
+              approval_status: "approved",
+              active_member_count: 2,
+              created_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+        });
+      }
+      if (url.startsWith("/api/admin/dashboard/")) {
+        return jsonResponse({ count: 0, page: 1, page_size: 20, next: null, previous: null, results: [] });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/admin"], {
+      authenticated: true,
+      user: { id: 1, email: "admin@internradar.kz", role: "administrator" },
+    });
+
+    const vacTab = await screen.findByRole("tab", { name: /pending vacancies/i });
+    const verTab = screen.getByRole("tab", { name: /employer verifications/i });
+    const dirTab = screen.getByRole("tab", { name: /platform directory/i });
+
+    expect(vacTab).toHaveAttribute("tabindex", "0");
+    expect(verTab).toHaveAttribute("tabindex", "-1");
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", vacTab.id);
+
+    vacTab.focus();
+    fireEvent.keyDown(vacTab, { key: "ArrowRight" });
+    expect(verTab).toHaveAttribute("aria-selected", "true");
+    expect(verTab).toHaveAttribute("tabindex", "0");
+    expect(document.activeElement).toBe(verTab);
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", verTab.id);
+
+    fireEvent.keyDown(verTab, { key: "End" });
+    expect(dirTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(dirTab);
+
+    const tables = screen.getAllByRole("table");
+    expect(tables).toHaveLength(3);
+    for (const table of tables) {
+      expect(table.querySelector("caption")).not.toBeNull();
+      const headers = Array.from(table.querySelectorAll("th"));
+      expect(headers.length).toBeGreaterThan(0);
+      for (const th of headers) {
+        expect(th).toHaveAttribute("scope", "col");
+      }
+    }
+  });
 });

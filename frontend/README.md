@@ -1,4 +1,4 @@
-﻿# InternRadar browser client
+# InternRadar browser client
 
 Run commands from the repository root unless shown otherwise. Use Node 24 and npm.
 The client reads the repository OpenAPI file during the build. Keep the root checkout available.
@@ -55,9 +55,10 @@ npm test
 npm run build
 ```
 
-After an agreed contract change, run `npm run generate:api-types` from frontend
-and review the generated diff. Some employer routes are implemented in Django
-but absent from OpenAPI. Check these against config/urls.py and the domain views.
+After an agreed contract change in `config/api_schema.py`, export `openapi.yaml`
+(`uv run python manage.py export_openapi`), run `npm run generate:api-types` from
+`frontend/`, and review the generated diff. All routed `/api/` endpoints in
+`config/urls.py` are covered in `openapi.yaml` and verified against route drift.
 
 Serve dist at the HTTPS site root. Route /api/ to Django before applying the
 index.html fallback for browser navigation. Preserve the original host, HTTPS

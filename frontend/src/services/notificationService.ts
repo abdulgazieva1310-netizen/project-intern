@@ -1,25 +1,14 @@
-import type { PaginatedResponse, UserRole } from "./apiTypes.ts";
+import type {
+  NotificationEventType,
+  NotificationItem,
+  PaginatedResponse,
+  UserRole,
+} from "./apiTypes.ts";
 import { apiRequest } from "./httpClient.ts";
 
-export type NotificationEventType =
-  | "application_submitted"
-  | "application_status_changed"
-  | "interview_invitation"
-  | "interview_updated"
-  | "interview_cancelled";
+export type { NotificationEventType, NotificationItem };
 
 export type NotificationFilter = "all" | "unread" | "read";
-
-export interface NotificationItem {
-  readonly id: number;
-  readonly event_type: NotificationEventType;
-  readonly application_id: number | null;
-  readonly interview_id: number | null;
-  readonly created_at: string;
-  readonly is_read: boolean;
-  readonly read_at: string | null;
-  readonly href: string | null;
-}
 
 export interface LoadNotificationsOptions {
   readonly page?: number;

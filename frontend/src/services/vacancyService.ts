@@ -60,6 +60,14 @@ export function requiresExternalApplication(vacancy: PublicVacancyDetail): boole
   return vacancy.source_type === "ats" && vacancy.application_delivery_verified !== true;
 }
 
+export function safeExternalHttpUrl(rawUrl: string | undefined | null): string | null {
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl) || !URL.canParse(rawUrl)) {
+    return null;
+  }
+  const parsed = new URL(rawUrl);
+  return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
+}
+
 export function loadPublicVacancy(
   vacancyId: number,
   signal?: AbortSignal,

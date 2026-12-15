@@ -1,5 +1,12 @@
 import { apiRequest, buildApiUrl } from "./httpClient.ts";
-import type { PaginatedResponse, PublicVacancySummary } from "./apiTypes.ts";
+import type {
+  ApplicationStatus,
+  InterviewResponseStatus,
+  PaginatedResponse,
+  PublicVacancySummary,
+} from "./apiTypes.ts";
+
+export type { ApplicationStatus, InterviewResponseStatus };
 
 export type VisibleProfileSection =
   | "headline"
@@ -70,13 +77,6 @@ export interface CandidateDocument {
   readonly updated_at?: string;
 }
 
-export type ApplicationStatus =
-  | "applied"
-  | "under_review"
-  | "interview"
-  | "rejected"
-  | "accepted";
-
 export interface ApplicationStatusEvent {
   readonly previous_status: ApplicationStatus | "";
   readonly new_status: ApplicationStatus;
@@ -108,8 +108,6 @@ export interface CandidateSavedSearch {
   readonly created_at: string;
   readonly updated_at: string;
 }
-
-export type InterviewResponseStatus = "pending" | "accepted" | "declined";
 
 export interface InterviewItem {
   readonly id: number;

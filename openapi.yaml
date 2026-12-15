@@ -20,6 +20,9 @@
       "name": "Auth"
     },
     {
+      "name": "Companies"
+    },
+    {
       "name": "Vacancies"
     },
     {
@@ -35,10 +38,37 @@
       "name": "Interviews"
     },
     {
+      "name": "Notifications"
+    },
+    {
       "name": "Admin"
+    },
+    {
+      "name": "Calendar"
     }
   ],
   "paths": {
+    "/api/openapi.json": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Retrieve the OpenAPI 3.1 contract document",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 JSON schema document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health/": {
       "get": {
         "tags": [
@@ -343,6 +373,58 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          }
+        }
+      }
+    },
+    "/api/companies/": {
+      "get": {
+        "tags": [
+          "Companies"
+        ],
+        "summary": "List approved public company profiles",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Approved company profiles ordered by name",
+            "content": {
+              "application/json": {
+                "example": [
+                  {
+                    "id": 2,
+                    "name": "Example Co",
+                    "description": "Software engineering team",
+                    "website": "https://example.test",
+                    "size": "51-200",
+                    "headquarters_city": "Almaty",
+                    "headquarters_country": "Kazakhstan",
+                    "locations": []
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/companies/{company_id}/": {
+      "get": {
+        "tags": [
+          "Companies"
+        ],
+        "summary": "Read an approved public company profile",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public company profile fields"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -782,6 +864,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -793,9 +878,7 @@
         "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
           }
         ],
@@ -822,6 +905,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "409": {
             "description": "Duplicate application"
           }
@@ -841,18 +927,18 @@
         ],
         "parameters": [
           {
-            "name": "application_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
+            "$ref": "#/components/parameters/ApplicationId"
           }
         ],
         "responses": {
           "200": {
             "description": "Application details and ordered history"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -874,6 +960,12 @@
         "responses": {
           "200": {
             "description": "Private document metadata; file bytes are not included"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -884,18 +976,125 @@
         "summary": "Upload a private CV or supporting document",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Document metadata"
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Document storage is unavailable."
+          }
+        }
+      }
+    },
+    "/api/candidate/documents/{document_id}/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/DocumentId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Candidate"
+        ],
+        "summary": "Stream own private CV or supporting document",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private PDF or DOCX file stream (Cache-Control: private, no-store)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "Document storage is unavailable."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Candidate"
+        ],
+        "summary": "Delete an unattached private document",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Document is attached to an application and cannot be removed."
+          },
+          "503": {
+            "description": "Document storage is unavailable."
           }
         }
       }
@@ -913,7 +1112,100 @@
         ],
         "responses": {
           "200": {
-            "description": "Own saved vacancies"
+            "description": "Own saved public vacancies"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Candidate"
+        ],
+        "summary": "Save a public vacancy to favorites",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vacancy_id"
+                ],
+                "properties": {
+                  "vacancy_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "example": {
+                "vacancy_id": 7
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vacancy was already saved"
+          },
+          "201": {
+            "description": "Vacancy saved"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/candidate/favorites/{vacancy_id}/": {
+      "delete": {
+        "tags": [
+          "Candidate"
+        ],
+        "summary": "Remove a saved vacancy from favorites",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VacancyId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed from favorites"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -935,6 +1227,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       },
@@ -945,9 +1240,7 @@
         "summary": "Save public vacancy search criteria",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
           }
         ],
@@ -975,6 +1268,9 @@
           "400": {
             "$ref": "#/components/responses/ValidationError"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
@@ -982,6 +1278,11 @@
       }
     },
     "/api/candidate/saved-searches/{saved_search_id}/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/SavedSearchId"
+        }
+      ],
       "patch": {
         "tags": [
           "Candidate"
@@ -989,21 +1290,8 @@
         "summary": "Rename or update own saved criteria",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "saved_search_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
           }
         ],
         "requestBody": {
@@ -1025,6 +1313,12 @@
           "400": {
             "$ref": "#/components/responses/ValidationError"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
@@ -1037,26 +1331,138 @@
         "summary": "Delete own saved search",
         "security": [
           {
-            "sessionCookie": []
-          },
-          {
+            "sessionCookie": [],
             "csrfCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "saved_search_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "minimum": 1
-            }
           }
         ],
         "responses": {
           "204": {
             "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/notifications/": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "List recipient-scoped notifications",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "name": "unread_only",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated recipient-scoped notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/NotificationItem"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/api/notifications/{notification_id}/": {
+      "patch": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Update read state of own notification",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/NotificationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "is_read"
+                ],
+                "properties": {
+                  "is_read": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "example": {
+                "is_read": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated notification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
@@ -1083,6 +1489,14 @@
             "$ref": "#/components/parameters/PageSize"
           },
           {
+            "name": "application_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
             "name": "start_after",
             "in": "query",
             "schema": {
@@ -1106,8 +1520,484 @@
           "400": {
             "$ref": "#/components/responses/ValidationError"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/interviews/{interview_id}/": {
+      "get": {
+        "tags": [
+          "Interviews"
+        ],
+        "summary": "Read an interview visible to the signed-in candidate or employer",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InterviewId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Interview details"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/interviews/{interview_id}/respond/": {
+      "post": {
+        "tags": [
+          "Interviews"
+        ],
+        "summary": "Accept or decline a pending interview invitation",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/InterviewId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "response_status"
+                ],
+                "properties": {
+                  "response_status": {
+                    "type": "string",
+                    "enum": [
+                      "accepted",
+                      "declined"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "response_status": "accepted"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated interview response"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Interview is cancelled or already answered."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/": {
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "List companies with an active employer membership",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Employer company profiles with membership and verification status"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Create a new employer company profile",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "name": "Example Co",
+                "headquarters_city": "Almaty",
+                "headquarters_country": "Kazakhstan",
+                "website": "https://example.test",
+                "size": "11-50"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created company profile with OWNER membership"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CompanyId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Read an employer company profile",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company profile and membership state"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Update an employer company profile (OWNER or ADMIN)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "description": "Updated engineering team overview"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated company profile"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/memberships/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CompanyId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "List company team memberships (OWNER or ADMIN)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company memberships"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Add or update a company team membership (OWNER or ADMIN)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "email": "recruiter@example.test",
+                "role": "recruiter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated existing membership"
+          },
+          "201": {
+            "description": "Created membership"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A company must keep at least one active OWNER."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/memberships/{membership_id}/": {
+      "delete": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Deactivate a company team membership (OWNER or ADMIN)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/MembershipId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Membership deactivated"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "A company must keep at least one active OWNER."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/verification/": {
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Submit company domain or work-email verification evidence (OWNER or ADMIN)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "domain": "example.test"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Verification evidence submitted"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Verification is already pending or company state disallows submission."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/vacancies/": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/CompanyId"
+        }
+      ],
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "List vacancies for an authorized company",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company vacancies ordered by most recently updated"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Create a draft vacancy for a verified, approved company",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "title": "Junior developer",
+                "description": "Build REST APIs with senior mentors.",
+                "opportunity_type": "internship",
+                "work_format": "hybrid",
+                "employment_type": "full_time",
+                "required_skills": [
+                  "Python",
+                  "Django"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Draft vacancy created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           }
         }
       }
@@ -1135,6 +2025,9 @@
           "200": {
             "description": "Company vacancy"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -1160,6 +2053,9 @@
           },
           "400": {
             "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -1209,6 +2105,9 @@
           "400": {
             "$ref": "#/components/responses/ValidationError"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
@@ -1241,14 +2140,474 @@
           },
           {
             "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/ApplicationStatus"
+            }
+          },
+          {
+            "name": "vacancy_id",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Candidate application data visible to the company"
           },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/applications/{application_id}/cv/": {
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Stream the private CV attached to a company application",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized CV file stream (Cache-Control: private, no-store)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "Document storage is unavailable."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/applications/{application_id}/status/": {
+      "post": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Transition a company application to the next review status",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "$ref": "#/components/schemas/ApplicationStatus"
+                  }
+                }
+              },
+              "example": {
+                "status": "under_review"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated application status and recorded status event"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/applications/{application_id}/interviews/": {
+      "post": {
+        "tags": [
+          "Interviews",
+          "Employer"
+        ],
+        "summary": "Schedule an interview invitation for a company application",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/ApplicationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "start_at": "2027-01-10T21:00:00Z",
+                "end_at": "2027-01-10T21:45:00Z",
+                "timezone_name": "Asia/Almaty",
+                "meeting_url": "https://meet.example.test/room-1"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Interview invitation created"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Closed applications cannot receive interview invitations."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/interviews/{interview_id}/": {
+      "patch": {
+        "tags": [
+          "Interviews",
+          "Employer"
+        ],
+        "summary": "Reschedule or update a company interview invitation",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/InterviewId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "notes": "Updated technical panel details"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated interview"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Cancelled interviews cannot be changed."
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/interviews/{interview_id}/cancel/": {
+      "post": {
+        "tags": [
+          "Interviews",
+          "Employer"
+        ],
+        "summary": "Cancel a company interview invitation",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/InterviewId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cancelled interview"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/employer/companies/{company_id}/candidates/{user_id}/profile/": {
+      "get": {
+        "tags": [
+          "Employer"
+        ],
+        "summary": "Read employer-visible sections of an opted-in candidate profile",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          },
+          {
+            "$ref": "#/components/parameters/UserId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Opt-in candidate profile sections allowed for employers"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/employer-verifications/": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "List pending employer verification submissions",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pending employer verification queue"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/employer-verifications/{company_id}/approve/": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Approve a pending employer verification submission",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Employer verified and approved"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Only pending company verification requests can be decided."
+          }
+        }
+      }
+    },
+    "/api/admin/employer-verifications/{company_id}/reject/": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Reject a pending employer verification submission with a required reason",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CompanyId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "example": {
+                "reason": "Domain ownership could not be verified."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Employer verification rejected"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Only pending company verification requests can be decided."
           }
         }
       }
@@ -1266,10 +2625,149 @@
         ],
         "responses": {
           "200": {
-            "description": "Paginated moderation queue"
+            "description": "Pending vacancy moderation queue"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/vacancies/{vacancy_id}/": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Inspect a vacancy and its moderation history",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VacancyId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vacancy details and moderation history"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/vacancies/{vacancy_id}/approve/": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Approve and publish a pending vacancy",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VacancyId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "example": {}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vacancy approved"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Only pending vacancies can be moderated."
+          }
+        }
+      }
+    },
+    "/api/admin/vacancies/{vacancy_id}/reject/": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Reject a pending vacancy with optional moderation feedback",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/VacancyId"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              },
+              "example": {
+                "reason": "Clarify internship duration and mentoring plan."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vacancy rejected"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "Only pending vacancies can be moderated."
           }
         }
       }
@@ -1288,6 +2786,9 @@
         "responses": {
           "200": {
             "description": "Persisted user, employer, vacancy-state, and application-state counts"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -1318,6 +2819,9 @@
           "200": {
             "description": "Paginated minimal user records; candidate profile fields are excluded"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
@@ -1346,6 +2850,9 @@
         "responses": {
           "200": {
             "description": "Paginated company and verification states"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -1376,6 +2883,291 @@
           "200": {
             "description": "Paginated minimal vacancy and company summaries"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/calendar/connections/": {
+      "get": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "List external calendar sync connections (Post-MVP deferred)",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar connection sync status summaries"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/calendar/google/connect/": {
+      "get": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Start Google Calendar OAuth flow (Post-MVP deferred)",
+        "description": "Historical post-MVP endpoint preserved from external calendar sync. Redirects an authenticated candidate or employer to Google Calendar OAuth.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Google Calendar authorization page"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Google Calendar connection is not configured."
+          }
+        }
+      }
+    },
+    "/api/calendar/google/callback/": {
+      "get": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Complete Google Calendar OAuth callback (Post-MVP deferred)",
+        "description": "Historical post-MVP endpoint. Validates OAuth state/code, stores encrypted tokens server-side, queues interview sync, and redirects back to the browser app.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to browser client with calendar connection status query parameter"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/api/calendar/google/disconnect/": {
+      "delete": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Disconnect Google Calendar sync (Post-MVP deferred)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "Could not revoke Google Calendar connection; retry disconnect."
+          }
+        }
+      }
+    },
+    "/api/calendar/google/retry/": {
+      "post": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Queue retry of Google Calendar interview sync (Post-MVP deferred)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Retry tasks queued",
+            "content": {
+              "application/json": {
+                "example": {
+                  "queued": 1
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/calendar/microsoft/connect/": {
+      "get": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Start Microsoft Outlook Calendar OAuth flow (Post-MVP deferred)",
+        "description": "Historical post-MVP endpoint preserved from external calendar sync. Redirects an authenticated candidate or employer to Microsoft Outlook Calendar OAuth.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to Microsoft Outlook Calendar authorization page"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "description": "Microsoft Outlook Calendar connection is not configured."
+          }
+        }
+      }
+    },
+    "/api/calendar/microsoft/callback/": {
+      "get": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Complete Microsoft Outlook Calendar OAuth callback (Post-MVP deferred)",
+        "description": "Historical post-MVP endpoint. Validates OAuth state/code, stores encrypted tokens server-side, queues interview sync, and redirects back to the browser app.",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to browser client with calendar connection status query parameter"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          }
+        }
+      }
+    },
+    "/api/calendar/microsoft/disconnect/": {
+      "delete": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Disconnect Microsoft Outlook Calendar sync (Post-MVP deferred)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "Could not revoke Microsoft Outlook Calendar connection; retry disconnect."
+          }
+        }
+      }
+    },
+    "/api/calendar/microsoft/retry/": {
+      "post": {
+        "tags": [
+          "Calendar"
+        ],
+        "summary": "Queue retry of Microsoft Outlook Calendar interview sync (Post-MVP deferred)",
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfCookie": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Retry tasks queued",
+            "content": {
+              "application/json": {
+                "example": {
+                  "queued": 1
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
           "403": {
             "$ref": "#/components/responses/Forbidden"
           }
@@ -1385,6 +3177,142 @@
   },
   "components": {
     "schemas": {
+      "UserRole": {
+        "type": "string",
+        "enum": [
+          "candidate",
+          "employer",
+          "administrator"
+        ]
+      },
+      "CompanySize": {
+        "type": "string",
+        "enum": [
+          "1-10",
+          "11-50",
+          "51-200",
+          "201-500",
+          "501-1000",
+          "1001+"
+        ]
+      },
+      "CompanyVerificationStatus": {
+        "type": "string",
+        "enum": [
+          "unverified",
+          "pending",
+          "verified",
+          "rejected"
+        ]
+      },
+      "CompanyApprovalStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected"
+        ]
+      },
+      "EmployerMembershipRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "recruiter"
+        ]
+      },
+      "VacancyStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "pending_review",
+          "approved",
+          "rejected",
+          "closed",
+          "expired"
+        ]
+      },
+      "ApplicationStatus": {
+        "type": "string",
+        "enum": [
+          "applied",
+          "under_review",
+          "interview",
+          "rejected",
+          "accepted"
+        ]
+      },
+      "InterviewResponseStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined"
+        ]
+      },
+      "NotificationEventType": {
+        "type": "string",
+        "enum": [
+          "application_submitted",
+          "application_status_changed",
+          "interview_invitation",
+          "interview_updated",
+          "interview_cancelled"
+        ]
+      },
+      "NotificationItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "event_type",
+          "application_id",
+          "interview_id",
+          "created_at",
+          "is_read",
+          "read_at",
+          "href"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/NotificationEventType"
+          },
+          "application_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "interview_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "is_read": {
+            "type": "boolean"
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "VacancySourceAttribution": {
         "type": "object",
         "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
@@ -1460,6 +3388,69 @@
       },
       "CompanyId": {
         "name": "company_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "ApplicationId": {
+        "name": "application_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "DocumentId": {
+        "name": "document_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "InterviewId": {
+        "name": "interview_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "NotificationId": {
+        "name": "notification_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "MembershipId": {
+        "name": "membership_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "SavedSearchId": {
+        "name": "saved_search_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "UserId": {
+        "name": "user_id",
         "in": "path",
         "required": true,
         "schema": {

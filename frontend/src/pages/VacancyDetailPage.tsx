@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CompanyAvatar } from "../components/CompanyAvatar.tsx";
 import { FitAssessmentPanel } from "../components/FitAssessmentPanel.tsx";
@@ -21,7 +21,11 @@ import {
 } from "../components/ui.tsx";
 import { useAuth } from "../context/AuthContext.tsx";
 import type { PublicVacancyDetail } from "../services/apiTypes.ts";
-import { addCandidateFavorite, removeCandidateFavorite } from "../services/candidateService.ts";
+import {
+  addCandidateFavorite,
+  loadCandidateFavorites,
+  removeCandidateFavorite,
+} from "../services/candidateService.ts";
 import { ApiError, formatApiError } from "../services/httpClient.ts";
 import {
   formatDeadlineDate,
@@ -33,6 +37,7 @@ import {
   formatWorkFormat,
   loadPublicVacancy,
   requiresExternalApplication,
+  safeExternalHttpUrl,
 } from "../services/vacancyService.ts";
 
 export function VacancyDetailPage() {
@@ -45,9 +50,45 @@ export function VacancyDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [loadingBookmark, setLoadingBookmark] = useState(false);
   const [savingBookmark, setSavingBookmark] = useState(false);
+  const [bookmarkError, setBookmarkError] = useState<string | null>(null);
+  const [failedBookmarkAction, setFailedBookmarkAction] = useState<
+    "load" | "save" | "remove" | null
+  >(null);
+  const [bookmarkAnnouncement, setBookmarkAnnouncement] = useState("");
+  const favoriteFetchRef = useRef<AbortController | null>(null);
+  const savingBookmarkRef = useRef(false);
+  const activeVacancyIdRef = useRef<number | null>(null);
+
+  const isCandidate = session.authenticated && session.user?.role === "candidate";
 
   useDocumentTitle(vacancy ? vacancy.title : "Vacancy Details");
+
+  const hydrateFavoriteState = useCallback(
+    async (targetVacancyId: number) => {
+      favoriteFetchRef.current?.abort();
+      const controller = new AbortController();
+      favoriteFetchRef.current = controller;
+      setLoadingBookmark(true);
+      setBookmarkError(null);
+      setFailedBookmarkAction(null);
+      try {
+        const response = await loadCandidateFavorites(controller.signal);
+        if (controller.signal.aborted) return;
+        setSaved(response.results.some((item) => item.vacancy.id === targetVacancyId));
+      } catch (reason) {
+        if (reason instanceof DOMException && reason.name === "AbortError") return;
+        setFailedBookmarkAction("load");
+        setBookmarkError(
+          formatApiError(reason, "Could not load your saved status for this vacancy."),
+        );
+      } finally {
+        if (!controller.signal.aborted) setLoadingBookmark(false);
+      }
+    },
+    [],
+  );
 
   const fetchDetail = useCallback(
     async (signal?: AbortSignal) => {
@@ -81,6 +122,62 @@ export function VacancyDetailPage() {
     fetchDetail(controller.signal);
     return () => controller.abort();
   }, [fetchDetail]);
+
+  useEffect(() => {
+    favoriteFetchRef.current?.abort();
+    activeVacancyIdRef.current = Number.isInteger(numericId) && numericId > 0 ? numericId : null;
+    savingBookmarkRef.current = false;
+    setSaved(false);
+    setLoadingBookmark(false);
+    setSavingBookmark(false);
+    setBookmarkError(null);
+    setFailedBookmarkAction(null);
+    setBookmarkAnnouncement("");
+    if (!isCandidate || !vacancy || vacancy.id !== numericId) return;
+    void hydrateFavoriteState(vacancy.id);
+    return () => {
+      favoriteFetchRef.current?.abort();
+    };
+  }, [hydrateFavoriteState, isCandidate, numericId, vacancy]);
+
+  const performBookmarkAction = async (action: "save" | "remove") => {
+    if (!vacancy || savingBookmarkRef.current) return;
+    const targetId = vacancy.id;
+    const targetTitle = vacancy.title;
+    savingBookmarkRef.current = true;
+    setSavingBookmark(true);
+    setBookmarkError(null);
+    setFailedBookmarkAction(null);
+    try {
+      if (action === "remove") {
+        await removeCandidateFavorite(targetId);
+        if (activeVacancyIdRef.current !== targetId) return;
+        setSaved(false);
+        setBookmarkAnnouncement(`Removed "${targetTitle}" from saved vacancies.`);
+      } else {
+        await addCandidateFavorite(targetId);
+        if (activeVacancyIdRef.current !== targetId) return;
+        setSaved(true);
+        setBookmarkAnnouncement(`Saved "${targetTitle}" to your bookmarks.`);
+      }
+    } catch (reason) {
+      if (activeVacancyIdRef.current !== targetId) return;
+      setFailedBookmarkAction(action);
+      setBookmarkError(
+        formatApiError(
+          reason,
+          action === "remove"
+            ? "Could not remove this vacancy from your saved bookmarks."
+            : "Could not save this vacancy to your bookmarks.",
+        ),
+      );
+    } finally {
+      if (activeVacancyIdRef.current === targetId) {
+        savingBookmarkRef.current = false;
+        setSavingBookmark(false);
+      }
+    }
+  };
 
   if (loading) {
     return (
@@ -135,10 +232,22 @@ export function VacancyDetailPage() {
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const deadline = formatDeadlineDate(vacancy.application_deadline);
-  const isCandidate = session.authenticated && session.user?.role === "candidate";
   const externalOnly = requiresExternalApplication(vacancy);
-  const sourceUrl = vacancy.source_url && /^https?:\/\//i.test(vacancy.source_url)
-    && URL.canParse(vacancy.source_url) ? vacancy.source_url : null;
+  const sourceUrl = safeExternalHttpUrl(vacancy.source_url);
+
+  const bookmarkButton = isCandidate ? (
+    <Button
+      type="button"
+      variant="secondary"
+      loading={savingBookmark}
+      disabled={loadingBookmark}
+      aria-pressed={saved}
+      aria-label={saved ? `Saved: ${vacancy.title}` : `Save: ${vacancy.title}`}
+      onClick={() => void performBookmarkAction(saved ? "remove" : "save")}
+    >
+      {saved ? "Saved" : "Save"}
+    </Button>
+  ) : null;
 
   return (
     <div className="form-stack">
@@ -193,16 +302,21 @@ export function VacancyDetailPage() {
               )}
               <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
                 {externalOnly && sourceUrl ? (
-                  <a
-                    href={sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-primary"
-                  >
-                    <span>Open original listing</span>
-                    <ExternalLinkIcon size={15} />
-                  </a>
-                ) : externalOnly ? null : isCandidate ? (
+                  <>
+                    <a
+                      href={sourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary"
+                    >
+                      <span>Open original listing</span>
+                      <ExternalLinkIcon size={15} />
+                    </a>
+                    {bookmarkButton}
+                  </>
+                ) : externalOnly ? (
+                  bookmarkButton
+                ) : isCandidate ? (
                   <>
                     <Link
                       to={`/candidate/applications?apply=${vacancy.id}`}
@@ -210,30 +324,7 @@ export function VacancyDetailPage() {
                     >
                       Apply with CV
                     </Link>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      loading={savingBookmark}
-                      aria-pressed={saved}
-                      onClick={async () => {
-                        setSavingBookmark(true);
-                        try {
-                          if (saved) {
-                            await removeCandidateFavorite(vacancy.id);
-                            setSaved(false);
-                          } else {
-                            await addCandidateFavorite(vacancy.id);
-                            setSaved(true);
-                          }
-                        } catch {
-                          // Non-blocking bookmark error
-                        } finally {
-                          setSavingBookmark(false);
-                        }
-                      }}
-                    >
-                      {saved ? "Saved" : "Save"}
-                    </Button>
+                    {bookmarkButton}
                   </>
                 ) : (
                   <Link to="/auth/sign-in" className="btn btn-primary">
@@ -243,6 +334,28 @@ export function VacancyDetailPage() {
               </div>
             </div>
           </div>
+
+          <div className="visually-hidden" role="status" aria-live="polite">
+            {bookmarkAnnouncement}
+          </div>
+
+          {bookmarkError && (
+            <ErrorBanner
+              title={
+                failedBookmarkAction === "load"
+                  ? "Could not check saved status"
+                  : "Could not update saved vacancy"
+              }
+              message={bookmarkError}
+              onRetry={
+                failedBookmarkAction === "load"
+                  ? () => void hydrateFavoriteState(vacancy.id)
+                  : failedBookmarkAction
+                    ? () => void performBookmarkAction(failedBookmarkAction)
+                    : undefined
+              }
+            />
+          )}
 
           {externalOnly && (
             <InlineNotice tone="warning" title="External source listing">
@@ -323,7 +436,7 @@ export function VacancyDetailPage() {
           </section>
         </article>
 
-        <FitAssessmentPanel vacancy={vacancy} />
+        <FitAssessmentPanel key={vacancy.id} vacancy={vacancy} />
       </div>
     </div>
   );

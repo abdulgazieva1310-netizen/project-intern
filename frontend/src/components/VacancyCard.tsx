@@ -8,6 +8,7 @@ import {
   formatOpportunityType,
   formatSalary,
   formatWorkFormat,
+  safeExternalHttpUrl,
 } from "../services/vacancyService.ts";
 import { CompanyAvatar } from "./CompanyAvatar.tsx";
 import {
@@ -34,6 +35,7 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
   const previewSkills = vacancy.required_skills?.filter(Boolean) ?? [];
   const visibleSkills = previewSkills.slice(0, MAX_PREVIEW_SKILLS);
   const hiddenSkillCount = Math.max(0, previewSkills.length - visibleSkills.length);
+  const safeSourceUrl = safeExternalHttpUrl(vacancy.source_url);
 
   return (
     <article className="vacancy-card">
@@ -113,11 +115,13 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
           )}
           {vacancy.source_type === "ats" && vacancy.source_name && (
             <StatusBadge tone="warning">
-              {vacancy.source_url?.startsWith("https://") ? (
-                <a href={vacancy.source_url} target="_blank" rel="noopener noreferrer">
+              {safeSourceUrl ? (
+                <a href={safeSourceUrl} target="_blank" rel="noopener noreferrer" className="badge-link">
                   Source: {vacancy.source_name}
                 </a>
-              ) : <>Source: {vacancy.source_name}</>}
+              ) : (
+                <>Source: {vacancy.source_name}</>
+              )}
             </StatusBadge>
           )}
         </div>

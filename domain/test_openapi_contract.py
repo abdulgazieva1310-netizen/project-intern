@@ -13,8 +13,18 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from domain.management.commands.export_openapi import REPO_ROOT
-from domain.models import CandidateProfile, Company, User, Vacancy
+from domain.models import (
+    Application,
+    CandidateProfile,
+    Company,
+    EmployerMembership,
+    Interview,
+    Notification,
+    User,
+    Vacancy,
+)
 from domain.skills_matching import MATCH_LEVELS
+from config.urls import urlpatterns
 
 
 class OpenApiContractRegressionTests(TestCase):
@@ -80,6 +90,75 @@ class OpenApiContractRegressionTests(TestCase):
             with self.subTest(path=template):
                 match = resolve(concrete)
                 self.assertIsNotNone(match.func)
+
+        routed_api_paths = {}
+        for entry in urlpatterns:
+            pattern = str(entry.pattern)
+            if not pattern.startswith("api/"):
+                continue
+            oa_path = "/" + re.sub(
+                r"<(?:(?:[A-Za-z_]\w*):)?([A-Za-z_]\w*)>", r"{\1}", pattern
+            ).lstrip("/")
+            cls = getattr(entry.callback, "cls", None)
+            if cls is not None and hasattr(cls, "http_method_names"):
+                view_methods = {
+                    method
+                    for method in cls.http_method_names
+                    if method in {"get", "post", "put", "patch", "delete"}
+                    and hasattr(cls, method)
+                }
+            else:
+                view_methods = {"get"}
+            routed_api_paths[oa_path] = view_methods
+
+        self.assertEqual(set(served["paths"].keys()), set(routed_api_paths.keys()))
+        for oa_path, expected_methods in routed_api_paths.items():
+            documented_methods = {
+                method
+                for method in served["paths"][oa_path]
+                if method in {"get", "post", "put", "patch", "delete"}
+            }
+            with self.subTest(path=oa_path):
+                self.assertEqual(documented_methods, expected_methods)
+
+        schemas = served["components"]["schemas"]
+        self.assertEqual(schemas["UserRole"]["enum"], list(User.Role.values))
+        self.assertEqual(schemas["CompanySize"]["enum"], list(Company.Size.values))
+        self.assertEqual(
+            schemas["CompanyVerificationStatus"]["enum"],
+            list(Company.VerificationStatus.values),
+        )
+        self.assertEqual(
+            schemas["CompanyApprovalStatus"]["enum"],
+            list(Company.ApprovalStatus.values),
+        )
+        self.assertEqual(
+            schemas["EmployerMembershipRole"]["enum"],
+            list(EmployerMembership.PermissionRole.values),
+        )
+        self.assertEqual(schemas["VacancyStatus"]["enum"], list(Vacancy.Status.values))
+        self.assertEqual(schemas["ApplicationStatus"]["enum"], list(Application.Status.values))
+        self.assertEqual(
+            schemas["InterviewResponseStatus"]["enum"],
+            list(Interview.ResponseStatus.values),
+        )
+        self.assertEqual(
+            schemas["NotificationEventType"]["enum"],
+            list(Notification.EventType.values),
+        )
+
+        # Authenticated unsafe methods must require BOTH sessionCookie AND csrfCookie.
+        for template, path_item in served["paths"].items():
+            for method, operation in path_item.items():
+                if method not in {"post", "put", "patch", "delete"}:
+                    continue
+                security = operation.get("security", [])
+                if any("sessionCookie" in requirement for requirement in security):
+                    with self.subTest(path=template, method=method):
+                        self.assertEqual(
+                            security,
+                            [{"sessionCookie": [], "csrfCookie": []}],
+                        )
 
         serialized = json.dumps(served)
         for sensitive in (

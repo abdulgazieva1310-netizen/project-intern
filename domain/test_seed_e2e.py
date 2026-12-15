@@ -12,6 +12,8 @@ from domain.models import (
     Application,
     ApplicationStatusEvent,
     CandidateDocument,
+    CandidateFavorite,
+    CandidateSavedSearch,
     Company,
     EmployerVerificationDecision,
     EmployerVerificationSubmission,
@@ -20,6 +22,7 @@ from domain.models import (
     User,
     Vacancy,
     VacancyModerationDecision,
+    VacancySource,
 )
 
 
@@ -45,6 +48,19 @@ class SeedE2ECommandTests(TestCase):
         employer = User.objects.get(pk=manifest["users"]["employer_baseline"]["id"])
         company = Company.objects.get(pk=manifest["companies"]["baseline"]["id"])
         vacancy = Vacancy.objects.get(pk=manifest["vacancies"]["primary"]["id"])
+        ats_vacancy = Vacancy.objects.get(pk=manifest["vacancies"]["ats_external"]["id"])
+        self.assertIsNotNone(ats_vacancy.source_id)
+        self.assertEqual(manifest["vacancies"]["ats_external"]["source_name"], "Greenhouse")
+        self.assertEqual(
+            manifest["vacancies"]["ats_external"]["source_url"],
+            "https://job-boards.greenhouse.io/e2e-smoke1/jobs/9001",
+        )
+        CandidateFavorite.objects.create(user=candidate, vacancy=ats_vacancy)
+        CandidateSavedSearch.objects.create(
+            user=candidate,
+            name="Remote Internships",
+            criteria={"work_format": "remote"},
+        )
 
         # Populate all PROTECT-referenced tables created during an E2E run.
         submission = EmployerVerificationSubmission.objects.create(
@@ -103,6 +119,9 @@ class SeedE2ECommandTests(TestCase):
         self.assertEqual(json.loads(clear_out.getvalue()), {"cleared": True})
         self.assertFalse(User.objects.filter(email__endswith="@e2e.internradar.invalid").exists())
         self.assertFalse(Company.objects.filter(pk=company.pk).exists())
+        self.assertFalse(VacancySource.objects.filter(company_id=company.pk).exists())
+        self.assertFalse(CandidateFavorite.objects.filter(user=candidate).exists())
+        self.assertFalse(CandidateSavedSearch.objects.filter(user=candidate).exists())
         self.assertTrue(User.objects.filter(pk=real_user.pk).exists())
 
     @override_settings(DEBUG=False)
