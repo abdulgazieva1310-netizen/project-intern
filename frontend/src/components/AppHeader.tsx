@@ -18,8 +18,10 @@ export function AppHeader() {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const restoreFocusOnCloseRef = useRef(true);
 
   const openMenu = () => {
+    restoreFocusOnCloseRef.current = true;
     setMenuOpen(true);
     const dialog = dialogRef.current;
     if (dialog) {
@@ -32,7 +34,18 @@ export function AppHeader() {
     }
   };
 
+  const releaseFocusFromTrigger = () => {
+    if (document.activeElement !== menuButtonRef.current) return;
+    const mainHeading = document.getElementById("main-content");
+    if (mainHeading instanceof HTMLElement) {
+      mainHeading.focus({ preventScroll: true });
+    } else {
+      menuButtonRef.current?.blur();
+    }
+  };
+
   const closeMenu = (restoreFocus = true) => {
+    restoreFocusOnCloseRef.current = restoreFocus;
     const dialog = dialogRef.current;
     if (dialog?.open) {
       if (typeof dialog.close === "function") {
@@ -44,6 +57,8 @@ export function AppHeader() {
     setMenuOpen(false);
     if (restoreFocus) {
       menuButtonRef.current?.focus();
+    } else {
+      releaseFocusFromTrigger();
     }
   };
 
@@ -58,8 +73,14 @@ export function AppHeader() {
     const dialog = dialogRef.current;
     if (!dialog) return;
     const handleClose = () => {
+      const shouldRestoreFocus = restoreFocusOnCloseRef.current;
+      restoreFocusOnCloseRef.current = true;
       setMenuOpen(false);
-      menuButtonRef.current?.focus();
+      if (shouldRestoreFocus) {
+        menuButtonRef.current?.focus();
+      } else {
+        releaseFocusFromTrigger();
+      }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && menuOpen) {
@@ -208,6 +229,10 @@ export function AppHeader() {
         onClick={(event) => {
           if (event.target === dialogRef.current) {
             closeMenu(true);
+            return;
+          }
+          if (event.target instanceof Element && event.target.closest("a[href]")) {
+            closeMenu(false);
           }
         }}
       >
