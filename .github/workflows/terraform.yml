@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "plan, apply (create/update the cloud), or bootstrap (apply + install cluster add-ons and the app)"
+        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), or status (read-only: pods, HPA, certificates, live HTTPS checks)"
         type: choice
-        options: [plan, apply, bootstrap]
+        options: [plan, apply, bootstrap, status]
         default: plan
 
 permissions:
@@ -99,12 +99,31 @@ jobs:
           { echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: apply
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'plan'
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["apply","bootstrap"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           terraform apply -no-color tfplan
           echo "### DNS records for PS.kz" >> "$GITHUB_STEP_SUMMARY"
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: SSH tunnel to the Kubernetes API
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status"]'), github.event.inputs.action)
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          umask 077
+          terraform output -raw ssh_private_key > "$RUNNER_TEMP/node_key"
+          target="$(terraform output -raw ssh_user_host)"
+          ssh_opts=(-i "$RUNNER_TEMP/node_key" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          for i in $(seq 1 60); do
+            ssh "${ssh_opts[@]}" "$target" 'sudo test -f /etc/rancher/k3s/k3s.yaml' && break; sleep 10
+          done
+          ssh "${ssh_opts[@]}" "$target" 'sudo cat /etc/rancher/k3s/k3s.yaml' \
+            | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > "$RUNNER_TEMP/kubeconfig"
+          # The tunnel outlives this step; the runner removes it when the job ends.
+          ssh "${ssh_opts[@]}" -f -N -L 16443:127.0.0.1:6443 "$target"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          KUBECONFIG="$RUNNER_TEMP/kubeconfig" kubectl wait --for=condition=Ready node --all --timeout=300s
 
       - name: Cluster bootstrap and first deploy
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'bootstrap'
@@ -117,16 +136,6 @@ jobs:
           set -euo pipefail
           umask 077
           cd "$TF_DIR"
-          terraform output -raw ssh_private_key > "$RUNNER_TEMP/node_key"
-          target="$(terraform output -raw ssh_user_host)"
-          ssh_opts=(-i "$RUNNER_TEMP/node_key" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
-          for i in $(seq 1 60); do
-            ssh "${ssh_opts[@]}" "$target" 'sudo test -f /etc/rancher/k3s/k3s.yaml' && break; sleep 10
-          done
-          ssh "${ssh_opts[@]}" "$target" 'sudo cat /etc/rancher/k3s/k3s.yaml' \
-            | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > "$RUNNER_TEMP/kubeconfig"
-          ssh "${ssh_opts[@]}" -f -N -L 16443:127.0.0.1:6443 "$target"
-          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
           {
             echo "S3_ENDPOINT_URL=https://storage.yandexcloud.kz"
             echo "S3_BUCKET_PREFIX=$(terraform output -raw s3_bucket_prefix)"
@@ -138,7 +147,6 @@ jobs:
             echo "TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID"
           } > ../cluster/.secrets.env
           cd ../..
-          kubectl wait --for=condition=Ready node --all --timeout=300s
           infra/cluster/bootstrap.sh
           for env in dev prod; do
             helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
@@ -146,19 +154,30 @@ jobs:
           done
           kubectl get pods,ingress,certificate -A
 
-      - name: Cluster state on failure
-        if: failure() && github.event.inputs.action == 'bootstrap'
+      - name: Cluster state
+        if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
         run: |
-          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
           kubectl get nodes -o wide || exit 0
+          helm list -A
           kubectl get pods -A -o wide
           kubectl get hpa,pdb -A
+          kubectl top pods -A --sort-by=cpu 2>/dev/null | head -30 || true
+          kubectl get ingress,certificate -A
           kubectl describe node | sed -n '/Allocated resources/,/Events/p'
           kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
           for ns in dev prod; do
             kubectl -n "$ns" get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}' \
               | head -3 | xargs -r -I{} sh -c "echo '--- $ns/{}'; kubectl -n $ns describe pod {} | tail -20; kubectl -n $ns logs {} --all-containers --tail=40 || true"
           done
+          echo "== HTTPS from the internet"
+          for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
+            for path in / /api/health/; do
+              printf '%-28s %-13s ' "$host" "$path"
+              curl -sS -o /dev/null -m 15 -w '%{http_code} tls=%{ssl_verify_result}\n' "https://$host$path" 2>&1 | tail -1 || true
+            done
+          done
+          echo | openssl s_client -connect internradar.kz:443 -servername internradar.kz 2>/dev/null \
+            | openssl x509 -noout -issuer -subject -enddate || true
 
       - name: Remove the short-lived S3 key
         if: always() && env.S3_KEY_ID != ''
