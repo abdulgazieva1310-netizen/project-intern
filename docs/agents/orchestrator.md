@@ -14,7 +14,11 @@ stateDiagram-v2
     Dev --> QA: implementation ready
     QA --> Dev: fail and retries remain
     QA --> Escalate: retry budget exhausted
-    QA --> DeployDev: pass
+    QA --> QASecurity: pass
+    QASecurity --> Dev: confirmed finding with failing regression test
+    QASecurity --> Escalate: retry budget exhausted or review blocked
+    QASecurity --> Escalate: scanner or review error
+    QASecurity --> DeployDev: pass
     DeployDev --> HumanGate: deployed or blocked
     HumanGate --> AwaitingHuman: PR created; no production action
     AwaitingHuman --> Prod: operator resumes after PR merge
@@ -25,7 +29,7 @@ stateDiagram-v2
     QA --> Escalate: error or budget breach
 ```
 
-The transition table is in `orchestrator/graph.py`. QA retries are capped at three (the initial QA attempt plus up to three Dev retries). Each agent stage runs `claude -p --output-format json` in the run's isolated `git worktree` on `agent/<issue>`. Claude receives file tools only; git, GitHub, test, and deployment commands remain under the orchestrator's control.
+The transition table is in `orchestrator/graph.py`. QA and security QA share a retry budget capped at three Dev retries. Every orchestrator-generated PR passes through the security QA node after the normal test/review QA and before development deployment and PR creation. The node runs the role-access-reviewer permission scanner and asks a security reviewer to inspect the changed code and adjacent access-control paths. On a confirmed finding, it requires a new or changed Django regression test and verifies the test suite reports a failing assertion before Dev is allowed to fix it. A missing scanner, incomplete review, untested finding, or review error escalates the run without publishing a PR. Each agent stage runs `claude -p --output-format json` in the run's isolated `git worktree` on `agent/<issue>`. Claude receives file tools only; git, GitHub, test, and deployment commands remain under the orchestrator's control.
 
 ## Run
 
@@ -46,11 +50,15 @@ The run requires an open issue. It creates `agent/<issue>`, never pushes to `mai
 
 ## Budgets and release safety
 
-- Defaults: at most 3 QA retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Each Claude invocation also receives its remaining USD allowance through `--max-budget-usd`.
+- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Each Claude invocation also receives its remaining USD allowance through `--max-budget-usd`.
 - The run escalates when the token or cost budget is exceeded, or when Claude Code does not return a cost metric. Token totals are checked after each response; Claude Code has no token-limit flag, so a single response can cross the token cap before the orchestrator stops subsequent calls.
 - `ORCHESTRATOR_DEV_DEPLOY_COMMAND` is optional. If unset, the dev-deploy stage is recorded as blocked and no deployment is attempted; the PR can still be created for human review.
 - Production requires a merged PR, a named operator, and `ORCHESTRATOR_PROD_DEPLOY_COMMAND`, followed by an explicit `resume-prod` command. No production action happens during `run`.
 - Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store bounded summaries, timestamps, status, token counts, and cost.
+
+## Red-team review
+
+The security reviewer follows `.claude/skills/role-access-reviewer/SKILL.md`; its permission scanner runs in the isolated worktree before each security review. Scanner output is only a lead. The reviewer must inspect changed endpoints and neighboring object scoping, and must leave a confirmed finding as a failing regression test for Dev. The review uses no live production requests or credentials. See [the recorded baseline](red-team.md) for the initial scan result and its limits.
 
 ## Run records
 
