@@ -291,6 +291,7 @@ ATS_IMPORT_ENABLED = os.environ.get("ATS_IMPORT_ENABLED") == "1"
 JOOBLE_SEARCH_ENABLED = os.environ.get("JOOBLE_SEARCH_ENABLED") == "1"
 JOOBLE_API_KEY = os.environ.get("JOOBLE_API_KEY", "").strip()
 ATS_OPENAI_ENABLED = os.environ.get("ATS_OPENAI_ENABLED") == "1"
+DEMO_VACANCIES_ENABLED = _env_bool(os.environ, "DEMO_VACANCIES_ENABLED", DEBUG)
 CELERY_BEAT_SCHEDULE = {
     "refresh-approved-ats-boards": {
         "task": "domain.schedule_ats",

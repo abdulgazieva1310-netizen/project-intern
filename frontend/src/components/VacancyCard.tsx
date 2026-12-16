@@ -113,6 +113,9 @@ export function VacancyCard({ vacancy }: { vacancy: PublicVacancySummary }) {
           {!vacancy.experience_required && (
             <StatusBadge tone="success">No experience required</StatusBadge>
           )}
+          {vacancy.is_demo && (
+            <StatusBadge tone="warning">Demo data</StatusBadge>
+          )}
           {vacancy.source_type === "ats" && vacancy.source_name && (
             <StatusBadge tone="warning">
               {safeSourceUrl ? (

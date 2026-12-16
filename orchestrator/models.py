@@ -32,6 +32,7 @@ class NodeLog:
     error: str | None = None
     decision: str | None = None
     failure_category: str | None = None
+    node_token_limit: int | None = None
     execution_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -51,6 +52,7 @@ class RunState:
     max_qa_retries: int
     max_tokens: int
     max_usd: float
+    max_node_tokens: int = 50_000
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_usd: float = 0.0
@@ -58,6 +60,12 @@ class RunState:
     actual_subscription_charge_usd: float | None = None
     qa_retries: int = 0
     pr_url: str | None = None
+    preserved_worktree_path: str | None = None
+    preserved_branch: str | None = None
+    preserved_at: str | None = None
+    preserve_until: str | None = None
+    preservation_status: str | None = None
+    cleaned_at: str | None = None
     dev_url: str | None = None
     dev_deploy_status: str = "not_started"
     escalation_reason: str | None = None
@@ -74,6 +82,10 @@ class RunState:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "RunState":
         values = dict(data)
+        # Traces written before blocked-worktree retention have no retention fields.
+        for key in ("preserved_worktree_path", "preserved_branch", "preserved_at",
+                    "preserve_until", "preservation_status", "cleaned_at"):
+            values.setdefault(key, None)
         values["node_logs"] = [NodeLog(**item) for item in values.get("node_logs", [])]
         return cls(**values)
 
@@ -134,6 +146,7 @@ def _is_safe_failure_category(value: str | None) -> bool:
         return False
     return bool(re.fullmatch(
         r"(?:[a-z][a-z0-9_]* (?:PASS|FAIL|BLOCK|REVISE|timeout|parse error|backend error|budget exceeded|failed)"
+        r"|[a-z][a-z0-9_]* node token budget exceeded"
         r"|Intake returned no recognized decision|QA retry budget exhausted|Security QA retry budget exhausted|"
         r"run budget exceeded)",
         value,

@@ -68,6 +68,26 @@ uv run python manage.py runserver
 The public health endpoint is available at `http://127.0.0.1:8000/api/health/`
 and returns `{"status":"ok"}`.
 
+### Seed demo vacancies
+
+To populate 14 clearly labeled synthetic Kazakhstan IT internship, trainee, and
+junior vacancies for testing CV-to-vacancy ranking and evidence-based AI
+assessment locally:
+
+```sh
+uv run python manage.py seed_demo
+```
+
+Re-running the command is idempotent. To remove only the synthetic demo dataset:
+
+```sh
+uv run python manage.py seed_demo --clear
+```
+
+Demo records use `@demo.internradar.invalid`, set `is_demo=True`, are excluded
+from administrator analytics, and stay hidden in production (`DJANGO_DEBUG=false`)
+unless `DEMO_VACANCIES_ENABLED=1` and `--allow-non-debug` are explicitly set.
+
 ## Specifications and documentation
 
 - [Product Requirements (PRD)](./docs/specs/PRD.md) — MVP scope, status matrix, and acceptance criteria

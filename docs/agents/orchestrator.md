@@ -46,7 +46,7 @@ uv sync
 codex login
 gh auth status
 $env:ORCHESTRATOR_BACKEND = "codex"
-uv run python -m orchestrator run 53 --base-ref HEAD --max-qa-retries 3 --max-tokens 100000 --max-usd 5
+uv run python -m orchestrator run 53 --base-ref HEAD --max-qa-retries 3 --max-tokens 100000 --max-node-tokens 50000 --max-usd 5
 ```
 
 Install Codex CLI and GitHub CLI first, then authenticate them locally with `codex login` and `gh auth login`. Authentication remains in each tool's local credential store; never copy credentials into issue text, prompts, repository files, traces, or environment dumps. `ORCHESTRATOR_CODEX_MODEL` optionally selects a model supported by the installed Codex CLI. To create a labeled issue and run it:
@@ -59,11 +59,25 @@ uv run python -m orchestrator create-and-run `
 
 The run requires an open issue. It creates `agent/<issue>`, never pushes to `main`, and creates a PR whose body contains `Closes #N`. The run stops at `awaiting_human`; the PR must be reviewed and merged before production can be considered.
 
+## Preserved Dev BLOCK worktrees
+
+When Dev returns `DECISION: BLOCK` and no PR exists, the orchestrator keeps the local worktree and `agent/<issue>` branch for seven days. It records the local path, branch, preservation time, expiry, and status in the run trace. These artifacts stay on the machine running the orchestrator and are never pushed. Other no-PR outcomes retain the existing cleanup behavior.
+
+Run the explicit cleanup command to remove expired retained worktrees and their local branches:
+
+```powershell
+uv run python -m orchestrator cleanup-blocked --dry-run
+uv run python -m orchestrator cleanup-blocked
+```
+
+To clean one retained run immediately, pass its full run ID with `--run-id`; this still removes only the local worktree and local branch. Cleanup validates the trace path and expected `agent/<issue>` branch before acting. It never deletes remote branches. The trace is marked `cleaned` and retains the path and timestamps for audit.
+
 ## Budgets and release safety
 
-- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
+- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens per run, 50,000 input-plus-output tokens per node invocation, and USD 5.00 per run. Both token thresholds are checked after a node finishes; exceeding the per-node threshold fails that node, but does not interrupt an active Codex turn. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
 - Codex estimate rates default to USD 1.75 per million uncached input tokens, USD 0.175 per million cached input tokens, and USD 14 per million output tokens (the published GPT-5.3-Codex API rates). Override with `ORCHESTRATOR_CODEX_INPUT_USD_PER_MILLION`, `ORCHESTRATOR_CODEX_CACHED_INPUT_USD_PER_MILLION`, and `ORCHESTRATOR_CODEX_OUTPUT_USD_PER_MILLION` when the selected model/rates differ. Verify current rates before relying on the estimate. These values do not measure subscription charges.
-- The run escalates when measured usage exceeds either budget or cost cannot be measured. Token totals are checked after each response; neither backend provides a request-level token cap here, so one response can cross the limit before subsequent calls stop. For Codex, the USD budget uses an estimate, not subscription billing. A hard per-invocation token ceiling is unavailable through this Codex CLI backend.
+- The run escalates when measured usage exceeds a token threshold or the USD budget, or when cost cannot be measured. Codex `exec` exposes no hard per-invocation token limit in the CLI used by this workflow, so usage is checked only after the node finishes and one turn can exceed both thresholds. For a one-off recovery, the operator can set `--max-tokens 200000`; because #167's Dev stage used 110,622 tokens, also set `--max-node-tokens 150000` for that recovery. This clears the recorded Dev overages; later QA stages can still exceed the total. Keep the USD budget at its normal limit unless there is a separate reason to change it.
+- Run `167-20261216T175720Z-3b358e35` recorded 109,900 Dev input tokens, 722 Dev output tokens, and 147,649 input tokens total across the run. Its event trace lists 6 tool calls, 5 command executions and 1 file change, but omits paths and command contents, so it cannot identify which reads drove the usage. The recorded USD `0.070794` (about `$0.071`) is `estimated_api_equivalent`; `actual_subscription_charge_usd` is `null`. This is not an actual subscription charge.
 - `ORCHESTRATOR_DEV_DEPLOY_COMMAND` is optional. If unset, the dev-deploy stage is recorded as blocked and no deployment is attempted; the PR can still be created for human review.
 - Production requires a merged PR, a named operator, and `ORCHESTRATOR_PROD_DEPLOY_COMMAND`, followed by an explicit `resume-prod` command. No production action happens during `run`.
 - Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store placeholders for issue/model text alongside timestamps, status, token counts, cost basis, and redacted event types.
@@ -74,6 +88,6 @@ The security reviewer follows `.claude/skills/role-access-reviewer/SKILL.md`; it
 
 ## Run records
 
-Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, cost basis, estimated or actual cost, and redacted execution event types. Summaries and raw exception messages are retained only in memory for the current workflow and replaced with placeholders in persisted traces; decision-required node logs retain only the recognized decision enum (`PASS`, `BLOCK`, `FAIL`, or `REVISE`) and a fixed failure category such as `eng_review BLOCK`, `eng_review parse error`, `eng_review timeout`, or `eng_review backend error`. Traces preserve outcome/accounting evidence without issue text, model findings, or raw exception text. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
+Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, cost basis, estimated or actual cost, and redacted execution event types. Retained Dev BLOCK traces also record the local worktree path and expiry so the partial changes can be inspected. Summaries and raw exception messages are retained only in memory for the current workflow and replaced with placeholders in persisted traces; decision-required node logs retain only the recognized decision enum (`PASS`, `BLOCK`, `FAIL`, or `REVISE`) and a fixed failure category such as `eng_review BLOCK`, `eng_review parse error`, `eng_review timeout`, or `eng_review backend error`. Traces preserve outcome/accounting evidence without issue text, model findings, or raw exception text. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
 
 Issue #53's three reviewed Codex attempts are retained as sanitized examples: [token-budget escalation](../../orchestrator/runs/53-20261216T162410Z-f445238d.json), [initial engineering review escalation](../../orchestrator/runs/53-20261216T162546Z-eb01edaf.json), and [engineering review after sandbox and trace safeguards](../../orchestrator/runs/53-20261216T163203Z-1f710fa2.json). All stopped before Dev; they are evidence of real backend execution and gate behavior, not a successful end-to-end PR run.

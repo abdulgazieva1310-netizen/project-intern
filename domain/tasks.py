@@ -268,6 +268,7 @@ def queue_vacancy_deadline_reminders(today=None):
             deadline = as_of + timedelta(days=days)
             vacancies = Vacancy.objects.filter(
                 status=Vacancy.Status.APPROVED,
+                is_demo=False,
                 application_deadline=deadline,
             ).select_related("created_by")
             for vacancy in vacancies.iterator():

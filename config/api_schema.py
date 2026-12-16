@@ -757,7 +757,7 @@ OPENAPI_SCHEMA = {
             "post": {
                 "tags": ["Applications"],
                 "summary": "Apply to a public vacancy",
-                "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.",
+                "description": "Imported vacancies are discovery-only and synthetic demo vacancies are assessment-only. POST returns 400 with a vacancy_id error for these listings.",
                 "security": _SESSION_AND_CSRF,
                 "requestBody": {
                     "required": True,
@@ -1856,13 +1856,14 @@ OPENAPI_SCHEMA = {
             },
             "VacancySourceAttribution": {
                 "type": "object",
-                "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
+                "description": "Additional fields for discovery-only ATS listings and synthetic demo vacancies. Direct production vacancies omit them.",
                 "properties": {
                     "source_type": {"type": "string", "enum": ["ats", "employer", "curated"]},
                     "source_name": {"type": "string"},
                     "source_url": {"type": "string", "format": "uri"},
                     "last_fetched_at": {"type": "string", "format": "date-time"},
                     "application_delivery_verified": {"type": "boolean", "description": "False for all imported listings."},
+                    "is_demo": {"type": "boolean", "description": "Present and true only for synthetic demo vacancies; omitted for real listings."},
                 },
             },
         },

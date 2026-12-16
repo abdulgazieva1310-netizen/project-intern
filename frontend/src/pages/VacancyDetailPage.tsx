@@ -232,6 +232,7 @@ export function VacancyDetailPage() {
   const salary = formatSalary(vacancy.salary_min, vacancy.salary_max, vacancy.salary_currency);
   const location = formatLocation(vacancy.city, vacancy.country, vacancy.work_format);
   const deadline = formatDeadlineDate(vacancy.application_deadline);
+  const isDemoVacancy = vacancy.is_demo === true;
   const externalOnly = requiresExternalApplication(vacancy);
   const sourceUrl = safeExternalHttpUrl(vacancy.source_url);
 
@@ -278,6 +279,9 @@ export function VacancyDetailPage() {
                     <BriefcaseIcon size={13} />
                     <span>{formatEmploymentType(vacancy.employment_type)}</span>
                   </StatusBadge>
+                  {vacancy.is_demo && (
+                    <StatusBadge tone="warning">Demo data</StatusBadge>
+                  )}
                 </div>
                 <h1 id="main-content" tabIndex={-1} className="page-title">
                   {vacancy.title}
@@ -301,7 +305,14 @@ export function VacancyDetailPage() {
                 <span className="text-sm muted">Salary not stated</span>
               )}
               <div className="notice-actions" style={{ marginTop: "var(--space-2)" }}>
-                {externalOnly && sourceUrl ? (
+                {isDemoVacancy ? (
+                  <>
+                    <Button type="button" variant="primary" disabled>
+                      Apply disabled (demo)
+                    </Button>
+                    {bookmarkButton}
+                  </>
+                ) : externalOnly && sourceUrl ? (
                   <>
                     <a
                       href={sourceUrl}
@@ -355,6 +366,16 @@ export function VacancyDetailPage() {
                     : undefined
               }
             />
+          )}
+
+          {isDemoVacancy && (
+            <InlineNotice tone="warning" title="Demo vacancy — assessment only">
+              <span className="text-sm">
+                This synthetic demo vacancy is provided for CV-to-vacancy ranking, skill-gap
+                analysis, and evidence-based AI assessment only. Applications are disabled and
+                no employer will receive submissions.
+              </span>
+            </InlineNotice>
           )}
 
           {externalOnly && (
