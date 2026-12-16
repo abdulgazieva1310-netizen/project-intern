@@ -69,6 +69,18 @@ jobs:
           node ssllabs.cjs | tee result.txt
           echo "### SSL Labs: ${HOST}" >> "$GITHUB_STEP_SUMMARY"
           cat result.txt >> "$GITHUB_STEP_SUMMARY"
+      # Artifact downloads go to a storage host that some review sandboxes
+      # cannot reach; the same PNG is printed into the log so it can be
+      # rebuilt from the job log (base64 between the two markers).
+      - name: Screenshot as base64 in the log
+        if: always()
+        run: |
+          if [ -f tls-proof.png ]; then
+            echo "TLS-PROOF-PNG-BEGIN"
+            base64 -w 0 tls-proof.png; echo
+            echo "TLS-PROOF-PNG-END"
+            sha256sum tls-proof.png
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

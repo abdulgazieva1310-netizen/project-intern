@@ -59,4 +59,9 @@ breaks resolution for .kz domains.)
 - `curl -sI http://app.internradar.kz` → `308` to `https://`.
 - [SSL Labs](https://www.ssllabs.com/ssltest/analyze.html?d=app.internradar.kz):
   target A or A+; save the result as `docs/infra/tls-proof.png` (#68).
+  Result on 16 Dec 2026 (Actions -> Live evidence, run by hand): **A+** on
+  internradar.kz, app, api, dev and obs; TLS 1.3, HSTS with a long max-age,
+  Let's Encrypt RSA 2048 valid until 15 Mar 2027.
+
+  ![SSL Labs A+ for internradar.kz](tls-proof.png)
 - Every host in the table answers over HTTPS with a Let's Encrypt certificate.
