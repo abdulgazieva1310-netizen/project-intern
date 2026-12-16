@@ -6,7 +6,7 @@ import { BrandLogo } from "./BrandLogo.tsx";
 import { LoadingState } from "./ui.tsx";
 
 export function AppLayout() {
-  const { session } = useAuth();
+  const { session, loading } = useAuth();
 
   return (
     <div className="app-shell">
@@ -34,7 +34,7 @@ export function AppLayout() {
             <li>
               <Link to="/employer">For Employers</Link>
             </li>
-            {session.authenticated ? (
+            {loading ? null : session.authenticated ? (
               session.user?.role === "candidate" ? (
                 <>
                   <li>
