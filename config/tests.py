@@ -552,3 +552,93 @@ class AccountApiTests(TestCase):
             response = self.post("/api/auth/password-reset/confirm/", {"token": raw, "password": "A-new-unique-password-856!"})
             self.assertEqual(response.status_code, 400)
         self.assertTrue(get_user_model().objects.get(pk=user.pk).check_password("A-unique-password-947!"))
+
+    def test_registration_blocks_orphaned_accounts_when_resend_config_is_missing_or_placeholder(self):
+        from domain.models import AccountActionToken
+
+        bad_configs = [
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "https://internradar.kz",
+                "expected_reason": "missing_api_key",
+            },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.example>",
+                "PUBLIC_APP_URL": "https://internradar.kz",
+                "expected_reason": "unverified_placeholder_sender",
+            },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "http://localhost:5173",
+                "expected_reason": "unconfigured_public_app_url",
+            },
+        ]
+        for cfg in bad_configs:
+            expected_reason = cfg.pop("expected_reason")
+            with self.subTest(reason=expected_reason), override_settings(**cfg):
+                with self.assertLogs("config.views", level="ERROR") as logs:
+                    response = self.post(
+                        "/api/auth/register/",
+                        {"email": "orphan@example.com", "password": "A-unique-password-947!"},
+                    )
+                self.assertEqual(response.status_code, 503)
+                self.assertFalse(get_user_model().objects.filter(email="orphan@example.com").exists())
+                self.assertFalse(AccountActionToken.objects.exists())
+                self.assertFalse(EmailDelivery.objects.exists())
+                joined = "\n".join(logs.output)
+                self.assertIn(f"reason={expected_reason}", joined)
+                self.assertNotIn("orphan@example.com", joined)
+
+    def test_verification_resend_returns_uniform_503_when_provider_unconfigured(self):
+        user = self._create_account_user(verified=False)
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+        ):
+            with self.assertLogs("config.views", level="ERROR"):
+                unknown = self.post("/api/auth/verification/request/", {"email": "missing@example.com"})
+                known = self.post("/api/auth/verification/request/", {"email": user.email})
+        self.assertEqual(unknown.status_code, 503)
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+        self.assertFalse(EmailDelivery.objects.exists())
+
+    @override_settings(
+        DEBUG=False,
+        EMAIL_PROVIDER_BACKEND="resend",
+        RESEND_API_KEY="re_live_valid_key",
+        DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+        PUBLIC_APP_URL="https://internradar.kz",
+        CELERY_TASK_ALWAYS_EAGER=False,
+    )
+    def test_registration_succeeds_and_queues_production_link_when_resend_is_configured(self):
+        from unittest.mock import patch
+
+        with patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+            response = self.post(
+                "/api/auth/register/",
+                {"email": "prod-user@example.com", "password": "A-unique-password-947!"},
+            )
+        self.assertEqual(response.status_code, 201)
+        user = get_user_model().objects.get(email="prod-user@example.com")
+        self.assertFalse(user.email_verified)
+        delivery = EmailDelivery.objects.get(
+            recipient_email="prod-user@example.com",
+            event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+        )
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        dispatch.assert_called_once()
+        queued_args = dispatch.call_args.kwargs["args"]
+        self.assertEqual(queued_args[0], delivery.pk)
+        self.assertIn("https://internradar.kz/auth/verify-email?token=", queued_args[2])

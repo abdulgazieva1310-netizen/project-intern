@@ -203,6 +203,7 @@ OPENAPI_SCHEMA = {
                     },
                     "400": {"$ref": "#/components/responses/ValidationError"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Verification email provider is not configured; no account was created"},
                 },
             }
         },
@@ -284,6 +285,7 @@ OPENAPI_SCHEMA = {
                 "responses": {
                     "200": {"description": "Generic response that does not disclose account existence"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Verification email provider is not configured"},
                 },
             }
         },
@@ -313,6 +315,7 @@ OPENAPI_SCHEMA = {
                 "responses": {
                     "200": {"description": "Generic response that does not disclose account existence"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Password reset email provider is not configured"},
                 },
             }
         },
@@ -443,6 +446,7 @@ OPENAPI_SCHEMA = {
                     },
                     "400": {"$ref": "#/components/responses/ValidationError"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Verification email provider is not configured; no account was created"},
                 },
             }
         },

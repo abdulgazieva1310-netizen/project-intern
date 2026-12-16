@@ -512,7 +512,11 @@ describe("InternRadar Milestone 1 UI flows", () => {
   it("completes registration, email verification, password reset, and 404 route flows", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-reg" }))
-      .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201));
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-resend" }))
+      .mockResolvedValueOnce(
+        jsonResponse({ detail: "If the account can be verified, a verification email has been queued." }),
+      );
 
     const r1 = renderApp(["/auth/register?role=employer"]);
     fireEvent.change(await screen.findByLabelText(/email address/i), {
@@ -521,7 +525,33 @@ describe("InternRadar Milestone 1 UI flows", () => {
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
     expect(await screen.findByText(/check your email to verify your account/i)).toBeInTheDocument();
+    expect(screen.getByText(/verification email has been queued/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(
+      await screen.findByText(/if the account can be verified, a verification email has been queued/i),
+    ).toBeInTheDocument();
     r1.unmount();
+
+    // Registration 503 surfaces an alert and does not show the verification-queued success notice
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-503" }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: "Email verification delivery is temporarily unavailable. Please try again later." },
+          503,
+        ),
+      );
+    const r503 = renderApp(["/auth/register"]);
+    fireEvent.change(await screen.findByLabelText(/email address/i), {
+      target: { value: "blocked@example.kz" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /email verification delivery is temporarily unavailable/i,
+    );
+    expect(screen.queryByText(/check your email to verify your account/i)).not.toBeInTheDocument();
+    r503.unmount();
 
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-ver" }))

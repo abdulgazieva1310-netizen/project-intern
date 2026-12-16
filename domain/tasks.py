@@ -62,9 +62,42 @@ def send_email_delivery(self, delivery_id, subject, body):
             delivery.status = EmailDelivery.Status.RETRYING
             delivery.save(update_fields=("status", "last_error_code"))
             delay = min(60 * (2 ** self.request.retries), 3600)
+            logger.warning(
+                "Transactional email delivery retrying delivery_id=%s event_type=%s attempt=%s error_code=%s countdown=%s",
+                delivery.pk,
+                delivery.event_type,
+                delivery.attempt_count,
+                delivery.last_error_code,
+                delay,
+                extra={
+                    "delivery_id": delivery.pk,
+                    "event_type": delivery.event_type,
+                    "attempt_count": delivery.attempt_count,
+                    "error_code": delivery.last_error_code,
+                    "transient": True,
+                    "status": EmailDelivery.Status.RETRYING,
+                    "countdown_seconds": delay,
+                },
+            )
             raise self.retry(exc=error, countdown=delay, max_retries=self.max_retries)
         delivery.status = EmailDelivery.Status.FAILED
         delivery.save(update_fields=("status", "last_error_code"))
+        logger.error(
+            "Transactional email delivery failed delivery_id=%s event_type=%s attempt=%s error_code=%s transient=%s",
+            delivery.pk,
+            delivery.event_type,
+            delivery.attempt_count,
+            delivery.last_error_code,
+            error.transient,
+            extra={
+                "delivery_id": delivery.pk,
+                "event_type": delivery.event_type,
+                "attempt_count": delivery.attempt_count,
+                "error_code": delivery.last_error_code,
+                "transient": error.transient,
+                "status": EmailDelivery.Status.FAILED,
+            },
+        )
         return None
 
     delivery.status = EmailDelivery.Status.SENT

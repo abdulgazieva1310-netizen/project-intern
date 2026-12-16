@@ -154,6 +154,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Verification email provider is not configured; no account was created"
           }
         }
       }
@@ -280,6 +283,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Verification email provider is not configured"
           }
         }
       }
@@ -341,6 +347,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Password reset email provider is not configured"
           }
         }
       }
@@ -631,6 +640,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Verification email provider is not configured; no account was created"
           }
         }
       }

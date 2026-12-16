@@ -60,15 +60,47 @@ class EmailDeliveryTests(TestCase):
     def test_permanent_provider_failure_is_recorded_without_retrying(self):
         delivery = self.make_delivery()
         permanent = EmailProviderError("resend_http_400", transient=False)
-        with (
-            patch("domain.tasks.send_with_resend", side_effect=permanent),
-            patch("domain.tasks.send_email_delivery.retry") as retry,
-        ):
-            self.assertIsNone(send_email_delivery.run(delivery.pk, "Subject", "Body"))
+        with self.assertLogs("domain.tasks", level="ERROR") as logs:
+            with (
+                patch("domain.tasks.send_with_resend", side_effect=permanent),
+                patch("domain.tasks.send_email_delivery.retry") as retry,
+            ):
+                self.assertIsNone(
+                    send_email_delivery.run(delivery.pk, "Subject", "Secret verify token=abc123")
+                )
         delivery.refresh_from_db()
         self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
         self.assertEqual(delivery.last_error_code, "resend_http_400")
         retry.assert_not_called()
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertIn("error_code=resend_http_400", joined)
+        self.assertNotIn("candidate@example.test", joined)
+        self.assertNotIn("abc123", joined)
+
+    def test_broker_dispatch_failure_logs_sanitized_error_and_leaves_delivery_pending(self):
+        with self.assertLogs("config.emailing", level="ERROR") as logs:
+            with patch(
+                "domain.tasks.send_email_delivery.apply_async",
+                side_effect=OSError("redis://:super-secret-redis-pw@redis:6379/0"),
+            ):
+                with self.captureOnCommitCallbacks(execute=True):
+                    delivery = queue_transactional_email(
+                        recipient="private-user@example.test",
+                        event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+                        event_key="broker-fail-1",
+                        subject="Verify account",
+                        body="https://internradar.kz/auth/verify-email?token=sensitive-token-99",
+                    )
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertIn("event_type=account_verification", joined)
+        self.assertIn("error_type=OSError", joined)
+        self.assertNotIn("private-user@example.test", joined)
+        self.assertNotIn("sensitive-token-99", joined)
+        self.assertNotIn("super-secret-redis-pw", joined)
 
     def test_transient_failures_become_permanent_after_retry_limit(self):
         delivery = self.make_delivery()
