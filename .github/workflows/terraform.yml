@@ -188,6 +188,21 @@ jobs:
           done
           kubectl get pods,ingress,certificate -A
 
+      - name: Diagnose Postgres reachability from a new pod
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
+        continue-on-error: true
+        run: |
+          img="$(kubectl -n dev get cronjob internradar-dev-db-backup -o jsonpath='{.spec.jobTemplate.spec.template.spec.initContainers[0].image}')"
+          kubectl -n dev run pgdiag --restart=Never --image="$img" \
+            --overrides='{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":10001,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"pgdiag","image":"'"$img"'","command":["sh","-c","hostname -i; getent hosts postgres.data.svc.cluster.local; getent hosts internradar-dev-pgbouncer; for i in $(seq 1 25); do date +%T; pg_isready -U x -d x -h postgres.data.svc.cluster.local -p 5432 -t 2; pg_isready -U x -d x -h 10.42.0.14 -p 5432 -t 2; pg_isready -U x -d x -h internradar-dev-pgbouncer -p 6432 -t 2; sleep 3; done"],"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}'
+          sleep 110
+          kubectl -n dev logs pgdiag || true
+          kubectl -n dev get svc,endpoints -o wide | head -20
+          kubectl -n data get svc,endpoints,pods -o wide
+          kubectl -n dev get cm -o name | head; kubectl -n dev get deploy internradar-dev-pgbouncer -o yaml | grep -iE "host|port|DB_" | head -20
+          kubectl get networkpolicy -A
+          kubectl -n dev delete pod pgdiag --wait=false
+
       - name: Run the database backup now
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
         run: |
