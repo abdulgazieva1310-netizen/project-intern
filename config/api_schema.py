@@ -409,6 +409,10 @@ OPENAPI_SCHEMA = {
                                 "schema": {
                                     "type": "object",
                                     "properties": {
+                                        "jooble_available": {
+                                            "type": "boolean",
+                                            "description": "Present when live Jooble Kazakhstan search is available.",
+                                        },
                                         "results": {
                                             "type": "array",
                                             "items": {
@@ -441,6 +445,35 @@ OPENAPI_SCHEMA = {
                     "429": {"$ref": "#/components/responses/RateLimited"},
                 },
             }
+        },
+        "/api/vacancies/jooble/": {
+            "get": {
+                "tags": ["Vacancies"],
+                "summary": "Search live Jooble Kazakhstan discovery listings",
+                "security": [],
+                "parameters": [
+                    {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 100}},
+                    {"name": "country", "in": "query", "schema": {"type": "string", "maxLength": 120}},
+                    {"name": "city", "in": "query", "schema": {"type": "string", "maxLength": 120}},
+                    {"name": "opportunity_type", "in": "query", "schema": {"type": "string", "enum": ["internship", "trainee", "junior"]}},
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Filtered metadata from the first Jooble result page. Applications take place on the source site.",
+                        "content": {"application/json": {"schema": {
+                            "type": "object",
+                            "required": ["results"],
+                            "properties": {"results": {"type": "array", "items": {
+                                "$ref": "#/components/schemas/JoobleVacancy",
+                            }}},
+                        }}},
+                    },
+                    "400": {"$ref": "#/components/responses/ValidationError"},
+                    "404": {"$ref": "#/components/responses/NotFound"},
+                    "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Jooble or the request budget is unavailable"},
+                },
+            },
         },
         "/api/vacancies/{vacancy_id}/": {
             "get": {
@@ -1700,6 +1733,19 @@ OPENAPI_SCHEMA = {
                     "is_read": {"type": "boolean"},
                     "read_at": {"type": ["string", "null"], "format": "date-time"},
                     "href": {"type": ["string", "null"]},
+                },
+            },
+            "JoobleVacancy": {
+                "type": "object",
+                "required": ["id", "title", "company", "location", "opportunity_type", "source", "source_url"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "title": {"type": "string"},
+                    "company": {"type": "string"},
+                    "location": {"type": "string"},
+                    "opportunity_type": {"type": "string", "enum": ["internship", "trainee", "graduate", "junior"]},
+                    "source": {"const": "Jooble"},
+                    "source_url": {"type": "string", "format": "uri"},
                 },
             },
             "VacancySourceAttribution": {

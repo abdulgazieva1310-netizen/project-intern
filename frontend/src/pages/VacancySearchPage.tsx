@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { CloseIcon, SlidersIcon } from "../components/Icons.tsx";
 import { VacancyCard } from "../components/VacancyCard.tsx";
+import { JoobleSearch } from "../components/JoobleSearch.tsx";
 import {
   Button,
   EmptyState,
@@ -59,7 +60,7 @@ export function VacancySearchPage() {
 
   const [draftFilters, setDraftFilters] = useState<BasicVacancyFilters>(appliedFilters);
   const [filtersOpenMobile, setFiltersOpenMobile] = useState(false);
-  const [data, setData] = useState<PaginatedResponse<PublicVacancySummary> | null>(null);
+  const [data, setData] = useState<(PaginatedResponse<PublicVacancySummary> & { jooble_available?: boolean }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,6 +96,7 @@ export function VacancySearchPage() {
   }, [appliedFilters]);
 
   const hasActiveFilters = activeFilterChips.length > 0;
+  const joobleQuery = buildPublicVacancySearchParams(appliedFilters).toString();
 
   const fetchVacancies = useCallback(
     async (signal?: AbortSignal) => {
@@ -456,6 +458,9 @@ export function VacancySearchPage() {
                 </nav>
               )}
             </>
+          )}
+          {data?.jooble_available && !appliedFilters.work_format && !appliedFilters.experience_required && (
+            <JoobleSearch key={joobleQuery} query={joobleQuery} />
           )}
         </section>
       </div>

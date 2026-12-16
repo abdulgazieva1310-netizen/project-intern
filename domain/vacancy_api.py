@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_sco
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from domain import jooble
 from domain.models import (
     Company,
     EmployerMembership,
@@ -638,7 +639,31 @@ def public_vacancies(request):
         "next": page + 1 if start + page_size < count else None,
         "previous": page - 1 if page > 1 else None,
         "results": [_public_list_payload(row) for row in results],
+        **({"jooble_available": True} if jooble.enabled() else {}),
     })
+
+
+@api_view(["GET"])
+@throttle_scope("public_search")
+@permission_classes([AllowAny])
+def public_jooble_search(request):
+    headers = {"Cache-Control": "no-store"}
+    if not jooble.enabled():
+        return Response({"detail": "Not found."}, status=404, headers=headers)
+    if request.query_params.keys() - {"q", "country", "city", "opportunity_type"}:
+        return Response({"detail": "Unsupported Jooble search filter."}, status=400, headers=headers)
+    filters, errors = _public_vacancy_filters(request.query_params)
+    if errors:
+        return Response(errors, status=400, headers=headers)
+    if filters.get("country", "Kazakhstan").casefold() not in jooble.COUNTRIES:
+        return Response({"results": []}, headers=headers)
+    if "city" in filters and filters["city"].casefold() not in jooble.CITY_ALIASES:
+        return Response({"results": []}, headers=headers)
+    try:
+        results = jooble.search(filters)
+    except jooble.JoobleUnavailable:
+        return Response({"detail": "Jooble search is temporarily unavailable."}, status=503, headers=headers)
+    return Response({"results": results}, headers=headers)
 
 
 @api_view(["GET"])

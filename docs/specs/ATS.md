@@ -8,6 +8,16 @@ The JSON files in `domain/testdata/ats/` are synthetic. Tests mock HTTP reads an
 
 ## Live blockers
 
+### Jooble Kazakhstan pilot
+
+The partner API documents on-site display of search responses, a Kazakhstan-specific key, and a 100-request daily quota on the free plan. InternRadar shows only factual vacancy metadata and the returned Jooble link in a separate, on-demand search section. [Kazakhstan partner API](https://kz.jooble.org/api/about) · [REST API and limits](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation)
+
+On 2026-12-16, two credentialed first-page probes returned 20 rows each. One row per query matched the probe's screening criteria for QA internships and junior development. A third probe returned HTTP 403. A later isolated request through the new backend endpoint returned HTTP 200 and two eligible metadata rows for a QA internship query. These are per-query observations. Keep the pilot disabled until credential stability and recurring supply are confirmed.
+
+- Set `JOOBLE_API_KEY` in backend secrets. The feature needs shared Redis in production and activates only when `JOOBLE_SEARCH_ENABLED=1`. The app budgets at most 90 outbound attempts per UTC day, including retries, and pauses on upstream authentication or rate-limit failures. No credentials belong in application logs, traces or frontend configuration.
+- The backend accepts Kazakhstan-based results whose titles establish an early-career IT role and whose original links use the Kazakhstan Jooble listing origin. It omits external search when the UI's work format or experience filters are selected because those criteria cannot be reliably inferred. Results are a filtered first page without an extrapolated total.
+- Jooble has no snapshot schedule, vacancy writes, description retention, AI, direct CV submission or verified delivery. The original ATS blockers below still apply.
+
 - No ATS board, Kazakhstan company or participating employer has been authorized or confirmed for #60. Coverage of the requested 10+ company career pages remains unverified. No HTML crawler, live board list or automatic enrollment is included. Keep `ATS_IMPORT_ENABLED=0` and issue #60 open until permission and a participating employer are confirmed.
 - For each source, record the employer, authorized contact, exact board URL, scope of republication, attribution requirements, refresh limits, permission evidence and review date in the team's approved record. Confirm that the provider terms and employer authorization allow this use. Public access alone is insufficient. Check any restrictions on sending descriptions to an AI provider separately.
 - [Engineering Review R1](../product/eng-review.md) remains open under [ADR 0007](../adr/0007-employer-submitted-vacancies-and-hybrid-ats-supply.md). No employer-approved application destination or contact route has been confirmed. A source link proves only discovery. Before claiming delivery, agree on a route with a participating employer, verify receipt using authorized synthetic data and retain redacted evidence. Coordinate the browser check with #63.

@@ -101,6 +101,16 @@ export interface PublicVacancyQueryParams {
   readonly english_requirement?: EnglishRequirement;
 }
 
+export interface JoobleVacancy {
+  readonly id: string;
+  readonly title: string;
+  readonly company: string;
+  readonly location: string;
+  readonly opportunity_type: "internship" | "trainee" | "graduate" | "junior";
+  readonly source: "Jooble";
+  readonly source_url: string;
+}
+
 export type CandidateVacancyMatchRequest = Record<string, never> | {
   readonly "cv_document_id": number;
   readonly "consent": true;
@@ -143,6 +153,7 @@ export interface OpenApiPathMethods {
   readonly "/api/companies/": "GET";
   readonly "/api/companies/{company_id}/": "GET";
   readonly "/api/vacancies/": "GET";
+  readonly "/api/vacancies/jooble/": "GET";
   readonly "/api/vacancies/{vacancy_id}/": "GET";
   readonly "/api/candidate/profile/": "GET" | "PATCH";
   readonly "/api/candidate/vacancies/{vacancy_id}/match/": "POST";
