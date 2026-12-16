@@ -111,8 +111,9 @@ class CodexAdapterTests(unittest.TestCase):
         self.assertEqual(trace[-1]["status"], "completed")
 
     def test_normalizes_mock_codex_failure(self) -> None:
-        with self.assertRaisesRegex(OrchestratorError, "Codex execution failed"):
+        with self.assertRaisesRegex(OrchestratorError, "Codex execution failed") as raised:
             _codex_events(json.dumps({"type": "turn.failed", "error": {"message": "mock failure"}}))
+        self.assertEqual(raised.exception.execution_trace, [{"type": "turn.failed", "status": "failed"}])
 
     def test_invokes_codex_exec_json_with_mock_response(self) -> None:
         stream = "\n".join([

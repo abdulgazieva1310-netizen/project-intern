@@ -24,6 +24,12 @@ class OrchestratorError(RuntimeError):
     pass
 
 
+class CodexExecutionError(OrchestratorError):
+    def __init__(self, message: str, execution_trace: list[dict[str, Any]]) -> None:
+        super().__init__(message)
+        self.execution_trace = execution_trace
+
+
 @dataclass(frozen=True)
 class Usage:
     input_tokens: int
@@ -58,7 +64,8 @@ def _usage(payload: dict[str, Any]) -> Usage:
     cost = float(raw_cost)
     if input_tokens < 0 or output_tokens < 0 or not math.isfinite(cost) or cost < 0:
         raise OrchestratorError("Claude Code returned invalid usage metrics")
-    return Usage(input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=cost)
+    return Usage(input_tokens=input_tokens, output_tokens=output_tokens, cost_usd=cost,
+                 cost_basis="actual", actual_charge_usd=cost)
 
 
 def _codex_events(output: str) -> tuple[str, Usage, list[dict[str, Any]]]:
@@ -71,7 +78,7 @@ def _codex_events(output: str) -> tuple[str, Usage, list[dict[str, Any]]]:
         try:
             event = json.loads(line)
         except json.JSONDecodeError as error:
-            raise OrchestratorError("Codex returned invalid JSONL output") from error
+            raise CodexExecutionError("Codex returned invalid JSONL output", trace) from error
         kind = event.get("type", "unknown")
         summary: dict[str, Any] = {"type": str(kind)[:80]}
         if kind == "item.completed":
@@ -97,11 +104,11 @@ def _codex_events(output: str) -> tuple[str, Usage, list[dict[str, Any]]]:
             summary["status"] = "failed"
         trace.append(summary)
     if failed:
-        raise OrchestratorError(f"Codex execution failed: {failed}")
+        raise CodexExecutionError("Codex execution failed", trace)
     if totals is None:
-        raise OrchestratorError("Codex output has no completed turn usage")
+        raise CodexExecutionError("Codex output has no completed turn usage", trace)
     if any(value < 0 for value in totals.values()) or totals["cached_input_tokens"] > totals["input_tokens"]:
-        raise OrchestratorError("Codex returned invalid usage metrics")
+        raise CodexExecutionError("Codex returned invalid usage metrics", trace)
     input_rate = float(os.environ.get("ORCHESTRATOR_CODEX_INPUT_USD_PER_MILLION", "1.75"))
     cached_rate = float(os.environ.get("ORCHESTRATOR_CODEX_CACHED_INPUT_USD_PER_MILLION", "0.175"))
     output_rate = float(os.environ.get("ORCHESTRATOR_CODEX_OUTPUT_USD_PER_MILLION", "14"))
@@ -190,12 +197,15 @@ class CodexCLI:
             raise OrchestratorError(f"Codex invocation failed: {type(error).__name__}") from error
         try:
             text, usage, trace = _codex_events(result.stdout)
-        except OrchestratorError:
+        except OrchestratorError as error:
             if result.returncode:
-                raise OrchestratorError(f"Codex invocation failed with exit code {result.returncode}")
+                raise CodexExecutionError(
+                    f"Codex invocation failed with exit code {result.returncode}",
+                    getattr(error, "execution_trace", []),
+                ) from error
             raise
         if result.returncode:
-            raise OrchestratorError(f"Codex invocation failed with exit code {result.returncode}")
+            raise CodexExecutionError(f"Codex invocation failed with exit code {result.returncode}", trace)
         return AgentReply(text=text, usage=usage, execution_trace=trace)
 
 
@@ -361,6 +371,7 @@ class Orchestrator:
                     ended_at=utc_now(),
                     status="fail",
                     error=f"{type(error).__name__}: {error}"[:500],
+                    execution_trace=getattr(error, "execution_trace", []),
                 ))
                 self._save(state)
             raise
