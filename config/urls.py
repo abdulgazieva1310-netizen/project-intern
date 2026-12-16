@@ -27,6 +27,7 @@ from domain.admin_dashboard_api import (
 )
 from domain.notification_api import notification_read_state, notifications
 from domain.matching_api import candidate_vacancy_match
+from domain.skill_gap_api import candidate_skill_gaps
 from domain.calendar_api import (
     microsoft_calendar_callback,
     microsoft_calendar_connect,
@@ -90,6 +91,7 @@ urlpatterns = [
     path("api/auth/me/", auth_me, name="auth-me"),
     path("api/candidate/profile/", candidate_profile, name="candidate-profile"),
     path("api/candidate/vacancies/<int:vacancy_id>/match/", candidate_vacancy_match, name="candidate-vacancy-match"),
+    path("api/candidate/skill-gaps/", candidate_skill_gaps, name="candidate-skill-gaps"),
     path("api/candidate/applications/", candidate_applications, name="candidate-applications"),
     path("api/candidate/applications/<int:application_id>/", candidate_application_detail, name="candidate-application-detail"),
     path("api/notifications/", notifications, name="notifications"),
