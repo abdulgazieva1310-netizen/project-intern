@@ -446,7 +446,6 @@ OPENAPI_SCHEMA = {
                     },
                     "400": {"$ref": "#/components/responses/ValidationError"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
-                    "503": {"description": "Verification email provider is not configured; no account was created"},
                 },
             }
         },

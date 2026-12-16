@@ -94,6 +94,7 @@ class EmailDeliveryTests(TestCase):
                     )
         delivery.refresh_from_db()
         self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        self.assertEqual(delivery.last_error_code, "broker_dispatch_failed")
         joined = "\n".join(logs.output)
         self.assertIn(f"delivery_id={delivery.pk}", joined)
         self.assertIn("event_type=account_verification", joined)

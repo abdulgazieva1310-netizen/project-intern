@@ -228,6 +228,48 @@ def email_delivery_settings(environ=os.environ, *, debug=DEBUG):
     }
 
 
+def default_public_app_url(environ=os.environ, *, debug=DEBUG, csrf_trusted_origins=None):
+    """Derive a production PUBLIC_APP_URL from CSRF_TRUSTED_ORIGINS when not explicitly set."""
+    from urllib.parse import urlparse
+
+    explicit = (environ.get("PUBLIC_APP_URL") or "").strip()
+    if explicit:
+        return explicit
+    if not debug:
+        origins = (
+            csrf_trusted_origins
+            if csrf_trusted_origins is not None
+            else [item.strip() for item in (environ.get("CSRF_TRUSTED_ORIGINS") or "").split(",") if item.strip()]
+        )
+        for origin in origins:
+            parsed = urlparse(origin.strip())
+            hostname = (parsed.hostname or "").lower()
+            if parsed.scheme == "https" and hostname and hostname not in {"localhost", "127.0.0.1", "::1"}:
+                return f"{parsed.scheme}://{parsed.netloc}"
+    return "http://localhost:5173"
+
+
+def default_from_email(environ=os.environ, *, debug=DEBUG, public_app_url=None):
+    """Derive a production sender address from PUBLIC_APP_URL when not explicitly set."""
+    from urllib.parse import urlparse
+
+    explicit = (environ.get("RESEND_FROM_EMAIL") or environ.get("DEFAULT_FROM_EMAIL") or "").strip()
+    if explicit:
+        return explicit
+    if not debug and public_app_url:
+        hostname = (urlparse(public_app_url.strip()).hostname or "").lower()
+        if hostname.startswith("www."):
+            hostname = hostname[4:]
+        if (
+            hostname
+            and "." in hostname
+            and hostname not in {"localhost", "example.com", "example.org", "example.net"}
+            and not hostname.endswith((".example", ".invalid", ".localhost"))
+        ):
+            return f"InternRadar <notifications@{hostname}>"
+    return "InternRadar <notifications@internradar.example>"
+
+
 _EMAIL_DELIVERY_SETTINGS = email_delivery_settings()
 EMAIL_PROVIDER_BACKEND = _EMAIL_DELIVERY_SETTINGS["EMAIL_PROVIDER_BACKEND"]
 if "EMAIL_BACKEND" in _EMAIL_DELIVERY_SETTINGS:
@@ -235,10 +277,8 @@ if "EMAIL_BACKEND" in _EMAIL_DELIVERY_SETTINGS:
 if "EMAIL_FILE_PATH" in _EMAIL_DELIVERY_SETTINGS:
     EMAIL_FILE_PATH = _EMAIL_DELIVERY_SETTINGS["EMAIL_FILE_PATH"]
 CELERY_TASK_ALWAYS_EAGER = _EMAIL_DELIVERY_SETTINGS["CELERY_TASK_ALWAYS_EAGER"]
-DEFAULT_FROM_EMAIL = os.environ.get(
-    "RESEND_FROM_EMAIL",
-    os.environ.get("DEFAULT_FROM_EMAIL", "InternRadar <notifications@internradar.example>"),
-)
+PUBLIC_APP_URL = default_public_app_url(csrf_trusted_origins=CSRF_TRUSTED_ORIGINS)
+DEFAULT_FROM_EMAIL = default_from_email(public_app_url=PUBLIC_APP_URL)
 VACANCY_REMINDER_DAYS = tuple(sorted({
     int(value.strip()) for value in os.environ.get("VACANCY_REMINDER_DAYS", "7,3,1").split(",")
     if value.strip()
@@ -265,7 +305,6 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=9, minute=0),
     },
 }
-PUBLIC_APP_URL = os.environ.get("PUBLIC_APP_URL", "http://localhost:5173")
 CV_MAX_FILE_SIZE = int(os.environ.get("CV_MAX_FILE_SIZE", str(10 * 1024 * 1024)))
 S3_ENDPOINT_URL = os.environ.get("S3_ENDPOINT_URL", "")
 S3_BUCKET = os.environ.get("S3_BUCKET", "")

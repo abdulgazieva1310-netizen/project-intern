@@ -118,6 +118,13 @@ def queue_transactional_email(*, recipient, event_type, event_key, subject, body
                     kwargsrepr="<redacted>",
                 )
             except Exception as error:
+                try:
+                    EmailDelivery.objects.filter(
+                        pk=delivery.pk,
+                        status=EmailDelivery.Status.PENDING,
+                    ).update(last_error_code="broker_dispatch_failed")
+                except Exception:
+                    pass
                 logger.error(
                     "Transactional email broker dispatch failed delivery_id=%s event_type=%s error_type=%s",
                     delivery.pk,

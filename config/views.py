@@ -34,10 +34,12 @@ def _email_unavailable_response(event_type):
         issue,
         extra={"event_type": event_type, "reason": issue},
     )
-    return Response(
-        {"detail": "Email verification delivery is temporarily unavailable. Please try again later."},
-        status=503,
+    detail = (
+        "Password reset email delivery is temporarily unavailable. Please try again later."
+        if event_type == "account_recovery"
+        else "Email verification delivery is temporarily unavailable. Please try again later."
     )
+    return Response({"detail": detail}, status=503)
 
 
 @api_view(["GET"])
@@ -126,14 +128,15 @@ def auth_register(request):
     if unavailable is not None:
         return unavailable
 
-    try:
-        with transaction.atomic():
-            candidate = User.objects.create_user(email=email, password=password, role=role)
-    except IntegrityError:
-        return Response(
-            {"email": ["A user with this email address already exists."]}, status=400
-        )
-    send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
+    with transaction.atomic():
+        try:
+            with transaction.atomic():
+                candidate = User.objects.create_user(email=email, password=password, role=role)
+        except IntegrityError:
+            return Response(
+                {"email": ["A user with this email address already exists."]}, status=400
+            )
+        send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
     return Response({"user": user_payload(candidate)}, status=201)
 
 

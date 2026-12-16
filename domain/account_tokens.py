@@ -64,9 +64,23 @@ def _send_link(user, purpose, raw_token, *, event_key):
 
 
 def send_account_link(user, purpose):
-    raw_token = issue_account_token(user, purpose)
-    record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
-    _send_link(user, purpose, raw_token, event_key=record.pk)
+    event_type = (
+        EmailDelivery.EventType.ACCOUNT_VERIFICATION
+        if purpose == AccountActionToken.Purpose.VERIFY_EMAIL
+        else EmailDelivery.EventType.ACCOUNT_RECOVERY
+    )
+    with transaction.atomic():
+        EmailDelivery.objects.filter(
+            recipient_email=user.email,
+            event_type=event_type,
+            status=EmailDelivery.Status.PENDING,
+        ).update(
+            status=EmailDelivery.Status.FAILED,
+            last_error_code="superseded_by_resend",
+        )
+        raw_token = issue_account_token(user, purpose)
+        record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
+        _send_link(user, purpose, raw_token, event_key=record.pk)
 
 
 def consume_verification_token(raw_token):

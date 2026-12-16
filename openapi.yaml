@@ -640,9 +640,6 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
-          },
-          "503": {
-            "description": "Verification email provider is not configured; no account was created"
           }
         }
       }
