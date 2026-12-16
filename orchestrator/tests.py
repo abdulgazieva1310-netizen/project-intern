@@ -2,9 +2,11 @@
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
+import json
 import unittest
 
-from .engine import AgentReply, Orchestrator, OrchestratorError, Usage
+from .engine import AgentReply, CodexCLI, Orchestrator, OrchestratorError, Usage, _codex_events
 from .graph import TRANSITIONS, next_node
 from .models import RunState, RunStore, utc_now
 
@@ -71,3 +73,39 @@ class ConfigurationTests(unittest.TestCase):
                 workflow._agent_node(state, "eng_review", repo)
             self.assertEqual(state.node_logs[-1].status, "fail")
             self.assertEqual(workflow.store.load(state.run_id).used_usd, 0.75)
+
+
+class CodexAdapterTests(unittest.TestCase):
+    def test_normalizes_mock_jsonl_usage_message_and_safe_trace(self) -> None:
+        events = [
+            {"type": "thread.started", "thread_id": "private-thread-id"},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": "DECISION: PASS"}},
+            {"type": "turn.completed", "usage": {"input_tokens": 1000, "cached_input_tokens": 400, "output_tokens": 100}},
+        ]
+        text, usage, trace = _codex_events("\n".join(json.dumps(event) for event in events))
+        self.assertEqual(text, "DECISION: PASS")
+        self.assertEqual((usage.input_tokens, usage.output_tokens), (1000, 100))
+        self.assertEqual(usage.cost_basis, "estimated_api_equivalent")
+        self.assertIsNone(usage.actual_charge_usd)
+        self.assertGreater(usage.cost_usd, 0)
+        self.assertNotIn("private-thread-id", json.dumps(trace))
+        self.assertEqual(trace[-1]["status"], "completed")
+
+    def test_normalizes_mock_codex_failure(self) -> None:
+        with self.assertRaisesRegex(OrchestratorError, "Codex execution failed"):
+            _codex_events(json.dumps({"type": "turn.failed", "error": {"message": "mock failure"}}))
+
+    def test_invokes_codex_exec_json_with_mock_response(self) -> None:
+        stream = "\n".join([
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "hello"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 2, "output_tokens": 1}}),
+        ])
+        completed = type("Completed", (), {"stdout": stream, "stderr": "", "returncode": 0})()
+        with patch.dict("os.environ", {"GH_TOKEN": "do-not-pass", "CODEX_HOME": "/local/codex"}):
+          with patch("orchestrator.engine.subprocess.run", return_value=completed) as run:
+            reply = CodexCLI().run("mock prompt", cwd=Path.cwd(), remaining_usd=1.0)
+        self.assertEqual(reply.text, "hello")
+        self.assertIn("--json", run.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["input"], "mock prompt")
+        self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
+        self.assertEqual(run.call_args.kwargs["env"]["CODEX_HOME"], "/local/codex")

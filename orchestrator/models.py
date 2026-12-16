@@ -25,8 +25,11 @@ class NodeLog:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    cost_basis: str = "actual"
+    actual_charge_usd: float | None = None
     summary: str = ""
     error: str | None = None
+    execution_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -48,6 +51,8 @@ class RunState:
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_usd: float = 0.0
+    cost_basis: str = "actual"
+    actual_subscription_charge_usd: float | None = None
     qa_retries: int = 0
     pr_url: str | None = None
     dev_deploy_status: str = "not_started"
