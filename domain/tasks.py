@@ -40,72 +40,145 @@ def refresh_ats(source_id):
     return 0
 
 
+_IN_FLIGHT_MARKER = "in_flight"
+_SUPERSEDED_MARKER = "superseded_by_resend"
+_SENT_AFTER_SUPERSEDED_MARKER = "sent_after_superseded"
+
+
 @shared_task(bind=True, name="domain.send_email_delivery", max_retries=5)
 def send_email_delivery(self, delivery_id, subject, body):
     with transaction.atomic():
         delivery = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
-        if delivery is None or delivery.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED):
+        if (
+            delivery is None
+            or delivery.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED)
+            or delivery.last_error_code == _IN_FLIGHT_MARKER
+        ):
             return None
         delivery.attempt_count += 1
-        delivery.save(update_fields=("attempt_count",))
+        delivery.last_error_code = _IN_FLIGHT_MARKER
+        delivery.save(update_fields=("attempt_count", "last_error_code"))
+        recipient_email = delivery.recipient_email
+        event_type = delivery.event_type
+        idempotency_key = delivery.idempotency_key
+        attempt_count = delivery.attempt_count
 
     try:
         provider_message_id = send_with_resend(
-            recipient=delivery.recipient_email,
+            recipient=recipient_email,
             subject=subject,
             body=body,
-            idempotency_key=delivery.idempotency_key,
+            idempotency_key=idempotency_key,
         )
     except EmailProviderError as error:
-        delivery.last_error_code = error.code[:80]
-        if error.transient and self.request.retries < self.max_retries:
-            delivery.status = EmailDelivery.Status.RETRYING
-            delivery.save(update_fields=("status", "last_error_code"))
-            delay = min(60 * (2 ** self.request.retries), 3600)
+        error_code = error.code[:80]
+        should_retry = False
+        delay = 0
+        with transaction.atomic():
+            current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
+            if current is None or current.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED):
+                logger.info(
+                    "Ignoring provider error for already-terminal email delivery_id=%s event_type=%s attempt=%s error_code=%s status=%s",
+                    delivery_id,
+                    event_type,
+                    attempt_count,
+                    error_code,
+                    current.status if current is not None else "missing",
+                    extra={
+                        "delivery_id": delivery_id,
+                        "event_type": event_type,
+                        "attempt_count": attempt_count,
+                        "error_code": error_code,
+                        "status": current.status if current is not None else "missing",
+                    },
+                )
+                return None
+            current.last_error_code = error_code
+            if error.transient and self.request.retries < self.max_retries:
+                current.status = EmailDelivery.Status.RETRYING
+                current.save(update_fields=("status", "last_error_code"))
+                delay = min(60 * (2 ** self.request.retries), 3600)
+                should_retry = True
+            else:
+                current.status = EmailDelivery.Status.FAILED
+                current.save(update_fields=("status", "last_error_code"))
+        if should_retry:
             logger.warning(
                 "Transactional email delivery retrying delivery_id=%s event_type=%s attempt=%s error_code=%s countdown=%s",
-                delivery.pk,
-                delivery.event_type,
-                delivery.attempt_count,
-                delivery.last_error_code,
+                delivery_id,
+                event_type,
+                attempt_count,
+                error_code,
                 delay,
                 extra={
-                    "delivery_id": delivery.pk,
-                    "event_type": delivery.event_type,
-                    "attempt_count": delivery.attempt_count,
-                    "error_code": delivery.last_error_code,
+                    "delivery_id": delivery_id,
+                    "event_type": event_type,
+                    "attempt_count": attempt_count,
+                    "error_code": error_code,
                     "transient": True,
                     "status": EmailDelivery.Status.RETRYING,
                     "countdown_seconds": delay,
                 },
             )
             raise self.retry(exc=error, countdown=delay, max_retries=self.max_retries)
-        delivery.status = EmailDelivery.Status.FAILED
-        delivery.save(update_fields=("status", "last_error_code"))
         logger.error(
             "Transactional email delivery failed delivery_id=%s event_type=%s attempt=%s error_code=%s transient=%s",
-            delivery.pk,
-            delivery.event_type,
-            delivery.attempt_count,
-            delivery.last_error_code,
+            delivery_id,
+            event_type,
+            attempt_count,
+            error_code,
             error.transient,
             extra={
-                "delivery_id": delivery.pk,
-                "event_type": delivery.event_type,
-                "attempt_count": delivery.attempt_count,
-                "error_code": delivery.last_error_code,
+                "delivery_id": delivery_id,
+                "event_type": event_type,
+                "attempt_count": attempt_count,
+                "error_code": error_code,
                 "transient": error.transient,
                 "status": EmailDelivery.Status.FAILED,
             },
         )
         return None
+    except Exception as exc:
+        with transaction.atomic():
+            current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
+            if current is not None and current.status not in (
+                EmailDelivery.Status.SENT,
+                EmailDelivery.Status.FAILED,
+            ):
+                current.status = EmailDelivery.Status.FAILED
+                current.last_error_code = f"unexpected_{type(exc).__name__}"[:80]
+                current.save(update_fields=("status", "last_error_code"))
+        raise
 
-    delivery.status = EmailDelivery.Status.SENT
-    delivery.provider_message_id = provider_message_id[:255]
-    delivery.last_error_code = ""
-    delivery.sent_at = timezone.now()
-    delivery.save(update_fields=("status", "provider_message_id", "last_error_code", "sent_at"))
-    return delivery.pk
+    sent_after_superseded = False
+    with transaction.atomic():
+        current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
+        if current is None:
+            return None
+        sent_after_superseded = (
+            current.status == EmailDelivery.Status.FAILED
+            and current.last_error_code == _SUPERSEDED_MARKER
+        )
+        current.status = EmailDelivery.Status.SENT
+        current.provider_message_id = provider_message_id[:255]
+        current.last_error_code = _SENT_AFTER_SUPERSEDED_MARKER if sent_after_superseded else ""
+        current.sent_at = timezone.now()
+        current.save(update_fields=("status", "provider_message_id", "last_error_code", "sent_at"))
+    if sent_after_superseded:
+        logger.warning(
+            "In-flight transactional email delivery completed at provider after resend superseded it delivery_id=%s event_type=%s attempt=%s",
+            delivery_id,
+            event_type,
+            attempt_count,
+            extra={
+                "delivery_id": delivery_id,
+                "event_type": event_type,
+                "attempt_count": attempt_count,
+                "status": EmailDelivery.Status.SENT,
+                "last_error_code": _SENT_AFTER_SUPERSEDED_MARKER,
+            },
+        )
+    return delivery_id
 
 
 @shared_task(name="domain.expire_vacancies")

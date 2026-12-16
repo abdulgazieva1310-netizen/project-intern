@@ -73,7 +73,7 @@ def send_account_link(user, purpose):
         EmailDelivery.objects.filter(
             recipient_email=user.email,
             event_type=event_type,
-            status=EmailDelivery.Status.PENDING,
+            status__in=(EmailDelivery.Status.PENDING, EmailDelivery.Status.RETRYING),
         ).update(
             status=EmailDelivery.Status.FAILED,
             last_error_code="superseded_by_resend",

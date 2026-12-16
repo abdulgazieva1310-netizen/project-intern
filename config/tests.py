@@ -581,6 +581,14 @@ class AccountApiTests(TestCase):
                 "PUBLIC_APP_URL": "http://localhost:5173",
                 "expected_reason": "unconfigured_public_app_url",
             },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "http://internradar.kz",
+                "expected_reason": "unconfigured_public_app_url",
+            },
         ]
         for cfg in bad_configs:
             expected_reason = cfg.pop("expected_reason")
@@ -733,3 +741,63 @@ class AccountApiTests(TestCase):
         self.assertEqual(unknown.status_code, 503)
         self.assertIn("Password reset email delivery", unknown.json()["detail"])
         self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+
+    def test_local_http_public_app_url_remains_allowed_when_debug_is_true(self):
+        from unittest.mock import patch
+
+        with override_settings(
+            DEBUG=True,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_dev_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="http://localhost:5173",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ), patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+            response = self.post(
+                "/api/auth/register/",
+                {"email": "local-dev@example.com", "password": "A-unique-password-947!"},
+            )
+        self.assertEqual(response.status_code, 201)
+        dispatch.assert_called_once()
+        self.assertIn("http://localhost:5173/auth/verify-email?token=", dispatch.call_args.kwargs["args"][2])
+
+    def test_resend_supersedes_retrying_delivery_and_prevents_stale_worker_send(self):
+        from unittest.mock import patch
+        from domain.tasks import send_email_delivery
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ):
+            with patch("domain.tasks.send_email_delivery.apply_async"):
+                reg = self.post(
+                    "/api/auth/register/",
+                    {"email": "retrying-user@example.com", "password": "A-unique-password-947!"},
+                )
+            self.assertEqual(reg.status_code, 201)
+            retrying = EmailDelivery.objects.get(recipient_email="retrying-user@example.com")
+            retrying.status = EmailDelivery.Status.RETRYING
+            retrying.last_error_code = "resend_http_503"
+            retrying.save(update_fields=("status", "last_error_code"))
+
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+                resend = self.post("/api/auth/verification/request/", {"email": "retrying-user@example.com"})
+            self.assertEqual(resend.status_code, 200)
+            retrying.refresh_from_db()
+            self.assertEqual(retrying.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(retrying.last_error_code, "superseded_by_resend")
+            replacement = EmailDelivery.objects.exclude(pk=retrying.pk).get(
+                recipient_email="retrying-user@example.com"
+            )
+            self.assertEqual(replacement.status, EmailDelivery.Status.PENDING)
+            dispatch.assert_called_once()
+            self.assertEqual(dispatch.call_args.kwargs["args"][0], replacement.pk)
+
+            # A stale Celery retry for the superseded delivery must not call the provider.
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(retrying.pk, "Verify", "old link"))
+            provider.assert_not_called()

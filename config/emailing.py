@@ -47,7 +47,7 @@ def email_delivery_config_issue():
     if not getattr(settings, "DEBUG", False):
         parsed_url = urlparse((getattr(settings, "PUBLIC_APP_URL", "") or "").strip())
         if (
-            parsed_url.scheme not in ("http", "https")
+            parsed_url.scheme != "https"
             or not parsed_url.hostname
             or parsed_url.hostname.lower() in _LOCAL_APP_HOSTS
         ):
@@ -122,6 +122,7 @@ def queue_transactional_email(*, recipient, event_type, event_key, subject, body
                     EmailDelivery.objects.filter(
                         pk=delivery.pk,
                         status=EmailDelivery.Status.PENDING,
+                        attempt_count=0,
                     ).update(last_error_code="broker_dispatch_failed")
                 except Exception:
                     pass

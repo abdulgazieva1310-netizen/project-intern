@@ -189,3 +189,70 @@ class EmailDeliveryTests(TestCase):
         self.assertTrue(raised.exception.transient)
         self.assertEqual(raised.exception.code, "resend_http_503")
         self.assertNotIn("private body", str(raised.exception))
+
+    def test_concurrent_worker_skips_already_claimed_in_flight_delivery(self):
+        delivery = self.make_delivery()
+        nested_results = []
+
+        def provider_with_concurrent_worker(**kwargs):
+            # Simulate a second worker attempting to process the same delivery while in-flight.
+            nested_results.append(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+            return "resend-msg-once"
+
+        with patch("domain.tasks.send_with_resend", side_effect=provider_with_concurrent_worker) as provider:
+            result = send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(nested_results, [None])
+        self.assertEqual(provider.call_count, 1)
+        self.assertEqual(delivery.attempt_count, 1)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.provider_message_id, "resend-msg-once")
+        self.assertEqual(delivery.last_error_code, "")
+
+    def test_superseded_in_flight_transient_failure_does_not_schedule_stale_retry(self):
+        delivery = self.make_delivery(event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION)
+
+        def fail_after_resend_supersedes(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
+            raise EmailProviderError("resend_http_503", transient=True)
+
+        with (
+            patch("domain.tasks.send_with_resend", side_effect=fail_after_resend_supersedes),
+            patch("domain.tasks.send_email_delivery.retry") as retry,
+        ):
+            self.assertIsNone(send_email_delivery.run(delivery.pk, "Verify", "old token"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "superseded_by_resend")
+        retry.assert_not_called()
+
+    def test_superseded_in_flight_provider_success_records_sent_without_claiming_recall(self):
+        delivery = self.make_delivery(event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION)
+
+        def succeed_after_resend_supersedes(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
+            return "resend-already-sent-42"
+
+        with self.assertLogs("domain.tasks", level="WARNING") as logs:
+            with patch("domain.tasks.send_with_resend", side_effect=succeed_after_resend_supersedes):
+                result = send_email_delivery.run(delivery.pk, "Verify", "old token")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.provider_message_id, "resend-already-sent-42")
+        self.assertEqual(delivery.last_error_code, "sent_after_superseded")
+        self.assertIsNotNone(delivery.sent_at)
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertNotIn("candidate@example.test", joined)
+        self.assertNotIn("old token", joined)
