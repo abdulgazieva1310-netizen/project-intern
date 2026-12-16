@@ -32,6 +32,7 @@ class NodeLog:
     error: str | None = None
     decision: str | None = None
     failure_category: str | None = None
+    node_token_limit: int | None = None
     execution_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -51,6 +52,7 @@ class RunState:
     max_qa_retries: int
     max_tokens: int
     max_usd: float
+    max_node_tokens: int = 50_000
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_usd: float = 0.0
@@ -134,6 +136,7 @@ def _is_safe_failure_category(value: str | None) -> bool:
         return False
     return bool(re.fullmatch(
         r"(?:[a-z][a-z0-9_]* (?:PASS|FAIL|BLOCK|REVISE|timeout|parse error|backend error|budget exceeded|failed)"
+        r"|[a-z][a-z0-9_]* node token budget exceeded"
         r"|Intake returned no recognized decision|QA retry budget exhausted|Security QA retry budget exhausted|"
         r"run budget exceeded)",
         value,

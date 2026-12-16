@@ -26,6 +26,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("issue", type=int)
     run.add_argument("--max-qa-retries", type=int, default=3)
     run.add_argument("--max-tokens", type=int, default=100_000)
+    run.add_argument("--max-node-tokens", type=int, default=50_000)
     run.add_argument("--max-usd", type=float, default=5.0)
     run.add_argument("--base-ref", default="origin/main")
 
@@ -35,6 +36,7 @@ def parser() -> argparse.ArgumentParser:
     create.add_argument("--label", default="ai-agent")
     create.add_argument("--max-qa-retries", type=int, default=3)
     create.add_argument("--max-tokens", type=int, default=100_000)
+    create.add_argument("--max-node-tokens", type=int, default=50_000)
     create.add_argument("--max-usd", type=float, default=5.0)
     create.add_argument("--base-ref", default="origin/main")
 
@@ -56,7 +58,11 @@ def _report(state) -> None:
         "intake_reply": state.summaries.get("intake_reply", ""),
         "qa_retries": state.qa_retries,
         "tokens": state.used_tokens,
+        "max_tokens": state.max_tokens,
+        "max_node_tokens": state.max_node_tokens,
         "cost_usd": round(state.used_usd, 6),
+        "cost_basis": state.cost_basis,
+        "actual_subscription_charge_usd": state.actual_subscription_charge_usd,
         "dev_deploy_status": state.dev_deploy_status,
         "escalation_reason": state.escalation_reason,
         "trace": f"orchestrator/runs/{state.run_id}.json",
@@ -89,6 +95,7 @@ def main(argv: list[str] | None = None) -> int:
                 repo,
                 max_qa_retries=args.max_qa_retries,
                 max_tokens=args.max_tokens,
+                max_node_tokens=args.max_node_tokens,
                 max_usd=args.max_usd,
                 base_ref=args.base_ref,
             )
