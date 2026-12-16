@@ -1,57 +1,37 @@
-// Real-browser users for InternRadar (#70): headless Chromium clicks through the
-// frontend while protocol.js produces the bulk of the traffic. Measures Web Vitals
-// (LCP, FCP, CLS, INP) that k6/browser reports as browser_web_vital_* metrics.
-//   K6_BROWSER_HEADLESS=true k6 run -e FRONTEND_URL=https://internradar.example browser.js
-// BROWSER_VUS sets how many browsers run at once (default 2 per 1K tier step, max 20).
-import { browser } from 'k6/browser';
-import { check, sleep } from 'k6';
-import { loadModel } from './lib/config.js';
+// Real-browser users for InternRadar (#70, #131): headless Chromium clicks through
+// the React client (search, filter, vacancy detail, application initiation) while
+// reporting Web Vitals (LCP, FCP, CLS, INP) and browser errors.
+//   K6_BROWSER_HEADLESS=true k6 run -e TIER=25k -e FRONTEND_URL=https://internradar.kz load-testing/k6/browser.js
+import { browserVusForTier, loadModel } from './lib/config.js';
+import { BROWSER_THRESHOLDS, browserVisit } from './lib/browser-scenario.js';
 
-const FRONTEND_URL = (__ENV.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
 const model = loadModel();
-const vus = Number(__ENV.BROWSER_VUS || Math.min(20, Math.max(1, Math.round(model.users / 5000))));
+const vus = browserVusForTier(model.users);
+const iterations = __ENV.BROWSER_ITERATIONS ? Number(__ENV.BROWSER_ITERATIONS) : 0;
 
-export const options = {
-  scenarios: {
-    ui: {
-      executor: 'constant-vus',
+const uiScenario = iterations > 0
+  ? {
+      executor: 'shared-iterations',
       vus,
-      duration: __ENV.DURATION || '3m',
+      iterations,
+      maxDuration: __ENV.DURATION || '5m',
       options: { browser: { type: 'chromium' } },
       tags: { tier: model.tierName, persona: 'browser' },
-    },
-  },
-  thresholds: {
-    browser_web_vital_lcp: ['p(75)<2500'],
-    browser_web_vital_fcp: ['p(75)<1800'],
-    browser_web_vital_cls: ['p(75)<0.1'],
-    checks: ['rate>0.95'],
-  },
+    }
+  : {
+      executor: 'constant-vus',
+      vus,
+      duration: __ENV.DURATION || model.duration,
+      options: { browser: { type: 'chromium' } },
+      tags: { tier: model.tierName, persona: 'browser' },
+    };
+
+export const options = {
+  scenarios: { ui: uiScenario },
+  thresholds: BROWSER_THRESHOLDS,
+  summaryTrendStats: ['avg', 'med', 'p(75)', 'p(95)', 'p(99)', 'max'],
 };
 
 export default async function () {
-  const page = await browser.newPage();
-  try {
-    await page.goto(`${FRONTEND_URL}/`, { waitUntil: 'networkidle' });
-    check(await page.title(), { 'home has a title': (t) => t.length > 0 });
-    sleep(3);
-
-    // Search like a person: type a skill, submit, open the first vacancy card.
-    const searchBox = page.locator('input[type="search"], input[name="q"]').first();
-    await searchBox.fill('Python');
-    await searchBox.press('Enter');
-    await page.waitForLoadState('networkidle');
-    sleep(2);
-
-    const firstCard = page.locator('a[href*="/vacancies/"]').first();
-    await Promise.all([page.waitForNavigation(), firstCard.click()]);
-    check(page.url(), { 'opened a vacancy': (u) => u.includes('/vacancies/') });
-    sleep(5);
-
-    await page.goBack();
-    await page.waitForLoadState('networkidle');
-    sleep(2);
-  } finally {
-    await page.close();
-  }
+  await browserVisit();
 }
