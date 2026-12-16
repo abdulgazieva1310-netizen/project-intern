@@ -175,7 +175,7 @@ def candidate_applications(request):
     if errors:
         return Response(errors, status=status.HTTP_400_BAD_REQUEST)
     vacancy = _public_visibility_queryset().filter(pk=payload["vacancy_id"]).first()
-    if vacancy is None:
+    if vacancy is None or vacancy.source_id is not None:
         return Response({"vacancy_id": ["This vacancy is not currently accepting applications."]}, status=400)
     cv_document = CandidateDocument.objects.filter(
         pk=payload["cv_document_id"], user=request.user

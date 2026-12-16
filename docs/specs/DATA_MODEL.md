@@ -1,6 +1,6 @@
 # InternRadar Data Model
 
-> **Source of truth:** [`domain/models.py`](../../domain/models.py) (19 implemented Django models on PostgreSQL 16, with SQLite fallback for default local tests).
+> **Source of truth:** [`domain/models.py`](../../domain/models.py) (20 implemented Django models on PostgreSQL 16, with SQLite fallback for default local tests).
 >
 > **Related specs:** [PRD.md](./PRD.md) · [ARCHITECTURE.md](./ARCHITECTURE.md) · [Architecture Decision Records](../adr/README.md)
 
@@ -17,7 +17,7 @@ All persistent application state lives in relational tables managed by Django mi
 | **Applications & Interviews** | `Application`, `ApplicationStatusEvent`, `Interview` | Implemented (MVP) |
 | **Notifications & Email** | `Notification`, `EmailDelivery` | Implemented (MVP) |
 | **External Calendar Sync** | `CalendarConnection`, `CalendarEventLink` | Implemented (historical #24/#25) · **Post-MVP (Deferred)** |
-| **ATS Vacancy Sources** | `VacancySource` (and source attribution fields on `Vacancy`) | **Planned (MVP — #60)** |
+| **ATS Vacancy Sources** | `VacancySource` (and source attribution fields on `Vacancy`) | **Implemented in migration 0018** |
 | **AI Fit Assessment** | Currently stateless (`domain/skills_matching.py`); persistence/audit schema for CV evidence TBD | **Planned (MVP — #78)** |
 
 ## 2. Entity-relationship diagram
@@ -30,6 +30,9 @@ erDiagram
     User ||--o{ EmployerMembership : "joins"
     User ||--o{ EmployerVerificationSubmission : "submits"
     User ||--o{ EmployerVerificationDecision : "decides"
+    User ||--o{ VacancySource : "configures"
+    Company ||--o{ VacancySource : "owns"
+    VacancySource |o--o{ Vacancy : "supplies"
     User ||--o{ Vacancy : "creates"
     User ||--o{ VacancyModerationDecision : "moderates"
     User ||--o{ CandidateFavorite : "favorites"
@@ -139,8 +142,21 @@ erDiagram
         datetime decided_at
     }
 
+    VacancySource {
+        bigint id PK
+        bigint company_id FK
+        bigint created_by_id FK
+        string provider
+        string url UK
+        datetime permission_verified_at
+        datetime last_fetched_at
+    }
+
     Vacancy {
         bigint id PK
+        bigint source_id FK
+        string source_url UK
+        boolean source_active
         bigint company_id FK
         bigint created_by_id FK
         string title
@@ -298,6 +314,10 @@ erDiagram
 
 ### 3.4 Vacancies, moderation, and candidate discovery
 
+#### `VacancySource` (#60)
+
+A unique board URL belongs to one protected company and configuring user. The provider is Greenhouse or Lever. Null permission disables fetching and public visibility. The last successful snapshot timestamp is independent of permission. Imported vacancies carry both a protected source reference and a unique canonical posting URL. Direct vacancies leave both null. Withdrawal sets `source_active=False` without deleting history.
+
 #### `Vacancy`
 - **Purpose:** Entry-level IT opportunity authored by an employer and moderated by an administrator.
 - **Relations:** `company` → `Company` (`PROTECT`, `related_name="vacancies"`), `created_by` → `User` (`PROTECT`, `related_name="created_vacancies"`).
@@ -394,5 +414,4 @@ Preserved from closed issues #24 and #25; deferred from the MVP deliverable per 
 
 The following schema additions are **Planned (MVP)** and not yet migrated in `domain/models.py`:
 
-1. **`VacancySource` and source attribution (#60):** Planned model storing configured permitted ATS/career-page sources (`company`, source type such as `greenhouse`/`lever`/`workable`/`html`, `url`, `last_fetched`) plus deduplication key (`source_url`) and attribution links on `Vacancy`. Final foreign-key and application-delivery constraints depend on resolving Engineering Review R1.
-2. **Evidence-backed CV assessment (#78):** `domain/skills_matching.py` is currently stateless and does not persist match outputs. Whether #78 persists consented assessment snapshots or remains request-scoped will be decided during #78 implementation with privacy minimization in mind.
+1. **Evidence-backed CV assessment (#78):** `domain/skills_matching.py` is currently stateless and does not persist match outputs. Whether #78 persists consented assessment snapshots or remains request-scoped will be decided during #78 implementation with privacy minimization in mind.

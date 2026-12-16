@@ -263,7 +263,25 @@ class EmployerMembership(models.Model):
             raise ValidationError({"user": "Only employer-role users can join a company."})
 
 
+class VacancySource(models.Model):
+    class Provider(models.TextChoices):
+        GREENHOUSE = "greenhouse", "Greenhouse"
+        LEVER = "lever", "Lever"
+
+    company = models.ForeignKey(Company, on_delete=models.PROTECT)
+    created_by = models.ForeignKey(User, on_delete=models.PROTECT)
+    provider = models.CharField(max_length=16, choices=Provider.choices)
+    url = models.URLField(unique=True)
+    permission_verified_at = models.DateTimeField(null=True, blank=True)
+    last_fetched_at = models.DateTimeField(null=True, blank=True)
+
+
 class Vacancy(models.Model):
+    source = models.ForeignKey(VacancySource, null=True, blank=True, on_delete=models.PROTECT)
+    source_url = models.URLField(max_length=500, null=True, blank=True, unique=True)
+    source_active = models.BooleanField(default=True)
+
+
     class OpportunityType(models.TextChoices):
         INTERNSHIP = "internship", "Internship"
         TRAINEE = "trainee", "Trainee"
@@ -326,6 +344,13 @@ class Vacancy(models.Model):
 
     class Meta:
         constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(source__isnull=True, source_url__isnull=True)
+                    | (Q(source__isnull=False, source_url__isnull=False) & ~Q(source_url=""))
+                ),
+                name="vacancy_source_link_pair",
+            ),
             models.CheckConstraint(
                 condition=Q(salary_min__isnull=True) | Q(salary_min__gte=0),
                 name="domain_vacancy_salary_min_nonnegative",

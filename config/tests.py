@@ -10,7 +10,7 @@ from django.urls import path
 from rest_framework.test import APIClient
 
 from config.celery import app as celery_app
-from config.settings import database_config, security_settings
+from config.settings import database_config, email_delivery_settings, security_settings
 from domain.models import EmailDelivery
 
 
@@ -71,8 +71,19 @@ class LocalConfigurationTests(SimpleTestCase):
                 "PORT": "5544",
                 "CONN_MAX_AGE": 60,
                 "CONN_HEALTH_CHECKS": True,
+                "DISABLE_SERVER_SIDE_CURSORS": False,
             },
         )
+
+    def test_pgbouncer_switch_disables_server_side_cursors(self):
+        config = database_config({
+            "DB_ENGINE": "django.db.backends.postgresql",
+            "DB_PORT": "6432",
+            "DB_BEHIND_PGBOUNCER": "true",
+        })
+
+        self.assertTrue(config["DISABLE_SERVER_SIDE_CURSORS"])
+        self.assertEqual(config["PORT"], "6432")
 
     def test_database_configuration_defaults_to_in_memory_sqlite(self):
         self.assertEqual(
@@ -138,6 +149,27 @@ class LocalConfigurationTests(SimpleTestCase):
         ):
             self.assertIn("replace-with-", values[key])
         self.assertEqual(values["MICROSOFT_GRAPH_TENANT"], "common")
+
+    def test_email_delivery_settings_locks_resend_and_async_when_debug_is_false(self):
+        env = {
+            "EMAIL_PROVIDER_BACKEND": "django-test",
+            "EMAIL_BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+            "EMAIL_FILE_PATH": "/tmp/e2e-mail",
+            "CELERY_TASK_ALWAYS_EAGER": "true",
+        }
+        self.assertEqual(
+            email_delivery_settings(env, debug=False),
+            {"EMAIL_PROVIDER_BACKEND": "resend", "CELERY_TASK_ALWAYS_EAGER": False},
+        )
+        self.assertEqual(
+            email_delivery_settings(env, debug=True),
+            {
+                "EMAIL_PROVIDER_BACKEND": "django-test",
+                "EMAIL_BACKEND": "django.core.mail.backends.filebased.EmailBackend",
+                "EMAIL_FILE_PATH": "/tmp/e2e-mail",
+                "CELERY_TASK_ALWAYS_EAGER": True,
+            },
+        )
 
 
 @override_settings(REST_FRAMEWORK={
@@ -278,9 +310,11 @@ class AccountApiTests(TestCase):
             {"email": "Candidate@Example.com", "password": "A-unique-password-947!"},
         )
 
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["user"]["role"], "candidate")
-        self.assertEqual(response.json()["user"]["email"], "candidate@example.com")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            response.json(),
+            {"detail": "If this email address can be registered, check your inbox for next steps."},
+        )
         user = get_user_model().objects.get(email="candidate@example.com")
         self.assertFalse(user.email_verified)
         self.assertFalse(self.client.get("/api/auth/me/").json()["authenticated"])
@@ -290,14 +324,14 @@ class AccountApiTests(TestCase):
             recipient_email=user.email,
             status=EmailDelivery.Status.SENT,
         ).exists())
-        self.assertIn("verify-email", mail.outbox[0].body)
+        self.assertIn("/auth/verify-email?token=", mail.outbox[0].body)
 
     def test_registration_stores_a_password_hash(self):
         response = self.post(
             "/api/auth/register/",
             {"email": "hashed@example.com", "password": "A-unique-password-947!"},
         )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         user = get_user_model().objects.get(email="hashed@example.com")
         self.assertNotEqual(user.password, "A-unique-password-947!")
         self.assertTrue(user.check_password("A-unique-password-947!"))
@@ -311,8 +345,11 @@ class AccountApiTests(TestCase):
                 "role": "employer",
             },
         )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["user"]["role"], "employer")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            get_user_model().objects.get(email="employer@example.com").role,
+            get_user_model().Role.EMPLOYER,
+        )
 
     def test_registration_rejects_admin_unknown_and_privilege_fields(self):
         base = {"email": "new@example.com", "password": "A-unique-password-947!"}
@@ -328,7 +365,7 @@ class AccountApiTests(TestCase):
                 self.assertIn(field, response.json())
         self.assertFalse(get_user_model().objects.exists())
 
-    def test_registration_reports_django_validation_and_case_insensitive_duplicate(self):
+    def test_registration_reports_django_validation(self):
         invalid = self.post(
             "/api/auth/register/",
             {"email": "not-an-email", "password": "123"},
@@ -337,16 +374,41 @@ class AccountApiTests(TestCase):
         self.assertIn("email", invalid.json())
         self.assertIn("password", invalid.json())
 
-        self.post(
+    def test_registration_response_does_not_reveal_existing_email_or_change_account(self):
+        from domain.models import AccountActionToken
+
+        User = get_user_model()
+        existing = User.objects.create_user(
+            email="member@example.com",
+            password="A-different-password-238!",
+            role=User.Role.EMPLOYER,
+            email_verified=True,
+        )
+        original_password = existing.password
+        original_role = existing.role
+
+        created = self.post(
             "/api/auth/register/",
-            {"email": "member@example.com", "password": "A-unique-password-947!"},
+            {"email": "new-member@example.com", "password": "A-unique-password-947!"},
         )
         duplicate = self.post(
             "/api/auth/register/",
             {"email": "MEMBER@example.com", "password": "A-unique-password-947!"},
         )
-        self.assertEqual(duplicate.status_code, 400)
-        self.assertIn("already exists", duplicate.json()["email"][0])
+        self.assertEqual((duplicate.status_code, duplicate.json()), (created.status_code, created.json()))
+        self.assertEqual(
+            created.json(),
+            {"detail": "If this email address can be registered, check your inbox for next steps."},
+        )
+
+        existing.refresh_from_db()
+        self.assertEqual(existing.password, original_password)
+        self.assertEqual(existing.role, original_role)
+        self.assertTrue(existing.email_verified)
+        self.assertEqual(User.objects.filter(email__iexact="member@example.com").count(), 1)
+        self.assertEqual(EmailDelivery.objects.filter(recipient_email="member@example.com").count(), 0)
+        self.assertFalse(AccountActionToken.objects.filter(user=existing).exists())
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_signin_current_session_and_signout_flow(self):
         User = get_user_model()
@@ -520,3 +582,297 @@ class AccountApiTests(TestCase):
             response = self.post("/api/auth/password-reset/confirm/", {"token": raw, "password": "A-new-unique-password-856!"})
             self.assertEqual(response.status_code, 400)
         self.assertTrue(get_user_model().objects.get(pk=user.pk).check_password("A-unique-password-947!"))
+
+    def test_registration_blocks_orphaned_accounts_when_resend_config_is_missing_or_placeholder(self):
+        from domain.models import AccountActionToken
+
+        bad_configs = [
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "https://internradar.kz",
+                "expected_reason": "missing_api_key",
+            },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.example>",
+                "PUBLIC_APP_URL": "https://internradar.kz",
+                "expected_reason": "unverified_placeholder_sender",
+            },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "http://localhost:5173",
+                "expected_reason": "unconfigured_public_app_url",
+            },
+            {
+                "DEBUG": False,
+                "EMAIL_PROVIDER_BACKEND": "resend",
+                "RESEND_API_KEY": "re_live_123",
+                "DEFAULT_FROM_EMAIL": "InternRadar <notifications@internradar.kz>",
+                "PUBLIC_APP_URL": "http://internradar.kz",
+                "expected_reason": "unconfigured_public_app_url",
+            },
+        ]
+        for cfg in bad_configs:
+            expected_reason = cfg.pop("expected_reason")
+            with self.subTest(reason=expected_reason), override_settings(**cfg):
+                with self.assertLogs("config.views", level="ERROR") as logs:
+                    response = self.post(
+                        "/api/auth/register/",
+                        {"email": "orphan@example.com", "password": "A-unique-password-947!"},
+                    )
+                self.assertEqual(response.status_code, 503)
+                self.assertFalse(get_user_model().objects.filter(email="orphan@example.com").exists())
+                self.assertFalse(AccountActionToken.objects.exists())
+                self.assertFalse(EmailDelivery.objects.exists())
+                joined = "\n".join(logs.output)
+                self.assertIn(f"reason={expected_reason}", joined)
+                self.assertNotIn("orphan@example.com", joined)
+
+    def test_verification_resend_returns_uniform_503_when_provider_unconfigured(self):
+        user = self._create_account_user(verified=False)
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+        ):
+            with self.assertLogs("config.views", level="ERROR"):
+                unknown = self.post("/api/auth/verification/request/", {"email": "missing@example.com"})
+                known = self.post("/api/auth/verification/request/", {"email": user.email})
+        self.assertEqual(unknown.status_code, 503)
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+        self.assertFalse(EmailDelivery.objects.exists())
+
+    @override_settings(
+        DEBUG=False,
+        EMAIL_PROVIDER_BACKEND="resend",
+        RESEND_API_KEY="re_live_valid_key",
+        DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+        PUBLIC_APP_URL="https://internradar.kz",
+        CELERY_TASK_ALWAYS_EAGER=False,
+    )
+    def test_registration_succeeds_and_queues_production_link_when_resend_is_configured(self):
+        from unittest.mock import patch
+
+        with patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+            response = self.post(
+                "/api/auth/register/",
+                {"email": "prod-user@example.com", "password": "A-unique-password-947!"},
+            )
+        self.assertEqual(response.status_code, 202)
+        user = get_user_model().objects.get(email="prod-user@example.com")
+        self.assertFalse(user.email_verified)
+        delivery = EmailDelivery.objects.get(
+            recipient_email="prod-user@example.com",
+            event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+        )
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        dispatch.assert_called_once()
+        queued_args = dispatch.call_args.kwargs["args"]
+        self.assertEqual(queued_args[0], delivery.pk)
+        self.assertIn("https://internradar.kz/auth/verify-email?token=", queued_args[2])
+
+    def test_helm_prod_defaults_derive_valid_public_url_and_sender_for_registration(self):
+        from unittest.mock import patch
+        from config.settings import default_from_email, default_public_app_url
+
+        prod_env = {
+            "CSRF_TRUSTED_ORIGINS": "https://internradar.kz,https://www.internradar.kz,https://app.internradar.kz",
+        }
+        derived_url = default_public_app_url(prod_env, debug=False)
+        derived_from = default_from_email(prod_env, debug=False, public_app_url=derived_url)
+        self.assertEqual(derived_url, "https://internradar.kz")
+        self.assertEqual(derived_from, "InternRadar <notifications@internradar.kz>")
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL=derived_from,
+            PUBLIC_APP_URL=derived_url,
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ), patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+            response = self.post(
+                "/api/auth/register/",
+                {"email": "helm-prod@example.com", "password": "A-unique-password-947!"},
+            )
+        self.assertEqual(response.status_code, 202)
+        dispatch.assert_called_once()
+        self.assertIn("https://internradar.kz/auth/verify-email?token=", dispatch.call_args.kwargs["args"][2])
+
+    def test_registration_rolls_back_user_when_link_creation_fails(self):
+        from unittest.mock import patch
+        from domain.models import AccountActionToken
+
+        with patch("config.views.send_account_link", side_effect=RuntimeError("db write failed")):
+            with self.assertRaises(RuntimeError):
+                self.post(
+                    "/api/auth/register/",
+                    {"email": "rollback@example.com", "password": "A-unique-password-947!"},
+                )
+        self.assertFalse(get_user_model().objects.filter(email="rollback@example.com").exists())
+        self.assertFalse(AccountActionToken.objects.exists())
+        self.assertFalse(EmailDelivery.objects.exists())
+
+    def test_resend_supersedes_broker_failed_pending_delivery_and_dispatches_replacement(self):
+        from unittest.mock import patch
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ):
+            with self.assertLogs("config.emailing", level="ERROR"):
+                with patch("domain.tasks.send_email_delivery.apply_async", side_effect=OSError("broker down")):
+                    reg = self.post(
+                        "/api/auth/register/",
+                        {"email": "recover@example.com", "password": "A-unique-password-947!"},
+                    )
+            self.assertEqual(reg.status_code, 202)
+            stuck = EmailDelivery.objects.get(recipient_email="recover@example.com")
+            self.assertEqual(stuck.status, EmailDelivery.Status.PENDING)
+            self.assertEqual(stuck.last_error_code, "broker_dispatch_failed")
+
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+                resend = self.post("/api/auth/verification/request/", {"email": "recover@example.com"})
+            self.assertEqual(resend.status_code, 200)
+            stuck.refresh_from_db()
+            self.assertEqual(stuck.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(stuck.last_error_code, "superseded_by_resend")
+            replacement = EmailDelivery.objects.exclude(pk=stuck.pk).get(recipient_email="recover@example.com")
+            self.assertEqual(replacement.status, EmailDelivery.Status.PENDING)
+            dispatch.assert_called_once()
+            self.assertEqual(dispatch.call_args.kwargs["args"][0], replacement.pk)
+
+    def test_password_reset_request_returns_uniform_503_with_reset_message_when_unconfigured(self):
+        user = self._create_account_user(verified=True)
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+        ):
+            with self.assertLogs("config.views", level="ERROR"):
+                unknown = self.post("/api/auth/password-reset/request/", {"email": "missing@example.com"})
+                known = self.post("/api/auth/password-reset/request/", {"email": user.email})
+        self.assertEqual(unknown.status_code, 503)
+        self.assertIn("Password reset email delivery", unknown.json()["detail"])
+        self.assertEqual((unknown.status_code, unknown.json()), (known.status_code, known.json()))
+
+    def test_local_http_public_app_url_remains_allowed_when_debug_is_true(self):
+        from unittest.mock import patch
+
+        with override_settings(
+            DEBUG=True,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_dev_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="http://localhost:5173",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ), patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+            response = self.post(
+                "/api/auth/register/",
+                {"email": "local-dev@example.com", "password": "A-unique-password-947!"},
+            )
+        self.assertEqual(response.status_code, 202)
+        dispatch.assert_called_once()
+        self.assertIn("http://localhost:5173/auth/verify-email?token=", dispatch.call_args.kwargs["args"][2])
+
+    def test_resend_supersedes_retrying_delivery_and_prevents_stale_worker_send(self):
+        from unittest.mock import patch
+        from domain.tasks import send_email_delivery
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ):
+            with patch("domain.tasks.send_email_delivery.apply_async"):
+                reg = self.post(
+                    "/api/auth/register/",
+                    {"email": "retrying-user@example.com", "password": "A-unique-password-947!"},
+                )
+            self.assertEqual(reg.status_code, 202)
+            retrying = EmailDelivery.objects.get(recipient_email="retrying-user@example.com")
+            retrying.status = EmailDelivery.Status.RETRYING
+            retrying.last_error_code = "resend_http_503"
+            retrying.save(update_fields=("status", "last_error_code"))
+
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch:
+                resend = self.post("/api/auth/verification/request/", {"email": "retrying-user@example.com"})
+            self.assertEqual(resend.status_code, 200)
+            retrying.refresh_from_db()
+            self.assertEqual(retrying.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(retrying.last_error_code, "superseded_by_resend")
+            replacement = EmailDelivery.objects.exclude(pk=retrying.pk).get(
+                recipient_email="retrying-user@example.com"
+            )
+            self.assertEqual(replacement.status, EmailDelivery.Status.PENDING)
+            dispatch.assert_called_once()
+            self.assertEqual(dispatch.call_args.kwargs["args"][0], replacement.pk)
+
+            # A stale Celery retry for the superseded delivery must not call the provider.
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(retrying.pk, "Verify", "old link"))
+            provider.assert_not_called()
+
+    def test_concurrent_resend_invalidates_old_token_and_blocks_stale_delivery_even_if_pending(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlparse
+        from domain.tasks import send_email_delivery
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ):
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch1:
+                reg = self.post(
+                    "/api/auth/register/",
+                    {"email": "race-resend@example.com", "password": "A-unique-password-947!"},
+                )
+            self.assertEqual(reg.status_code, 202)
+            old_delivery_id, _, old_body = dispatch1.call_args.kwargs["args"]
+            old_token = parse_qs(urlparse(old_body.strip().splitlines()[-1]).query)["token"][0]
+
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch2:
+                resend = self.post("/api/auth/verification/request/", {"email": "race-resend@example.com"})
+            self.assertEqual(resend.status_code, 200)
+            new_delivery_id, _, new_body = dispatch2.call_args.kwargs["args"]
+            new_token = parse_qs(urlparse(new_body.strip().splitlines()[-1]).query)["token"][0]
+            self.assertNotEqual(old_delivery_id, new_delivery_id)
+
+            # Even if the old delivery row were somehow still PENDING, its deleted token blocks dispatch.
+            EmailDelivery.objects.filter(pk=old_delivery_id).update(
+                status=EmailDelivery.Status.PENDING,
+                last_error_code="",
+            )
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(old_delivery_id, "Verify", old_body))
+            provider.assert_not_called()
+            old_delivery = EmailDelivery.objects.get(pk=old_delivery_id)
+            self.assertEqual(old_delivery.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(old_delivery.last_error_code, "superseded_by_resend")
+
+            # Old token stays invalidated while replacement token verifies the account.
+            self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": old_token}).status_code, 400)
+            self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": new_token}).status_code, 200)

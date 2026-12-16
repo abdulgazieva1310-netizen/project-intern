@@ -12,5 +12,8 @@ data:
   {{- range $k, $v := .Values.config }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}
-  DJANGO_ALLOWED_HOSTS: {{ concat (list .Values.apiHost) .Values.extraAllowedHosts | join "," | quote }}
-  CSRF_TRUSTED_ORIGINS: {{ join "," .Values.csrfTrustedOrigins | quote }}
+  {{- $webHosts := ternary .Values.webHosts list .Values.web.enabled }}
+  DJANGO_ALLOWED_HOSTS: {{ concat (list .Values.apiHost) $webHosts .Values.extraAllowedHosts | uniq | join "," | quote }}
+  {{- $origins := list }}
+  {{- range $webHosts }}{{ $origins = append $origins (printf "https://%s" .) }}{{ end }}
+  CSRF_TRUSTED_ORIGINS: {{ concat $origins .Values.csrfTrustedOrigins | uniq | join "," | quote }}

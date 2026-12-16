@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -10,12 +12,38 @@ from rest_framework.decorators import api_view, permission_classes, throttle_sco
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from config.emailing import email_delivery_config_issue
 from domain.account_tokens import (
     consume_password_reset_token,
     consume_verification_token,
     send_account_link,
 )
 from domain.models import AccountActionToken
+
+
+logger = logging.getLogger(__name__)
+
+_REGISTRATION_ACCEPTED_DETAIL = (
+    "If this email address can be registered, check your inbox for next steps."
+)
+
+
+def _email_unavailable_response(event_type):
+    issue = email_delivery_config_issue()
+    if issue is None:
+        return None
+    logger.error(
+        "Account email flow blocked: email provider is not configured event_type=%s reason=%s",
+        event_type,
+        issue,
+        extra={"event_type": event_type, "reason": issue},
+    )
+    detail = (
+        "Password reset email delivery is temporarily unavailable. Please try again later."
+        if event_type == "account_recovery"
+        else "Email verification delivery is temporarily unavailable. Please try again later."
+    )
+    return Response({"detail": detail}, status=503)
 
 
 @api_view(["GET"])
@@ -83,9 +111,6 @@ def auth_register(request):
             validate_email(email)
         except ValidationError as error:
             errors["email"] = list(error.messages)
-        else:
-            if get_user_model().objects.filter(email__iexact=email).exists():
-                errors["email"] = ["A user with this email address already exists."]
     if not isinstance(password, str) or not password:
         errors["password"] = ["This field is required."]
     if role not in ("candidate", "employer"):
@@ -100,15 +125,18 @@ def auth_register(request):
     if errors:
         return Response(errors, status=400)
 
-    try:
-        with transaction.atomic():
-            candidate = User.objects.create_user(email=email, password=password, role=role)
-    except IntegrityError:
-        return Response(
-            {"email": ["A user with this email address already exists."]}, status=400
-        )
-    send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
-    return Response({"user": user_payload(candidate)}, status=201)
+    unavailable = _email_unavailable_response("account_verification")
+    if unavailable is not None:
+        return unavailable
+
+    with transaction.atomic():
+        try:
+            with transaction.atomic():
+                candidate = User.objects.create_user(email=email, password=password, role=role)
+        except IntegrityError:
+            return Response({"detail": _REGISTRATION_ACCEPTED_DETAIL}, status=202)
+        send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
+    return Response({"detail": _REGISTRATION_ACCEPTED_DETAIL}, status=202)
 
 
 @require_csrf
@@ -138,12 +166,15 @@ def auth_signin(request):
 @throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_request_verification(request):
+    unavailable = _email_unavailable_response("account_verification")
+    if unavailable is not None:
+        return unavailable
     email = request.data.get("email") if isinstance(request.data, dict) else None
     if isinstance(email, str):
         user = get_user_model().objects.filter(email__iexact=email.strip()).first()
         if user is not None and not user.email_verified:
             send_account_link(user, AccountActionToken.Purpose.VERIFY_EMAIL)
-    return Response({"detail": "If the account can be verified, a message has been sent."})
+    return Response({"detail": "If the account can be verified, a verification email has been queued."})
 
 
 @require_csrf
@@ -162,6 +193,9 @@ def auth_verify_email(request):
 @throttle_scope("account_recovery")
 @permission_classes([AllowAny])
 def auth_request_password_reset(request):
+    unavailable = _email_unavailable_response("account_recovery")
+    if unavailable is not None:
+        return unavailable
     email = request.data.get("email") if isinstance(request.data, dict) else None
     if isinstance(email, str):
         user = get_user_model().objects.filter(email__iexact=email.strip()).first()

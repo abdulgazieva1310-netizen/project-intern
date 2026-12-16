@@ -35,7 +35,7 @@ spec:
           image: {{ include "internradar.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--concurrency={{ .Values.worker.concurrency }}"]
-          {{- include "internradar.env" . | nindent 10 }}
+          {{- include "internradar.appEnv" . | nindent 10 }}
           # A worker has no HTTP port: the probes ask Celery whether this node answers.
           startupProbe:
             exec:

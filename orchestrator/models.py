@@ -55,6 +55,7 @@ class RunState:
     actual_subscription_charge_usd: float | None = None
     qa_retries: int = 0
     pr_url: str | None = None
+    dev_url: str | None = None
     dev_deploy_status: str = "not_started"
     escalation_reason: str | None = None
     node_logs: list[NodeLog] = field(default_factory=list)

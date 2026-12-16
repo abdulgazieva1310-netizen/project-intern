@@ -8,13 +8,19 @@
 stateDiagram-v2
     [*] --> Intake
     Intake --> PM: accepted
+    Intake --> AwaitingClarification: question for requester
+    Intake --> Rejected: unsafe or out of scope
     PM --> EngReview: plan
     EngReview --> Dev: approved
     EngReview --> Escalate: blocked
     Dev --> QA: implementation ready
     QA --> Dev: fail and retries remain
     QA --> Escalate: retry budget exhausted
-    QA --> DeployDev: pass
+    QA --> QASecurity: pass
+    QASecurity --> Dev: confirmed finding with failing regression test
+    QASecurity --> Escalate: retry budget exhausted or review blocked
+    QASecurity --> Escalate: scanner or review error
+    QASecurity --> DeployDev: pass
     DeployDev --> HumanGate: deployed or blocked
     HumanGate --> AwaitingHuman: PR created; no production action
     AwaitingHuman --> Prod: operator resumes after PR merge
@@ -28,6 +34,8 @@ stateDiagram-v2
 The transition table is in `orchestrator/graph.py`. QA retries are capped at three (the initial QA attempt plus up to three Dev retries). Agent execution is selected with `ORCHESTRATOR_BACKEND=claude` (default) or `ORCHESTRATOR_BACKEND=codex`. Claude uses `claude -p --output-format json`; Codex uses `codex exec --json --ephemeral` in the isolated `git worktree` on `agent/<issue>`. Codex runs read-only for planning/review/QA and workspace-write only for Dev; `sandbox_workspace_write.network_access=false` is forced. The Codex child process receives only platform/path variables needed to run the local CLI, not application or GitHub credential environment variables. The orchestrator keeps GitHub, git push, tests, and deployments outside the model session.
 
 Codex's JSONL stream is normalized into the final assistant message, token totals from `turn.completed.usage`, and a redacted event trace containing event/item types and statuses. Raw event text, thread IDs, prompts, credentials, and agent summaries/errors are not recorded in persisted traces. Codex reports subscription token usage, not a per-run subscription charge. Its `cost_usd` is therefore an **estimated API-equivalent** using the configured per-million token rates below; `actual_charge_usd` remains `null`. This estimate is a budget proxy and does not represent or predict subscription charges.
+
+QA and security QA share a retry budget capped at three Dev retries. Every orchestrator-generated PR passes through security QA after normal QA and before development deployment and PR creation. The node runs the role-access-reviewer permission scanner and asks a security reviewer to inspect changed code and adjacent access-control paths. A confirmed finding requires a new or changed Django regression test and a failing assertion before Dev fixes it. A missing scanner, incomplete review, untested finding, or review error escalates without publishing a PR. Both Claude and Codex run inside the isolated worktree; git push, GitHub, tests, and deployment commands remain under orchestrator control.
 
 ## Run
 
@@ -53,12 +61,16 @@ The run requires an open issue. It creates `agent/<issue>`, never pushes to `mai
 
 ## Budgets and release safety
 
-- Defaults: at most 3 QA retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
+- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
 - Codex estimate rates default to USD 1.75 per million uncached input tokens, USD 0.175 per million cached input tokens, and USD 14 per million output tokens (the published GPT-5.3-Codex API rates). Override with `ORCHESTRATOR_CODEX_INPUT_USD_PER_MILLION`, `ORCHESTRATOR_CODEX_CACHED_INPUT_USD_PER_MILLION`, and `ORCHESTRATOR_CODEX_OUTPUT_USD_PER_MILLION` when the selected model/rates differ. Verify current rates before relying on the estimate. These values do not measure subscription charges.
-- Token totals are checked after each response; neither backend provides a request-level token cap here, so one response can cross the token limit before subsequent calls stop. The USD gate works the same way for Codex's estimated API-equivalent cost. If a hard per-invocation token ceiling is required, this CLI backend cannot provide it; the run escalates immediately after an observed cumulative overrun.
+- The run escalates when measured usage exceeds either budget or cost cannot be measured. Token totals are checked after each response; neither backend provides a request-level token cap here, so one response can cross the limit before subsequent calls stop. For Codex, the USD budget uses an estimate, not subscription billing. A hard per-invocation token ceiling is unavailable through this Codex CLI backend.
 - `ORCHESTRATOR_DEV_DEPLOY_COMMAND` is optional. If unset, the dev-deploy stage is recorded as blocked and no deployment is attempted; the PR can still be created for human review.
 - Production requires a merged PR, a named operator, and `ORCHESTRATOR_PROD_DEPLOY_COMMAND`, followed by an explicit `resume-prod` command. No production action happens during `run`.
-- Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store bounded summaries, timestamps, status, token counts, and cost.
+- Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store placeholders for issue/model text alongside timestamps, status, token counts, cost basis, and redacted event types.
+
+## Red-team review
+
+The security reviewer follows `.claude/skills/role-access-reviewer/SKILL.md`; its permission scanner runs in the isolated worktree before each security review. Scanner output is only a lead. The reviewer must inspect changed endpoints and neighboring object scoping, and must leave a confirmed finding as a failing regression test for Dev. The review uses no live production requests or credentials. See [the recorded baseline](red-team.md) for the initial scan result and its limits.
 
 ## Run records
 

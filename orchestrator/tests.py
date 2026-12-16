@@ -15,7 +15,9 @@ class GraphTests(unittest.TestCase):
     def test_qa_retry_loop_is_bounded_by_transition_outcomes(self) -> None:
         self.assertEqual(next_node("qa", "retry"), "dev")
         self.assertEqual(next_node("qa", "exhausted"), "escalate")
-        self.assertEqual(next_node("qa", "pass"), "deploy_dev")
+        self.assertEqual(next_node("qa", "pass"), "qa_security")
+        self.assertEqual(next_node("qa_security", "pass"), "deploy_dev")
+        self.assertEqual(next_node("qa_security", "retry"), "dev")
 
     def test_release_requires_human_gate(self) -> None:
         self.assertEqual(next_node("deploy_dev", "pass"), "human_gate")
@@ -93,7 +95,6 @@ class ConfigurationTests(unittest.TestCase):
             self.assertEqual(state.node_logs[-1].status, "fail")
             self.assertEqual(workflow.store.load(state.run_id).used_usd, 0.75)
 
-
 class CodexAdapterTests(unittest.TestCase):
     def test_normalizes_mock_jsonl_usage_message_and_safe_trace(self) -> None:
         events = [
@@ -122,8 +123,8 @@ class CodexAdapterTests(unittest.TestCase):
         ])
         completed = type("Completed", (), {"stdout": stream, "stderr": "", "returncode": 0})()
         with patch.dict("os.environ", {"GH_TOKEN": "do-not-pass", "CODEX_HOME": "/local/codex"}):
-          with patch("orchestrator.engine.subprocess.run", return_value=completed) as run:
-            reply = CodexCLI().run("mock prompt", cwd=Path.cwd(), remaining_usd=1.0)
+            with patch("orchestrator.engine.subprocess.run", return_value=completed) as run:
+                reply = CodexCLI().run("mock prompt", cwd=Path.cwd(), remaining_usd=1.0)
         self.assertEqual(reply.text, "hello")
         self.assertIn("--json", run.call_args.args[0])
         self.assertIn("read-only", run.call_args.args[0])
@@ -131,3 +132,23 @@ class CodexAdapterTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["input"], "mock prompt")
         self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(run.call_args.kwargs["env"]["CODEX_HOME"], "/local/codex")
+
+    def test_intake_can_pause_for_a_phone_clarification(self) -> None:
+        class ClarifyingClaude:
+            def run(self, prompt: str, *, cwd: Path, remaining_usd: float) -> AgentReply:
+                return AgentReply("INTAKE: CLARIFY: Which candidate roles should be included?", Usage(5, 8, 0.01))
+
+        with TemporaryDirectory() as directory:
+            repo = Path(directory)
+            workflow = Orchestrator(repo, max_usd=1.0, claude=ClarifyingClaude())
+            workflow._prompt = lambda state, node, extra="": "test prompt"
+            state = RunState(
+                run_id="54-clarify", issue_number=54, issue_title="phone request", issue_url="https://example/54",
+                issue_body_sha256="abc", branch="agent/54", base_ref="origin/main", status="running",
+                current_node="intake", created_at=utc_now(), updated_at=utc_now(), max_qa_retries=3,
+                max_tokens=1000, max_usd=1.0,
+            )
+            response = workflow.intake_node(state, repo)
+            self.assertEqual(response, "INTAKE: CLARIFY: Which candidate roles should be included?")
+            self.assertEqual(state.status, "needs_clarification")
+            self.assertEqual(state.summaries["intake_reply"], "Which candidate roles should be included?")

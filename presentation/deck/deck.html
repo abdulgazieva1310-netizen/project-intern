@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>InternRadar — final defense</title>
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Inter, "Segoe UI", Arial, sans-serif; color: #191919; }
+.slide { width: 1280px; height: 720px; padding: 56px 72px; position: relative; page-break-after: always; overflow: hidden; background: #fff; }
+.slide:last-child { page-break-after: auto; }
+.kicker { font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: #0e7c66; font-weight: 700; margin-bottom: 10px; }
+h1 { font-size: 64px; margin: 0 0 18px; letter-spacing: -.02em; }
+h2 { font-size: 38px; margin: 0 0 26px; letter-spacing: -.01em; }
+p, li { font-size: 21px; line-height: 1.45; }
+ul { margin: 0; padding-left: 24px; } li { margin-bottom: 8px; }
+.muted { color: #666; }
+.foot { position: absolute; bottom: 26px; left: 72px; right: 72px; font-size: 13px; color: #888; display: flex; justify-content: space-between; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; }
+.cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+.card { border: 1px solid #e3e3e3; border-radius: 12px; padding: 18px 20px; }
+.card h3 { margin: 0 0 8px; font-size: 20px; }
+.card p { font-size: 17px; margin: 0; }
+.big { font-size: 46px; font-weight: 800; letter-spacing: -.02em; }
+.cover { background: #0b1f1a; color: #f2f2f2; }
+.cover .kicker { color: #4fd1b0; }
+.cover .muted { color: #a9b8b3; }
+.radar { position: absolute; right: -120px; top: -60px; width: 640px; height: 640px; border-radius: 50%;
+  background: repeating-radial-gradient(circle, rgba(79,209,176,.18) 0 2px, transparent 2px 70px); }
+.flow { display: flex; align-items: stretch; gap: 10px; margin-top: 8px; }
+.step { flex: 1; border-radius: 10px; padding: 14px; background: #f3f7f6; border: 1px solid #d5e6e1; }
+.step b { display: block; font-size: 17px; margin-bottom: 6px; }
+.step span { font-size: 14px; color: #444; line-height: 1.35; display: block; }
+.arrow { align-self: center; color: #0e7c66; font-size: 22px; }
+.diagram { display: grid; gap: 12px; }
+.row { display: flex; gap: 12px; justify-content: center; }
+.box { border: 1.5px solid #9cc9bd; border-radius: 10px; padding: 10px 14px; font-size: 15px; text-align: center; background: #fff; min-width: 150px; }
+.box small { display: block; color: #666; font-size: 12px; }
+.box.ext { border-style: dashed; border-color: #aaa; }
+.box.todo { border-color: #f2a600; background: #fffaf0; }
+.zone { border: 1px solid #e0e0e0; border-radius: 14px; padding: 14px; background: #fafafa; }
+.zone > .label { font-size: 12px; text-transform: uppercase; letter-spacing: .1em; color: #777; margin-bottom: 8px; }
+.down { text-align: center; color: #0e7c66; font-size: 18px; line-height: 1; }
+table { border-collapse: collapse; width: 100%; font-size: 17px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e6e6e6; }
+th { color: #666; font-weight: 600; font-size: 14px; text-transform: uppercase; letter-spacing: .05em; }
+.tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e8f5f1; color: #0e7c66; font-weight: 700; }
+.tag.todo { background: #fff3d6; color: #8a5a00; }
+.quote { font-size: 22px; font-style: italic; border-left: 4px solid #0e7c66; padding-left: 16px; margin: 0 0 14px; }
+</style></head><body>
+
+<!-- 1 -->
+<section class="slide cover">
+  <div class="radar"></div>
+  <div style="margin-top:150px; position:relative">
+    <div class="kicker">AI-Native Production Engineering · Final defense</div>
+    <h1>InternRadar</h1>
+    <p style="font-size:28px; max-width:720px">Internships and junior IT roles in Kazakhstan, in one place, with an honest fit check before you apply.</p>
+    <p class="muted" style="margin-top:40px; font-size:18px">dooloe · Product &nbsp;|&nbsp; abdulgazieva1310-netizen · AI &amp; Agents &nbsp;|&nbsp; ttogzhann · Full-Stack &nbsp;|&nbsp; sabinasuleimenn-ss · Infra &amp; SRE</p>
+  </div>
+</section>
+
+<!-- 2 Product origin -->
+<section class="slide">
+  <div class="kicker">1 · Product: origin</div>
+  <h2>A Kazakhstan edition of a proven niche product</h2>
+  <div class="cols">
+    <div>
+      <p><b>Inspiration:</b> DirectRoles on TrustMRR (verified revenue): junior roles pulled straight from company career pages.</p>
+      <p><b>Our angle:</b> students and fresh graduates in KZ/CIS search across Telegram channels, hh.kz and company sites, and track everything by hand.</p>
+      <p><b>Business model:</b> paid postings and Featured Listings for employers; free for candidates.</p>
+    </div>
+    <div class="card" style="background:#f6faf9">
+      <h3>What the candidate gets</h3>
+      <ul style="font-size:18px">
+        <li>"No experience" filter, deadlines, salary, required skills</li>
+        <li>AI fit check: which of your skills match, which are gaps, with evidence</li>
+        <li>Application tracker with status history and interview invites</li>
+      </ul>
+    </div>
+  </div>
+  <div class="foot"><span>docs/product/office-hours.md · ceo-review.md</span><span>2</span></div>
+</section>
+
+<!-- 3 Validation -->
+<section class="slide">
+  <div class="kicker">1 · Product: validation</div>
+  <h2>Candidate research: early signals</h2>
+  <div class="cols">
+    <div>
+      <p class="quote">"Not even a 'no, thanks' — just total silence."</p>
+      <p class="quote">"HR copied the wrong template, we actually need a Middle Data Engineer."</p>
+      <ul style="font-size:19px">
+        <li>7/15 reported a hiring task taking at least four hours</li>
+        <li>5/15 reported no reply or useful feedback after a task</li>
+        <li>4/15 learned a material role detail late; themes overlap</li>
+      </ul>
+    </div>
+    <div>
+      <div class="cols" style="gap:16px">
+        <div class="card"><div class="big">15</div><p>owner-reported candidate interviews (#44)</p></div>
+        <div class="card"><div class="big">19/60</div><p>public reports source-checked (#132); 41 unverified</p></div>
+      </div>
+      <div class="card" style="margin-top:16px; border-color:#f2a600; background:#fffaf0">
+        <h3>Evidence still needed <span class="tag todo">dooloe</span></h3>
+        <p>Small, nonrepresentative research sample. Pilot user count, activation and revenue unavailable; 20 users is a target (#50).</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>presentation/product-info.md · docs/product/cusdev-synthesis.md · pain-mining.md</span><span>3</span></div>
+</section>
+
+<!-- 4 Architecture -->
+<section class="slide">
+  <div class="kicker">2 · Application architecture</div>
+  <h2>One contract, one API, async work off the request path</h2>
+  <div class="diagram">
+    <div class="row"><div class="box">React frontend<small>typed client from openapi.yaml</small></div></div>
+    <div class="down">↓ HTTPS, session + CSRF</div>
+    <div class="row"><div class="box" style="min-width:420px">Django REST API (gunicorn)<small>openapi.yaml is the contract · CI fails on drift</small></div></div>
+    <div class="down">↓</div>
+    <div class="row">
+      <div class="box">PgBouncer → PostgreSQL 16<small>pooling, GIN search index</small></div>
+      <div class="box">Redis + Celery<small>e-mails, reminders, expiry</small></div>
+      <div class="box">S3 (private)<small>CVs, never public</small></div>
+      <div class="box">OpenTelemetry<small>traces, metrics, JSON logs</small></div>
+    </div>
+    <div class="down">↓ timeouts, retries, circuit breakers, fallbacks</div>
+    <div class="row">
+      <div class="box ext">OpenAI<small>skills fit, rule-based fallback</small></div>
+      <div class="box ext">Resend<small>transactional e-mail</small></div>
+      <div class="box ext">Google Calendar<small>interviews</small></div>
+      <div class="box ext">Microsoft Graph<small>interviews</small></div>
+      <div class="box ext">Company ATS APIs<small>vacancy collection (#60)</small></div>
+    </div>
+  </div>
+  <div class="foot"><span>docs/specs/ARCHITECTURE.md · docs/adr/0001–0008</span><span>4</span></div>
+</section>
+
+<!-- 5 AI pipeline -->
+<section class="slide">
+  <div class="kicker">2 · AI-native development process</div>
+  <h2>From an issue to a deployed change, with gates at every step</h2>
+  <div class="flow">
+    <div class="step"><b>Specs</b><span>PRD, ARCHITECTURE, DATA_MODEL, 8 ADRs, openapi.yaml; AGENTS.md / CLAUDE.md harness</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Skills</b><span>10 GitHub skills (superpowers) + 3 own: role-access-reviewer, openapi-drift-auditor, incident-triage</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Orchestrator graph</b><span>Intake → PM → EngReview → Dev ⇄ QA (≤3 retries) → DeployDev → Human gate; token and $ budgets</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>QA gates (CI)</b><span>tests on Postgres + Redis, migrations and OpenAPI drift checks, gitleaks, Trivy, Helm lint, frontend build</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Phone → deploy</b><span>Telegram text/voice → labelled issue → orchestrator (#54); prod alerts to Telegram</span></div>
+  </div>
+  <div class="cols3" style="margin-top:34px">
+    <div class="card"><div class="big">40+</div><p>labelled issues; every PR says <code>Closes #N</code></p></div>
+    <div class="card"><div class="big">13</div><p>skills in <code>.claude/skills</code>, with usage evidence</p></div>
+    <div class="card"><div class="big">0</div><p>secrets in the repo: gitleaks scans the full history on every PR</p></div>
+  </div>
+  <div class="foot"><span>docs/agents/orchestrator.md · SKILLS_INVENTORY.md · .github/workflows</span><span>5</span></div>
+</section>
+
+<!-- 6 Demo -->
+<section class="slide">
+  <div class="kicker">3 · The one feature</div>
+  <h2>"Am I a fit?" before you apply</h2>
+  <div class="cols">
+    <div>
+      <ul>
+        <li>Candidate opens a vacancy and asks for a fit check</li>
+        <li>AI compares their skills (and CV evidence, #78) with the vacancy's requirements</li>
+        <li>Answer: matched skills, gaps, a short grounded explanation, marked advisory</li>
+        <li>If OpenAI is down or slow: a rule-based answer in milliseconds, never an error</li>
+      </ul>
+    </div>
+    <div class="card" style="background:#f6faf9">
+      <h3>Live demo (60 s)</h3>
+      <p>1. Search "Python", filter "no experience"<br>2. Open a vacancy → "Check my fit"<br>3. Show matched skills and gaps<br>4. Apply; the tracker shows the new status</p>
+      <p class="muted" style="margin-top:14px">Shown live in the browser, not on slides.</p>
+    </div>
+  </div>
+  <div class="foot"><span>domain/skills_matching.py · frontend/</span><span>6</span></div>
+</section>
+
+<!-- 7 Infra -->
+<section class="slide">
+  <div class="kicker">4 · Production infrastructure</div>
+  <h2>Kubernetes, managed data, everything as code</h2>
+  <div class="diagram">
+    <div class="row"><div class="box todo">.kz domain + Cloudflare (WAF, DNS)<small>#64, #68</small></div></div>
+    <div class="down">↓ TLS (cert-manager)</div>
+    <div class="zone"><div class="label">Managed Kubernetes · Helm chart · dev and prod namespaces · Terraform (#66, #67)</div>
+      <div class="row">
+        <div class="box">Ingress</div>
+        <div class="box">API pods ×2–10<small>HPA, PDB, probes, non-root</small></div>
+        <div class="box">Celery workers<small>HPA</small></div>
+        <div class="box">PgBouncer ×2</div>
+        <div class="box">Migrate job<small>pre-upgrade hook</small></div>
+        <div class="box">Backup CronJob<small>daily pg_dump</small></div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="box">Managed PostgreSQL<small>PITR + dumps in S3</small></div>
+      <div class="box">Managed Redis</div>
+      <div class="box">Object storage</div>
+      <div class="box">Grafana (LGTM)<small>RED/USE, 4 alerts → Telegram</small></div>
+    </div>
+    <div class="row"><div class="box" style="min-width:640px">GitHub Actions → image scanned by Trivy → GHCR → helm upgrade --atomic (rolls back if pods are not ready)</div></div>
+  </div>
+  <div class="foot"><span>infra/helm · infra/observability · docs/infra · <span class="tag todo">cluster, domain, Terraform pending</span></span><span>7</span></div>
+</section>
+
+<!-- 8 Load -->
+<section class="slide">
+  <div class="kicker">4 · Load tests, 1K → 100K users</div>
+  <h2>One pod's ceiling went from ~72 to ~130 requests/s</h2>
+  <div class="cols" style="grid-template-columns: 640px 1fr">
+    <div>
+      <img src="rps-chart.svg" width="620" alt="Achieved requests per second by tier, before and after the fixes">
+      <p class="muted" style="font-size:14px">k6, 4 personas (60% browse, 25% apply, 10% search, 5% employer), Little's Law: λ = N/3600, L = λ·W, RPS = λ·9. One pod, 3 workers.</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>Tier</th><th>p95 before</th><th>p95 after</th></tr>
+        <tr><td>10K</td><td>145 ms</td><td>85 ms</td></tr>
+        <tr><td>25K</td><td>269 ms</td><td>100 ms</td></tr>
+        <tr><td>50K</td><td>9,087 ms</td><td><b>187 ms</b></td></tr>
+        <tr><td>100K</td><td>31,624 ms</td><td>11,737 ms*</td></tr>
+      </table>
+      <p style="font-size:16px; margin-top:14px">* above 50K one pod saturates: that is where the HPA adds pods (5 at 100K).</p>
+    </div>
+  </div>
+  <div class="foot"><span>docs/load-testing/REPORT.md · load-testing/k6</span><span>8</span></div>
+</section>
+
+<!-- 9 Bottlenecks + chaos -->
+<section class="slide">
+  <div class="kicker">4 · What broke, and what we changed</div>
+  <h2>Bottlenecks found by measurement, failures rehearsed on purpose</h2>
+  <div class="cols">
+    <div>
+      <table>
+        <tr><th>Bottleneck</th><th>Before</th><th>After</th></tr>
+        <tr><td>Skills search (GIN index)</td><td>116 ms</td><td>7 ms</td></tr>
+        <tr><td>Feed ordering (index)</td><td>17.6 ms</td><td>0.5 ms</td></tr>
+        <tr><td>New DB connections at 25K</td><td>9,378</td><td>382</td></tr>
+        <tr><td>Request with Redis down</td><td>19.2 s</td><td>0.03 s</td></tr>
+      </table>
+      <p style="font-size:16px" class="muted">PgBouncer: 8 app processes on 5 real DB connections, 0% errors at 25K.</p>
+    </div>
+    <div>
+      <table>
+        <tr><th>Game day</th><th>Result</th></tr>
+        <tr><td>API process killed</td><td>back in 1.3 s</td></tr>
+        <tr><td>API down</td><td>alert in 82 s</td></tr>
+        <tr><td>OpenAI 503</td><td>fallback, 0% 5xx, alert in 75 s</td></tr>
+        <tr><td>Restore drill, 200K rows</td><td>1.5 s, counts match</td></tr>
+      </table>
+      <p style="font-size:16px" class="muted">Postmortem 01, runbooks for 6 failure modes, FinOps: ~$95/month idle, &lt;$1 per 100K test.</p>
+    </div>
+  </div>
+  <div class="foot"><span>docs/infra/chaos-game-day.md · postmortem-01.md · backup-restore-drill.md</span><span>9</span></div>
+</section>
+
+<!-- 10 Close -->
+<section class="slide cover">
+  <div class="radar"></div>
+  <div style="margin-top:170px; position:relative">
+    <div class="kicker">Thank you</div>
+    <h1 style="font-size:52px">InternRadar</h1>
+    <p style="font-size:24px">github.com/abdulgazieva1310-netizen/project-intern</p>
+    <p class="muted" style="font-size:18px">Live: https://&lt;domain&gt;.kz (prod) · https://dev.&lt;domain&gt;.kz (dev) — filled in when #64 is done</p>
+  </div>
+</section>
+</body></html>

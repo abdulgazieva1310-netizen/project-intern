@@ -47,7 +47,7 @@ def _send_link(user, purpose, raw_token, *, event_key):
         action = "reset-password"
         instruction = "Reset your password"
     base_url = getattr(settings, "PUBLIC_APP_URL", "http://localhost:5173/").rstrip("/")
-    link = f"{base_url}/?flow={action}&token={raw_token}"
+    link = f"{base_url}/auth/{action}?token={raw_token}"
     duration = "24 hours" if purpose == AccountActionToken.Purpose.VERIFY_EMAIL else "1 hour"
     event_type = (
         EmailDelivery.EventType.ACCOUNT_VERIFICATION
@@ -64,9 +64,31 @@ def _send_link(user, purpose, raw_token, *, event_key):
 
 
 def send_account_link(user, purpose):
-    raw_token = issue_account_token(user, purpose)
-    record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
-    _send_link(user, purpose, raw_token, event_key=record.pk)
+    event_type = (
+        EmailDelivery.EventType.ACCOUNT_VERIFICATION
+        if purpose == AccountActionToken.Purpose.VERIFY_EMAIL
+        else EmailDelivery.EventType.ACCOUNT_RECOVERY
+    )
+    with transaction.atomic():
+        # Lock active deliveries in primary-key order to serialize against worker claim/update.
+        prior_ids = list(
+            EmailDelivery.objects.select_for_update()
+            .filter(
+                recipient_email=user.email,
+                event_type=event_type,
+                status__in=(EmailDelivery.Status.PENDING, EmailDelivery.Status.RETRYING),
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
+        )
+        if prior_ids:
+            EmailDelivery.objects.filter(pk__in=prior_ids).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
+        raw_token = issue_account_token(user, purpose)
+        record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
+        _send_link(user, purpose, raw_token, event_key=record.pk)
 
 
 def consume_verification_token(raw_token):

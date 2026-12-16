@@ -27,6 +27,7 @@ from domain.admin_dashboard_api import (
 )
 from domain.notification_api import notification_read_state, notifications
 from domain.matching_api import candidate_vacancy_match
+from domain.skill_gap_api import candidate_skill_gaps
 from domain.calendar_api import (
     microsoft_calendar_callback,
     microsoft_calendar_connect,
@@ -63,6 +64,7 @@ from domain.company_verification_api import (
 from domain.vacancy_api import (
     employer_vacancies,
     employer_vacancy,
+    public_jooble_search,
     public_vacancies,
     public_vacancy_detail,
     submit_employer_vacancy,
@@ -89,6 +91,7 @@ urlpatterns = [
     path("api/auth/me/", auth_me, name="auth-me"),
     path("api/candidate/profile/", candidate_profile, name="candidate-profile"),
     path("api/candidate/vacancies/<int:vacancy_id>/match/", candidate_vacancy_match, name="candidate-vacancy-match"),
+    path("api/candidate/skill-gaps/", candidate_skill_gaps, name="candidate-skill-gaps"),
     path("api/candidate/applications/", candidate_applications, name="candidate-applications"),
     path("api/candidate/applications/<int:application_id>/", candidate_application_detail, name="candidate-application-detail"),
     path("api/notifications/", notifications, name="notifications"),
@@ -136,6 +139,7 @@ urlpatterns = [
     path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/", employer_vacancy, name="employer-vacancy"),
     path("api/employer/companies/<int:company_id>/vacancies/<int:vacancy_id>/submit/", submit_employer_vacancy, name="submit-employer-vacancy"),
     path("api/vacancies/", public_vacancies, name="public-vacancies"),
+    path("api/vacancies/jooble/", public_jooble_search, name="public-jooble-search"),
     path("api/vacancies/<int:vacancy_id>/", public_vacancy_detail, name="public-vacancy-detail"),
     path("api/admin/vacancies/pending/", admin_vacancy_queue, name="admin-vacancy-queue"),
     path("api/admin/vacancies/<int:vacancy_id>/", admin_vacancy_detail, name="admin-vacancy-detail"),

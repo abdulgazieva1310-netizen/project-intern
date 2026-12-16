@@ -7,7 +7,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
-from django.db.models import JSONField, Q, TextField
+from django.db.models import F, JSONField, Q, TextField
 from django.db.models.functions import Cast, Lower
 from django.utils import timezone
 from rest_framework import serializers
@@ -15,6 +15,7 @@ from rest_framework.decorators import api_view, permission_classes, throttle_sco
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from domain import jooble
 from domain.models import (
     Company,
     EmployerMembership,
@@ -75,21 +76,42 @@ def _public_visibility_queryset():
         company__approval_status=Company.ApprovalStatus.APPROVED,
     ).filter(
         Q(application_deadline__isnull=True) | Q(application_deadline__gte=today)
-    ).select_related("company")
+    ).filter(
+        Q(source__isnull=True)
+        | Q(source_active=True, source__permission_verified_at__isnull=False,
+            source__company_id=F("company_id"))
+    ).select_related("company", "source")
 
 
 def _public_company_summary(company):
     return {"id": company.pk, "name": company.name}
 
 
+def _attribution(vacancy):
+    if not vacancy.source_id:
+        return {}
+    source = vacancy.source
+    fields = {
+        "source_type": "ats",
+        "source_name": source.get_provider_display(),
+        "source_url": vacancy.source_url,
+        "application_delivery_verified": False,
+    }
+    if source.last_fetched_at:
+        fields["last_fetched_at"] = source.last_fetched_at.isoformat()
+    return fields
+
+
 def _public_list_payload(vacancy):
     payload = {field: getattr(vacancy, field) for field in PUBLIC_LIST_FIELDS}
+    payload.update(_attribution(vacancy))
     payload["company"] = _public_company_summary(vacancy.company)
     return payload
 
 
 def _public_detail_payload(vacancy):
     payload = {field: getattr(vacancy, field) for field in PUBLIC_FIELDS}
+    payload.update(_attribution(vacancy))
     payload["company"] = {
         field: getattr(vacancy.company, field)
         for field in PUBLIC_COMPANY_PROFILE_FIELDS
@@ -464,6 +486,8 @@ def _vacancy_for_company(company, vacancy_id):
 
 
 def _vacancy_status_error(vacancy):
+    if vacancy.source_id:
+        return Response({"detail": "Imported listings are managed by the source."}, status=409)
     if vacancy.status in (Vacancy.Status.CLOSED, Vacancy.Status.EXPIRED):
         return Response({"detail": "Closed or expired vacancies cannot be edited or resubmitted."}, status=409)
     return None
@@ -615,7 +639,31 @@ def public_vacancies(request):
         "next": page + 1 if start + page_size < count else None,
         "previous": page - 1 if page > 1 else None,
         "results": [_public_list_payload(row) for row in results],
+        **({"jooble_available": True} if jooble.enabled() else {}),
     })
+
+
+@api_view(["GET"])
+@throttle_scope("public_search")
+@permission_classes([AllowAny])
+def public_jooble_search(request):
+    headers = {"Cache-Control": "no-store"}
+    if not jooble.enabled():
+        return Response({"detail": "Not found."}, status=404, headers=headers)
+    if request.query_params.keys() - {"q", "country", "city", "opportunity_type"}:
+        return Response({"detail": "Unsupported Jooble search filter."}, status=400, headers=headers)
+    filters, errors = _public_vacancy_filters(request.query_params)
+    if errors:
+        return Response(errors, status=400, headers=headers)
+    if filters.get("country", "Kazakhstan").casefold() not in jooble.COUNTRIES:
+        return Response({"results": []}, headers=headers)
+    if "city" in filters and filters["city"].casefold() not in jooble.CITY_ALIASES:
+        return Response({"results": []}, headers=headers)
+    try:
+        results = jooble.search(filters)
+    except jooble.JoobleUnavailable:
+        return Response({"detail": "Jooble search is temporarily unavailable."}, status=503, headers=headers)
+    return Response({"results": results}, headers=headers)
 
 
 @api_view(["GET"])

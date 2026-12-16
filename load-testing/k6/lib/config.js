@@ -52,3 +52,11 @@ export function thinkSeconds() {
   const scale = num('THINK_SCALE', 1);
   return (8 + Math.random() * 12) * scale; // 8-20 s like a person reading a vacancy card
 }
+
+// Browser VU concurrency for a tier (1-20 headless browsers alongside protocol VUs).
+export function browserVusForTier(users) {
+  if (__ENV.BROWSER_VUS !== undefined && __ENV.BROWSER_VUS !== '') {
+    return Number(__ENV.BROWSER_VUS);
+  }
+  return Math.min(20, Math.max(1, Math.round(users / 5000)));
+}
