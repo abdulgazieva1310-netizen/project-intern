@@ -1,5 +1,6 @@
-"""Rank CV skill gaps by the number of currently public vacancies they cover."""
+"""Compare a private CV with structured skills on currently public vacancies."""
 
+import heapq
 import re
 from urllib.parse import quote_plus
 
@@ -8,7 +9,7 @@ from django.core.exceptions import ImproperlyConfigured
 from rest_framework.decorators import api_view, permission_classes, throttle_scope
 from rest_framework.response import Response
 
-from domain.cv_assessment import CVExtractionError, extract_cv_text
+from domain.cv_assessment import CVExtractionError, NEGATION_RE, extract_cv_text
 from domain.document_storage import ObjectStorageError, open_object
 from domain.models import CandidateDocument
 from domain.permissions import IsCandidate
@@ -29,9 +30,18 @@ _LEARNING_RESOURCES = {
 }
 
 
-def _has_skill(text, skill):
-    # Match a whole phrase so, for example, "Go" does not match "Google".
-    return re.search(rf"(?<![\w]){re.escape(skill)}(?![\w])", text, re.IGNORECASE) is not None
+RANKING_LIMIT = 10
+
+
+def _skill_evidence(text, skill):
+    match = re.search(rf"(?<!\w){re.escape(skill)}(?!\w)", text, re.IGNORECASE)
+    if match is None:
+        return {"status": "gap", "cv_quote": None}
+    # Keep the quote verbatim, short, and on the same CV line as the skill.
+    start = max(text.rfind("\n", 0, match.start()) + 1, match.start() - 50)
+    end = text.find("\n", match.end(), match.end() + 50)
+    quote = text[start:end if end >= 0 else match.end() + 50].strip()
+    return {"status": "uncertain" if NEGATION_RE.search(quote) else "matched", "cv_quote": quote}
 
 
 def _learning_resources(skill):
@@ -46,13 +56,18 @@ def _learning_resources(skill):
     }]
 
 
-def _rank_skill_gaps(cv_text):
+def _rank_skill_gaps(cv_text, include_vacancies):
     # Count each public vacancy once per normalized skill, using only real rows.
     counts = {}
-    vacancies = _public_visibility_queryset().select_related(None).only("id", "required_skills")
-    for vacancy in vacancies.iterator():
+    evidence = {}
+    top = []
+    active_count = 0
+    vacancies = _public_visibility_queryset().order_by().values_list("id", "title", "required_skills")
+    for vacancy_id, title, skills in vacancies.iterator():
+        active_count += 1
         seen = set()
-        for value in vacancy.required_skills or []:
+        requirements = []
+        for value in skills or []:
             if not isinstance(value, str):
                 continue
             skill = value.strip()
@@ -62,6 +77,24 @@ def _rank_skill_gaps(cv_text):
             seen.add(key)
             entry = counts.setdefault(key, {"skill": skill, "count": 0})
             entry["count"] += 1
+            if key not in evidence:
+                evidence[key] = _skill_evidence(cv_text, skill)
+            if include_vacancies:
+                requirements.append({"skill": skill, **evidence[key]})
+
+        if requirements:
+            matched = sum(item["status"] == "matched" for item in requirements)
+            coverage = matched / len(requirements)
+            row = {
+                "id": vacancy_id,
+                "title": title,
+                "match_percent": round(100 * coverage),
+                "requirements": requirements,
+            }
+            # Compare unrounded fractions, then prefer the lower vacancy ID for ties.
+            heapq.heappush(top, (coverage, -vacancy_id, row))
+            if len(top) > RANKING_LIMIT:
+                heapq.heappop(top)
 
     results = [
         {
@@ -70,10 +103,13 @@ def _rank_skill_gaps(cv_text):
             "resources": _learning_resources(entry["skill"]),
         }
         for key, entry in counts.items()
-        if not _has_skill(cv_text, entry["skill"])
+        if evidence[key]["status"] == "gap"
     ]
     results.sort(key=lambda item: (-item["active_vacancies_unlocked"], item["skill"].casefold()))
-    return results
+    response = {"active_vacancy_count": active_count, "missing_skills": results}
+    if include_vacancies:
+        response["ranked_vacancies"] = [row for _, _, row in sorted(top, reverse=True)]
+    return response
 
 
 @api_view(["POST"])
@@ -81,8 +117,11 @@ def _rank_skill_gaps(cv_text):
 @permission_classes([IsCandidate])
 def candidate_skill_gaps(request):
     payload = request.data
-    if not isinstance(payload, dict) or set(payload) != {"cv_document_id", "consent"}:
+    if not isinstance(payload, dict) or payload.keys() - {"include_vacancies"} != {"cv_document_id", "consent"}:
         return Response({"detail": "Skill-gap ranking requires cv_document_id and explicit consent."}, status=400)
+    include_vacancies = payload.get("include_vacancies", False)
+    if not isinstance(include_vacancies, bool):
+        return Response({"include_vacancies": ["Expected a boolean."]}, status=400)
     document_id = payload.get("cv_document_id")
     if isinstance(document_id, bool) or not isinstance(document_id, int) or document_id < 1:
         return Response({"cv_document_id": ["A valid document ID is required."]}, status=400)
@@ -108,16 +147,16 @@ def candidate_skill_gaps(request):
         return Response({
             "assessment_status": "insufficient_evidence",
             "missing_skills": [],
+            **({"ranked_vacancies": []} if include_vacancies else {}),
             "uncertainty": f"CV text could not be extracted ({error.code}); no skill gaps were inferred.",
-        })
+        }, headers={"Cache-Control": "private, no-store"})
 
     return Response({
         "assessment_status": "complete",
-        "missing_skills": _rank_skill_gaps(cv_text),
-        "active_vacancy_count": _public_visibility_queryset().count(),
+        **_rank_skill_gaps(cv_text, include_vacancies),
         "uncertainty": (
             "Skills are matched by exact phrases in extracted CV text and public vacancy requirements. "
             "A missing phrase does not prove a skill is absent. Vacancy counts reflect the current database."
         ),
         "cv_notes": notes,
-    })
+    }, headers={"Cache-Control": "private, no-store"})

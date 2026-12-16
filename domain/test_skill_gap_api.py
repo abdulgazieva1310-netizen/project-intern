@@ -78,13 +78,45 @@ class CandidateSkillGapAPITests(TestCase):
         self.assertTrue(all(item["resources"][0]["free"] for item in response.data["missing_skills"]))
         self.assertEqual(response.data["cv_notes"], ["contacts redacted"])
         self.assertIn("missing phrase does not prove", response.data["uncertainty"])
+        self.assertNotIn("ranked_vacancies", response.data)
+
+    def test_optional_map_ranks_all_public_rows_with_distinct_skills_and_verbatim_evidence(self):
+        cv = "Built a PYTHON service at Google.\nNo Django experience."
+        low = self.make_vacancy("Partial", ["Python", "python", "Django", "Go"])
+        for index in range(12):
+            self.make_vacancy(f"No overlap {index}", ["CSS"])
+        high = self.make_vacancy("Supported", ["Python"])
+        self.make_vacancy("Empty", [])
+        self.make_vacancy("Closed", ["Python"], status=Vacancy.Status.CLOSED)
+        with (
+            patch("domain.skill_gap_api.open_object", return_value=BytesIO(b"cv")) as read,
+            patch("domain.skill_gap_api.extract_cv_text", return_value=(cv, [])) as extract,
+        ):
+            response = self.client.post(self.url, {
+                "cv_document_id": self.document.pk, "consent": True, "include_vacancies": True,
+            }, format="json")
+
+        read.assert_called_once_with(self.document.object_key)
+        extract.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        ranked = response.data["ranked_vacancies"]
+        self.assertEqual(len(ranked), 10)
+        self.assertEqual([(r["id"], r["match_percent"]) for r in ranked[:2]], [(high.pk, 100), (low.pk, 33)])
+        self.assertEqual([r["title"] for r in ranked[2:]], [f"No overlap {i}" for i in range(8)])
+        self.assertEqual(ranked[1]["requirements"], [
+            {"skill": "Python", "status": "matched", "cv_quote": "Built a PYTHON service at Google."},
+            {"skill": "Django", "status": "uncertain", "cv_quote": "No Django experience."},
+            {"skill": "Go", "status": "gap", "cv_quote": None},
+        ])
+        self.assertEqual(response.data["active_vacancy_count"], 15)
 
     def test_requires_explicit_consent_and_an_owned_document(self):
         no_consent = self.client.post(
-            self.url, {"cv_document_id": self.document.pk, "consent": False}, format="json"
+            self.url, {"cv_document_id": self.document.pk, "consent": False, "include_vacancies": True}, format="json"
         )
         foreign = self.client.post(
-            self.url, {"cv_document_id": self.foreign_document.pk, "consent": True}, format="json"
+            self.url, {"cv_document_id": self.foreign_document.pk, "consent": True, "include_vacancies": True}, format="json"
         )
 
         self.assertEqual(no_consent.status_code, 400)
@@ -98,9 +130,10 @@ class CandidateSkillGapAPITests(TestCase):
             patch("domain.skill_gap_api.extract_cv_text", side_effect=CVExtractionError("unreadable_docx")),
         ):
             response = self.client.post(
-                self.url, {"cv_document_id": self.document.pk, "consent": True}, format="json"
+                self.url, {"cv_document_id": self.document.pk, "consent": True, "include_vacancies": True}, format="json"
             )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data["assessment_status"], "insufficient_evidence")
         self.assertEqual(response.data["missing_skills"], [])
+        self.assertEqual(response.data["ranked_vacancies"], [])

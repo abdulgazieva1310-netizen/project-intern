@@ -43,7 +43,13 @@ test("Jooble discovery stays separate from local vacancies and uses its original
   );
   await expect(card.getByRole("button")).toHaveCount(0);
   await page.getByLabel("Experience requirement").selectOption("false");
-  await page.getByRole("button", { name: "Apply filters" }).click();
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/vacancies/" && url.searchParams.get("experience_required") === "false";
+    }),
+    page.getByRole("button", { name: "Apply filters" }).click(),
+  ]);
   await expect(section).toHaveCount(0);
 });
 
