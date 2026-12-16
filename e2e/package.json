@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "test:headed": "playwright test --headed",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "load:browser": "node ../load-testing/playwright/browser-load.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.52.0",

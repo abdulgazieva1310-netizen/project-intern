@@ -42,13 +42,13 @@ reserved `.test` domain.
 
 | Tier | Concurrent users (Little) | Max VUs (protocol + browser) | Target RPS | Achieved RPS | p50 ms | p95 ms | p99 ms | Errors % | LCP / FCP | DB connections: max open / new | Busy CPU cores (whole box) | Replicas (local / planned HPA) | Cost estimate / month |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1K | 33 | 9 + 0 | 2.5 | 1.9 | 8 | 75 | 288 | 0.00 | pending #58 | 4 / 61 | 0.18 | 1 pod, 3 workers / 2 | ~$90 |
-| 5K | 167 | 31 + 0 | 12.5 | 9.3 | 8 | 91 | 273 | 0.00 | pending #58 | 4 / 109 | 0.4 | 1 pod, 3 workers / 2 | ~$90 |
-| 10K | 333 | 62 + 0 | 25.0 | 18.5 | 8 | 85 | 263 | 0.00 | pending #58 | 4 / 178 | 0.62 | 1 pod, 3 workers / 2 | ~$90 |
-| 25K | 833 | 147 + 0 | 62.5 | 46.8 | 9 | 100 | 275 | 0.01 | pending #58 | 4 / 382 | 1.3 | 1 pod, 3 workers / 2 | ~$90 |
-| 50K | 1667 | 303 + 0 | 125.0 | 93.2 | 22 | 187 | 298 | 0.01 | pending #58 | 5 / 734 | 2.19 | 1 pod, 3 workers / 3 | ~$105 |
-| 75K | 2500 | 1098 + 0 | 187.5 | 129.7 | 3638 | 4830 | 5018 | 0.06 | pending #58 | 5 / 1061 | 2.82 | 1 pod, 3 workers / 4 | ~$160 |
-| 100K | 3333 | 1949 + 0 | 250.0 | 132.6 | 7889 | 11737 | 11968 | 0.06 | pending #58 | 4 / 1072 | 3.05 | 1 pod, 3 workers / 5 | ~$160 |
+| 1K | 33 | 9 + 0 | 2.5 | 1.9 | 8 | 75 | 288 | 0.00 | pending #122 | 4 / 61 | 0.18 | 1 pod, 3 workers / 2 | ~$90 |
+| 5K | 167 | 31 + 0 | 12.5 | 9.3 | 8 | 91 | 273 | 0.00 | pending #122 | 4 / 109 | 0.4 | 1 pod, 3 workers / 2 | ~$90 |
+| 10K | 333 | 62 + 0 | 25.0 | 18.5 | 8 | 85 | 263 | 0.00 | pending #122 | 4 / 178 | 0.62 | 1 pod, 3 workers / 2 | ~$90 |
+| 25K | 833 | 147 + 0 | 62.5 | 46.8 | 9 | 100 | 275 | 0.01 | pending #122 | 4 / 382 | 1.3 | 1 pod, 3 workers / 2 | ~$90 |
+| 50K | 1667 | 303 + 0 | 125.0 | 93.2 | 22 | 187 | 298 | 0.01 | pending #122 | 5 / 734 | 2.19 | 1 pod, 3 workers / 3 | ~$105 |
+| 75K | 2500 | 1098 + 0 | 187.5 | 129.7 | 3638 | 4830 | 5018 | 0.06 | pending #122 | 5 / 1061 | 2.82 | 1 pod, 3 workers / 4 | ~$160 |
+| 100K | 3333 | 1949 + 0 | 250.0 | 132.6 | 7889 | 11737 | 11968 | 0.06 | pending #122 | 4 / 1072 | 3.05 | 1 pod, 3 workers / 5 | ~$160 |
 
 ## Results before the fixes
 
@@ -69,8 +69,18 @@ $24, managed PostgreSQL 1 GB $15.15 / 2 GB $30.45 / 4 GB $60.90, managed Valkey 
 balancer $12), for the cluster kept at that size for a month; a 4-minute test run itself costs
 cents. `docs/infra/finops.md` (#72) will replace this with the real bill.
 
-LCP / FCP: `load-testing/k6/browser.js` (k6/browser, headless Chromium) is ready, but the
-frontend is not in the repository yet (#58). The browser columns get filled when it is.
+LCP / FCP: The React client (#58) and real-browser Web Vitals scenario (#131 — `load-testing/k6/browser.js`, `load-testing/k6/hybrid.js`, and `load-testing/playwright/browser-load.mjs`) are now implemented. The 1K–100K cluster table cells above remain `pending #122` until the hybrid cluster rerun executes against `https://internradar.kz`.
+
+## Local browser smoke baseline (#131)
+
+Run on 16 Dec 2026 against the local Docker Compose stack (`compose.yaml` + `compose.e2e.yaml`, Nginx serving `frontend/dist`, 2 gunicorn workers, PostgreSQL 16, Redis 7, MinIO, seeded with `manage.py seed_load_test --companies 10 --vacancies 200 --candidates 20`, `TIER=1k`, `BROWSER_VUS=2`, 4 iterations per mode, `THINK_SCALE=0.1`, `MOCK_EXTERNAL_APIS=1`). These are local smoke measurements only and do **not** represent cluster load capacity under #122.
+
+| Flow | Visits (ok / failed) | LCP p50 / p75 / p95 | FCP p50 / p75 / p95 | INP p50 / p75 / p95 | CLS p75 (initial / SPA) | Errors (page / console / 5xx / net) |
+|---|---|---|---|---|---|---|
+| Guest (landing → search & filter → vacancy detail → Sign in to apply) | 4 / 0 | 644 / 1121 / 1123.4 ms | 644 / 1121 / 1123.4 ms | 36 / 40 / 40 ms | 0.0121 / 0.0121 | 0 / 0 / 0 / 0 |
+| Authenticated candidate (`@load.internradar.test`, landing → search & filter → vacancy detail → Apply with CV) | 4 / 0 | 128 / 129 / 131.4 ms | 128 / 129 / 131.4 ms | 40 / 42 / 46.8 ms | 0.5813 / 0.5813 | 0 / 0 / 0 / 0 |
+
+Observation from the local smoke run: guest LCP/FCP/INP/CLS all passed thresholds (`< 2500 ms` / `< 1800 ms` / `< 200 ms` / `< 0.1`), and authenticated candidate LCP/FCP/INP passed with 0 errors, while authenticated landing-page CLS measured `0.5813` (above the `0.1` target) when the session header/feed settled after initial paint—tracked as an honest frontend layout-stability follow-up rather than masked.
 
 ## What the numbers say
 
@@ -124,9 +134,8 @@ a free gunicorn worker, which is why k6's p95 in the tables is much higher once 
 
 ## Still to do
 
-- Rerun on the cluster with the real domain (#66, #67) and with PgBouncer (#71); record HPA
-  replicas and managed-database CPU per tier.
-- Run `browser.js` next to `protocol.js` from 25K up once the frontend is back (#58).
+- Rerun all 7 tiers (`1K`–`100K`) on the live cluster (`https://internradar.kz`) in hybrid mode (`MODE=hybrid load-testing/run-tiers.sh` or `protocol.js` + `npm --prefix e2e run load:browser`) under **#122**; fill `LCP / FCP` for every tier and record HPA replicas, Grafana screenshots, and managed-database CPU.
+- Investigate and fix the authenticated landing-page CLS (`0.5813` observed in the #131 local smoke run) before locking final cluster CLS thresholds.
 - Next candidate bottleneck: `COUNT(*)` for the feed's total (about 13 ms on 20,000
   vacancies, the largest remaining query). Cache the count for 30 s or switch the feed to
   cursor pagination.
