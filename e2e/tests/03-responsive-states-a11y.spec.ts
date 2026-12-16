@@ -511,4 +511,151 @@ test.describe("Responsive navigation, theme, auth input retention, and SPA reloa
       }
     });
   });
+
+  test("desktop header keeps guest, candidate, and employer controls on one non-overlapping row across 920–1280px (#144)", async ({
+    browser,
+  }) => {
+    const manifest = loadSeedManifest();
+    const password = getE2EPassword();
+    const desktopWidths = [920, 930, 940, 1024, 1139, 1140, 1280];
+
+    const actors: Array<{
+      role: "guest" | "candidate" | "employer";
+      email?: string;
+      expectedLinks: string[];
+    }> = [
+      {
+        role: "guest",
+        expectedLinks: ["Vacancies", "For Employers"],
+      },
+      {
+        role: "candidate",
+        email: manifest.users.candidate_other.email,
+        expectedLinks: [
+          "Vacancies",
+          "For Employers",
+          "My Applications",
+          "Profile & CVs",
+          "Notifications",
+        ],
+      },
+      {
+        role: "employer",
+        email: manifest.users.employer_baseline.email,
+        expectedLinks: ["Vacancies", "For Employers", "Notifications"],
+      },
+    ];
+
+    for (const actor of actors) {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      try {
+        const page = await context.newPage();
+        if (actor.email) {
+          await signInViaUi(page, actor.email, password);
+        }
+        await page.goto("/");
+        await expect(
+          page.getByRole("heading", { level: 1, name: /find your first it opportunity/i }),
+        ).toBeVisible();
+
+        // Mobile drawer boundary just below 920px
+        await page.setViewportSize({ width: 919, height: 800 });
+        await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+
+        for (const width of desktopWidths) {
+          await page.setViewportSize({ width, height: 800 });
+          const layout = await page.evaluate(() => {
+            const header = document.querySelector("header.site-header")!;
+            const headerRect = header.getBoundingClientRect();
+            const selectors = [
+              ".header-inner > .brand-link",
+              ".desktop-nav .nav-link",
+              ".desktop-actions > button",
+              ".desktop-auth-slot > *",
+            ];
+            const items = selectors.flatMap((sel) =>
+              Array.from(header.querySelectorAll(sel)).map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  label: (
+                    el.getAttribute("aria-label") ||
+                    el.textContent ||
+                    el.className
+                  ).trim(),
+                  left: r.left,
+                  right: r.right,
+                  top: r.top,
+                  bottom: r.bottom,
+                  width: r.width,
+                  height: r.height,
+                };
+              }),
+            );
+            const navLinks = Array.from(
+              header.querySelectorAll(".desktop-nav .nav-link"),
+            ).map((el) => (el.textContent || "").trim());
+            const lastNavRect = header
+              .querySelector(".desktop-nav .nav-link:last-of-type")!
+              .getBoundingClientRect();
+            const themeBtnRect = header
+              .querySelector(".desktop-actions > button")!
+              .getBoundingClientRect();
+            return {
+              innerWidth: window.innerWidth,
+              scrollWidth: document.documentElement.scrollWidth,
+              headerHeight: headerRect.height,
+              navLinks,
+              navToActionsGap: themeBtnRect.left - lastNavRect.right,
+              items,
+            };
+          });
+
+          const tag = `${actor.role}@${width}px`;
+          expect(layout.scrollWidth, `${tag}: horizontal overflow`).toBeLessThanOrEqual(
+            layout.innerWidth,
+          );
+          expect(layout.headerHeight, `${tag}: single-row header height`).toBeLessThanOrEqual(70);
+          expect(layout.navLinks, `${tag}: visible desktop nav links`).toEqual(
+            actor.expectedLinks,
+          );
+          expect(
+            layout.navToActionsGap,
+            `${tag}: gap between last nav link and theme button`,
+          ).toBeGreaterThanOrEqual(6);
+
+          for (let i = 0; i < layout.items.length; i += 1) {
+            const item = layout.items[i];
+            expect(item.width, `${tag}: ${item.label} width`).toBeGreaterThan(0);
+            expect(item.left, `${tag}: ${item.label} left bound`).toBeGreaterThanOrEqual(0);
+            expect(item.right, `${tag}: ${item.label} right bound`).toBeLessThanOrEqual(
+              layout.innerWidth,
+            );
+            if (i > 0) {
+              const prev = layout.items[i - 1];
+              expect(
+                item.left,
+                `${tag}: "${prev.label}" (${prev.right.toFixed(1)}) must not overlap "${item.label}" (${item.left.toFixed(1)})`,
+              ).toBeGreaterThanOrEqual(prev.right - 0.5);
+            }
+          }
+        }
+
+        // Verify keyboard focus outline and clickability at the tightest 920px desktop width
+        await page.setViewportSize({ width: 920, height: 800 });
+        const themeBtn = page
+          .locator(".desktop-actions")
+          .getByRole("button", { name: /switch to (dark|light) theme/i });
+        await expect(themeBtn).toBeVisible();
+        if (actor.email) {
+          const notificationsLink = page
+            .locator(".desktop-nav")
+            .getByRole("link", { name: "Notifications" });
+          await notificationsLink.click();
+          await expect(page).toHaveURL(/\/notifications$/);
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  });
 });

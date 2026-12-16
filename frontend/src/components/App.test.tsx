@@ -545,4 +545,63 @@ describe("InternRadar Milestone 1 UI flows", () => {
     renderApp(["/does-not-exist"]);
     expect(screen.getByRole("heading", { level: 1, name: /page not found/i })).toBeInTheDocument();
   });
+
+  it("holds a stable auth placeholder during session hydration without flashing guest auth actions (#144)", async () => {
+    let resolveMe!: (response: Response) => void;
+    const pendingMe = new Promise<Response>((resolve) => {
+      resolveMe = resolve;
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url = String(input);
+      if (url === "/api/auth/me/") return pendingMe;
+      if (url.startsWith("/api/vacancies/")) {
+        return Promise.resolve(
+          jsonResponse({
+            count: 1,
+            page: 1,
+            page_size: 6,
+            next: null,
+            previous: null,
+            results: [SAMPLE_VACANCY_SUMMARY],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ detail: "Not found" }, 404));
+    });
+
+    const { container } = render(
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={["/"]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>,
+    );
+
+    const header = container.querySelector<HTMLElement>("header.site-header")!;
+    const footer = container.querySelector<HTMLElement>("footer.site-footer")!;
+    expect(header.querySelector(".header-auth-placeholder")).toBeInTheDocument();
+    expect(within(header).queryByRole("link", { name: /^sign in$/i })).not.toBeInTheDocument();
+    expect(within(footer).queryByRole("link", { name: /^sign in$/i })).not.toBeInTheDocument();
+
+    resolveMe(
+      jsonResponse({
+        authenticated: true,
+        user: { id: 9, email: "candidate0@load.internradar.test", role: "candidate" },
+      }),
+    );
+
+    expect(
+      (await within(header).findAllByRole("button", { name: /sign out/i })).length,
+    ).toBeGreaterThan(0);
+    expect(header.querySelector(".header-auth-placeholder")).not.toBeInTheDocument();
+    expect(header.querySelector(".user-pill")).toHaveTextContent(
+      "candidate0@load.internradar.test",
+    );
+    expect(
+      within(header).getAllByRole("link", { name: /my applications/i }).length,
+    ).toBeGreaterThan(0);
+  });
 });

@@ -7,7 +7,7 @@ import { CloseIcon, MenuIcon, MoonIcon, SearchIcon, SunIcon } from "./Icons.tsx"
 import { Button } from "./ui.tsx";
 
 export function AppHeader() {
-  const { session, signOut } = useAuth();
+  const { session, loading, signOut } = useAuth();
   const { resolvedTheme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -176,28 +176,32 @@ export function AppHeader() {
             aria-label={nextThemeLabel}
           >
             {resolvedTheme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-            <span>{currentThemeText}</span>
+            <span className="theme-toggle-label">{currentThemeText}</span>
           </Button>
 
-          {session.authenticated && session.user ? (
-            <>
-              <span className="user-pill" title={session.user.email}>
-                {session.user.email}
-              </span>
-              <Button variant="secondary" size="sm" loading={signingOut} onClick={handleSignOut}>
-                Sign out
-              </Button>
-            </>
-          ) : (
-            <>
-              <Link to="/auth/sign-in" className="btn btn-ghost btn-sm">
-                Sign in
-              </Link>
-              <Link to="/auth/register" className="btn btn-primary btn-sm">
-                Create account
-              </Link>
-            </>
-          )}
+          <div className="desktop-auth-slot">
+            {loading ? (
+              <span className="header-auth-placeholder" aria-hidden="true" />
+            ) : session.authenticated && session.user ? (
+              <>
+                <span className="user-pill" title={session.user.email}>
+                  {session.user.email}
+                </span>
+                <Button variant="secondary" size="sm" loading={signingOut} onClick={handleSignOut}>
+                  Sign out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link to="/auth/sign-in" className="btn btn-ghost btn-sm">
+                  Sign in
+                </Link>
+                <Link to="/auth/register" className="btn btn-primary btn-sm">
+                  Create account
+                </Link>
+              </>
+            )}
+          </div>
         </div>
 
         {/* Mobile: keep primary task CTA visible + accessible expandable menu */}
@@ -207,7 +211,7 @@ export function AppHeader() {
               <SearchIcon size={15} />
               <span>Search</span>
             </Link>
-          ) : !session.authenticated ? (
+          ) : !loading && !session.authenticated ? (
             <Link to="/auth/sign-in" className="btn btn-secondary btn-sm">
               Sign in
             </Link>
@@ -315,7 +319,7 @@ export function AppHeader() {
               <span>{resolvedTheme === "dark" ? "Light theme" : "Dark theme"}</span>
             </Button>
 
-            {session.authenticated && session.user ? (
+            {loading ? null : session.authenticated && session.user ? (
               <>
                 <span className="text-sm muted">{session.user.email}</span>
                 <Button variant="secondary" loading={signingOut} onClick={handleSignOut}>
