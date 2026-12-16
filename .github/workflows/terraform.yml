@@ -82,6 +82,8 @@ jobs:
 
       - name: Keyless login (GitHub OIDC -> Yandex IAM token)
         if: steps.creds.outputs.mode == 'oidc'
+        # Until the old key is deleted, a failed exchange falls back to it.
+        continue-on-error: true
         env:
           SA_ID: ${{ vars.YC_SA_ID || secrets.YC_SA_ID }}
           AUD: https://github.com/${{ github.repository_owner }}
