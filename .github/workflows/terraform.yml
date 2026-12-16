@@ -9,8 +9,9 @@ name: Terraform (Yandex Cloud KZ)
 #     for a short-lived IAM token of the "terraform" service account
 #     (infra/terraform/ci-identity.tf); no key is stored in GitHub.
 #   - secret YC_SA_KEY_JSON: authorized key of that account (first setup only).
-# The "terraform" account has role admin on the folder. Optional secrets for the app:
-# OPENAI_API_KEY, RESEND_API_KEY, JOOBLE_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID.
+# The "terraform" account has role admin on the folder. App secrets:
+# OPENAI_API_KEY, RESEND_API_KEY, JOOBLE_API_KEY, TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID, ONCALL_WEBHOOK_TOKEN, ONCALL_GITHUB_TOKEN.
 
 on:
   pull_request:
@@ -165,6 +166,8 @@ jobs:
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ONCALL_WEBHOOK_TOKEN: ${{ secrets.ONCALL_WEBHOOK_TOKEN }}
+          ONCALL_GITHUB_TOKEN: ${{ secrets.ONCALL_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           umask 077
@@ -179,12 +182,16 @@ jobs:
             echo "JOOBLE_API_KEY=$JOOBLE_API_KEY"
             echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
             echo "TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID"
+            echo "ONCALL_WEBHOOK_TOKEN=$ONCALL_WEBHOOK_TOKEN"
+            echo "ONCALL_GITHUB_TOKEN=$ONCALL_GITHUB_TOKEN"
           } > ../cluster/.secrets.env
           cd ../..
           infra/cluster/bootstrap.sh
           for env in dev prod; do
             helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
-              -f "infra/helm/internradar/values-$env.yaml" --wait --timeout 15m
+              -f "infra/helm/internradar/values-$env.yaml" \
+              --set-string "image.tag=sha-$GITHUB_SHA" --set-string "web.image.tag=sha-$GITHUB_SHA" \
+              --wait --timeout 15m
           done
           kubectl get pods,ingress,certificate -A
 

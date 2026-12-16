@@ -1,5 +1,5 @@
-# SLO alerts (#69). Sent to the team Telegram group; the AI on-call responder
-# (#54) can listen to the same webhook. Thresholds match docs/infra/RUNBOOKS.md.
+# SLO alerts (#69). Keep the direct Telegram alert and send the same firing
+# notification to the read-only diagnostic responder (#128).
 apiVersion: 1
 
 contactPoints:
@@ -9,13 +9,23 @@ contactPoints:
       - uid: team-telegram
         type: telegram
         settings:
-          bottoken: $TELEGRAM_BOT_TOKEN
           chatid: $TELEGRAM_CHAT_ID
           message: |
             {{ range .Alerts }}{{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} {{ .Labels.alertname }} ({{ .Labels.severity }})
             {{ .Annotations.summary }}
             {{ .Annotations.description }}
             {{ end }}
+        secure_settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
+      - uid: oncall-diagnostic
+        type: webhook
+        settings:
+          url: $ONCALL_WEBHOOK_URL
+          httpMethod: POST
+          authorization_scheme: Bearer
+          maxAlerts: "20"
+        secure_settings:
+          authorization_credentials: $ONCALL_WEBHOOK_TOKEN
 
 policies:
   - orgId: 1

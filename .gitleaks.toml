@@ -1,0 +1,11 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+  [[rules.allowlists]]
+  description = "Test fixture false positive"
+  regexTarget = "secret"
+  regexes = [
+    '''abc123''',
+  ]
