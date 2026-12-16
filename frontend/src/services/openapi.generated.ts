@@ -157,6 +157,7 @@ export interface OpenApiPathMethods {
   readonly "/api/vacancies/{vacancy_id}/": "GET";
   readonly "/api/candidate/profile/": "GET" | "PATCH";
   readonly "/api/candidate/vacancies/{vacancy_id}/match/": "POST";
+  readonly "/api/candidate/skill-gaps/": "POST";
   readonly "/api/candidate/applications/": "GET" | "POST";
   readonly "/api/candidate/applications/{application_id}/": "GET";
   readonly "/api/candidate/documents/": "GET" | "POST";
