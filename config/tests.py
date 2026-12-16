@@ -801,3 +801,48 @@ class AccountApiTests(TestCase):
             with patch("domain.tasks.send_with_resend") as provider:
                 self.assertIsNone(send_email_delivery.run(retrying.pk, "Verify", "old link"))
             provider.assert_not_called()
+
+    def test_concurrent_resend_invalidates_old_token_and_blocks_stale_delivery_even_if_pending(self):
+        from unittest.mock import patch
+        from urllib.parse import parse_qs, urlparse
+        from domain.tasks import send_email_delivery
+
+        with override_settings(
+            DEBUG=False,
+            EMAIL_PROVIDER_BACKEND="resend",
+            RESEND_API_KEY="re_live_valid_key",
+            DEFAULT_FROM_EMAIL="InternRadar <notifications@internradar.kz>",
+            PUBLIC_APP_URL="https://internradar.kz",
+            CELERY_TASK_ALWAYS_EAGER=False,
+        ):
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch1:
+                reg = self.post(
+                    "/api/auth/register/",
+                    {"email": "race-resend@example.com", "password": "A-unique-password-947!"},
+                )
+            self.assertEqual(reg.status_code, 201)
+            old_delivery_id, _, old_body = dispatch1.call_args.kwargs["args"]
+            old_token = parse_qs(urlparse(old_body.strip().splitlines()[-1]).query)["token"][0]
+
+            with patch("domain.tasks.send_email_delivery.apply_async") as dispatch2:
+                resend = self.post("/api/auth/verification/request/", {"email": "race-resend@example.com"})
+            self.assertEqual(resend.status_code, 200)
+            new_delivery_id, _, new_body = dispatch2.call_args.kwargs["args"]
+            new_token = parse_qs(urlparse(new_body.strip().splitlines()[-1]).query)["token"][0]
+            self.assertNotEqual(old_delivery_id, new_delivery_id)
+
+            # Even if the old delivery row were somehow still PENDING, its deleted token blocks dispatch.
+            EmailDelivery.objects.filter(pk=old_delivery_id).update(
+                status=EmailDelivery.Status.PENDING,
+                last_error_code="",
+            )
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(old_delivery_id, "Verify", old_body))
+            provider.assert_not_called()
+            old_delivery = EmailDelivery.objects.get(pk=old_delivery_id)
+            self.assertEqual(old_delivery.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(old_delivery.last_error_code, "superseded_by_resend")
+
+            # Old token stays invalidated while replacement token verifies the account.
+            self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": old_token}).status_code, 400)
+            self.assertEqual(self.post("/api/auth/verification/confirm/", {"token": new_token}).status_code, 200)

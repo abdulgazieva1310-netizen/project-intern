@@ -256,3 +256,81 @@ class EmailDeliveryTests(TestCase):
         self.assertIn(f"delivery_id={delivery.pk}", joined)
         self.assertNotIn("candidate@example.test", joined)
         self.assertNotIn("old token", joined)
+
+    def test_expired_in_flight_claim_is_safely_reclaimed_with_same_idempotency_key(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.tasks import _make_claim_marker
+
+        expired_marker = _make_claim_marker(now=timezone.now() - timedelta(minutes=10))
+        delivery = self.make_delivery(
+            status=EmailDelivery.Status.PENDING,
+            attempt_count=1,
+            last_error_code=expired_marker,
+        )
+        with patch("domain.tasks.send_with_resend", return_value="resend-recovered-1") as provider:
+            result = send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.attempt_count, 2)
+        self.assertEqual(delivery.provider_message_id, "resend-recovered-1")
+        self.assertEqual(delivery.last_error_code, "")
+        provider.assert_called_once()
+        self.assertEqual(provider.call_args.kwargs["idempotency_key"], delivery.idempotency_key)
+
+    def test_expired_claim_stops_cleanly_once_max_attempts_reached(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.tasks import _make_claim_marker
+
+        expired_marker = _make_claim_marker(now=timezone.now() - timedelta(minutes=10))
+        delivery = self.make_delivery(
+            status=EmailDelivery.Status.RETRYING,
+            attempt_count=send_email_delivery.max_retries + 1,
+            last_error_code=expired_marker,
+        )
+        with self.assertLogs("domain.tasks", level="ERROR") as logs:
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "max_attempts_exceeded")
+        provider.assert_not_called()
+        self.assertIn("max_attempts_exceeded", "\n".join(logs.output))
+
+    def test_worker_crash_clears_in_flight_claim_and_marks_delivery_failed(self):
+        delivery = self.make_delivery()
+        with patch("domain.tasks.send_with_resend", side_effect=RuntimeError("unexpected crash")):
+            with self.assertRaises(RuntimeError):
+                send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "unexpected_RuntimeError")
+
+    def test_stale_worker_after_lease_reclaim_does_not_clobber_active_claim_or_retry(self):
+        from domain.tasks import _make_claim_marker
+
+        delivery = self.make_delivery()
+        new_active_claim = _make_claim_marker()
+
+        def fail_after_another_worker_reclaimed(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                attempt_count=2,
+                last_error_code=new_active_claim,
+            )
+            raise EmailProviderError("resend_http_503", transient=True)
+
+        with (
+            patch("domain.tasks.send_with_resend", side_effect=fail_after_another_worker_reclaimed),
+            patch("domain.tasks.send_email_delivery.retry") as retry,
+        ):
+            self.assertIsNone(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        self.assertEqual(delivery.last_error_code, new_active_claim)
+        retry.assert_not_called()

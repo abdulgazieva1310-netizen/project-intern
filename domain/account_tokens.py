@@ -70,14 +70,22 @@ def send_account_link(user, purpose):
         else EmailDelivery.EventType.ACCOUNT_RECOVERY
     )
     with transaction.atomic():
-        EmailDelivery.objects.filter(
-            recipient_email=user.email,
-            event_type=event_type,
-            status__in=(EmailDelivery.Status.PENDING, EmailDelivery.Status.RETRYING),
-        ).update(
-            status=EmailDelivery.Status.FAILED,
-            last_error_code="superseded_by_resend",
+        # Lock active deliveries in primary-key order to serialize against worker claim/update.
+        prior_ids = list(
+            EmailDelivery.objects.select_for_update()
+            .filter(
+                recipient_email=user.email,
+                event_type=event_type,
+                status__in=(EmailDelivery.Status.PENDING, EmailDelivery.Status.RETRYING),
+            )
+            .order_by("pk")
+            .values_list("pk", flat=True)
         )
+        if prior_ids:
+            EmailDelivery.objects.filter(pk__in=prior_ids).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
         raw_token = issue_account_token(user, purpose)
         record = AccountActionToken.objects.get(token_digest=_digest(raw_token))
         _send_link(user, purpose, raw_token, event_key=record.pk)

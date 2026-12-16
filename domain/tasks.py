@@ -1,6 +1,7 @@
 """Asynchronous transactional email delivery through Resend."""
 
 import logging
+import secrets
 from datetime import timedelta
 
 from celery import shared_task
@@ -13,7 +14,7 @@ from config.emailing import (
     queue_vacancy_reminder_email,
     send_with_resend,
 )
-from domain.models import EmailDelivery, Vacancy
+from domain.models import AccountActionToken, EmailDelivery, Vacancy
 from domain.google_calendar import sync_google_calendar_interview  # noqa: F401
 from domain.microsoft_calendar import sync_microsoft_calendar_interview  # noqa: F401
 
@@ -40,23 +41,81 @@ def refresh_ats(source_id):
     return 0
 
 
-_IN_FLIGHT_MARKER = "in_flight"
+_IN_FLIGHT_PREFIX = "in_flight:"
 _SUPERSEDED_MARKER = "superseded_by_resend"
 _SENT_AFTER_SUPERSEDED_MARKER = "sent_after_superseded"
+DELIVERY_CLAIM_LEASE_SECONDS = 120
+
+
+def _make_claim_marker(now=None):
+    current_time = now or timezone.now()
+    expires_ts = int((current_time + timedelta(seconds=DELIVERY_CLAIM_LEASE_SECONDS)).timestamp())
+    return f"{_IN_FLIGHT_PREFIX}{expires_ts}:{secrets.token_hex(6)}"
+
+
+def _claim_is_active(marker, *, now=None):
+    if not marker or not marker.startswith(_IN_FLIGHT_PREFIX):
+        return False
+    parts = marker.split(":")
+    if len(parts) < 2:
+        return False
+    try:
+        expires_ts = int(parts[1])
+    except ValueError:
+        return False
+    current_ts = int((now or timezone.now()).timestamp())
+    return expires_ts > current_ts
+
+
+def _account_token_is_superseded(delivery):
+    if delivery.event_type not in (
+        EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+        EmailDelivery.EventType.ACCOUNT_RECOVERY,
+    ):
+        return False
+    if not delivery.event_key or not delivery.event_key.isdigit():
+        return False
+    return not AccountActionToken.objects.filter(
+        pk=int(delivery.event_key),
+        used_at__isnull=True,
+    ).exists()
 
 
 @shared_task(bind=True, name="domain.send_email_delivery", max_retries=5)
 def send_email_delivery(self, delivery_id, subject, body):
+    max_attempts = self.max_retries + 1
+    claim_marker = _make_claim_marker()
     with transaction.atomic():
         delivery = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
-        if (
-            delivery is None
-            or delivery.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED)
-            or delivery.last_error_code == _IN_FLIGHT_MARKER
-        ):
+        if delivery is None or delivery.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED):
+            return None
+        if _account_token_is_superseded(delivery):
+            delivery.status = EmailDelivery.Status.FAILED
+            delivery.last_error_code = _SUPERSEDED_MARKER
+            delivery.save(update_fields=("status", "last_error_code"))
+            return None
+        if _claim_is_active(delivery.last_error_code):
+            return None
+        if delivery.attempt_count >= max_attempts:
+            delivery.status = EmailDelivery.Status.FAILED
+            delivery.last_error_code = "max_attempts_exceeded"
+            delivery.save(update_fields=("status", "last_error_code"))
+            logger.error(
+                "Transactional email delivery failed delivery_id=%s event_type=%s attempt=%s error_code=max_attempts_exceeded",
+                delivery.pk,
+                delivery.event_type,
+                delivery.attempt_count,
+                extra={
+                    "delivery_id": delivery.pk,
+                    "event_type": delivery.event_type,
+                    "attempt_count": delivery.attempt_count,
+                    "error_code": "max_attempts_exceeded",
+                    "status": EmailDelivery.Status.FAILED,
+                },
+            )
             return None
         delivery.attempt_count += 1
-        delivery.last_error_code = _IN_FLIGHT_MARKER
+        delivery.last_error_code = claim_marker
         delivery.save(update_fields=("attempt_count", "last_error_code"))
         recipient_email = delivery.recipient_email
         event_type = delivery.event_type
@@ -76,9 +135,13 @@ def send_email_delivery(self, delivery_id, subject, body):
         delay = 0
         with transaction.atomic():
             current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
-            if current is None or current.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED):
+            if (
+                current is None
+                or current.status in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED)
+                or current.last_error_code != claim_marker
+            ):
                 logger.info(
-                    "Ignoring provider error for already-terminal email delivery_id=%s event_type=%s attempt=%s error_code=%s status=%s",
+                    "Ignoring provider error for superseded or reclaimed email delivery_id=%s event_type=%s attempt=%s error_code=%s status=%s",
                     delivery_id,
                     event_type,
                     attempt_count,
@@ -94,7 +157,7 @@ def send_email_delivery(self, delivery_id, subject, body):
                 )
                 return None
             current.last_error_code = error_code
-            if error.transient and self.request.retries < self.max_retries:
+            if error.transient and self.request.retries < self.max_retries and current.attempt_count < max_attempts:
                 current.status = EmailDelivery.Status.RETRYING
                 current.save(update_fields=("status", "last_error_code"))
                 delay = min(60 * (2 ** self.request.retries), 3600)
@@ -141,9 +204,10 @@ def send_email_delivery(self, delivery_id, subject, body):
     except Exception as exc:
         with transaction.atomic():
             current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
-            if current is not None and current.status not in (
-                EmailDelivery.Status.SENT,
-                EmailDelivery.Status.FAILED,
+            if (
+                current is not None
+                and current.last_error_code == claim_marker
+                and current.status not in (EmailDelivery.Status.SENT, EmailDelivery.Status.FAILED)
             ):
                 current.status = EmailDelivery.Status.FAILED
                 current.last_error_code = f"unexpected_{type(exc).__name__}"[:80]
@@ -153,8 +217,8 @@ def send_email_delivery(self, delivery_id, subject, body):
     sent_after_superseded = False
     with transaction.atomic():
         current = EmailDelivery.objects.select_for_update().filter(pk=delivery_id).first()
-        if current is None:
-            return None
+        if current is None or current.status == EmailDelivery.Status.SENT:
+            return delivery_id if current is not None else None
         sent_after_superseded = (
             current.status == EmailDelivery.Status.FAILED
             and current.last_error_code == _SUPERSEDED_MARKER
