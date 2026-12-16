@@ -143,7 +143,8 @@ def extract_cv_text(content, content_type):
     else:
         raise CVExtractionError("unsupported_document_type")
     text, notes = redact_and_bound_cv_text(raw, truncated=truncated)
-    if len(text.strip()) < 20:
+    content_text = text.replace("[PERSONAL DETAILS REDACTED]", "").replace("[CONTACT REDACTED]", "")
+    if len(text.strip()) < 20 or not content_text.strip():
         raise CVExtractionError("no_extractable_text")
     return text, notes
 

@@ -17,3 +17,4 @@ infra/cluster/.secrets.env
 infra/terraform/.terraform/
 infra/terraform/tfplan
 infra/terraform/plan.txt
+.env.local

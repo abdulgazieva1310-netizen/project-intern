@@ -673,6 +673,72 @@ OPENAPI_SCHEMA = {
                 },
             }
         },
+        "/api/candidate/skill-gaps/": {
+            "post": {
+                "tags": ["Candidate"],
+                "summary": "Rank CV skill gaps by active public vacancies they appear in",
+                "description": (
+                    "Requires a CV document owned by the signed-in candidate and explicit per-request consent. "
+                    "The API extracts and redacts bounded text locally, compares exact skill phrases against "
+                    "requirements on currently public active vacancies, and returns real database counts with "
+                    "free learning links. It does not call an AI provider or persist CV text or results. A missing "
+                    "phrase is not proof the candidate lacks that skill; counts can change as vacancies change. "
+                    "Set include_vacancies to return up to 10 public vacancies with structured requirements, "
+                    "ordered by the fraction of distinct skills with supporting CV excerpts, then ID. "
+                    "Ambiguous mentions are unscored. Percentages are rounded for display."
+                ),
+                "security": _SESSION_AND_CSRF,
+                "requestBody": {
+                    "required": True,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["cv_document_id", "consent"],
+                                "properties": {
+                                    "cv_document_id": {"type": "integer", "minimum": 1},
+                                    "consent": {"type": "boolean", "const": True},
+                                    "include_vacancies": {"type": "boolean", "default": False},
+                                },
+                                "additionalProperties": False,
+                            },
+                            "example": {"cv_document_id": 7, "consent": True},
+                        }
+                    },
+                },
+                "responses": {
+                    "200": {
+                        "description": "Current CV skill gaps ranked by the number of active public vacancies",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/SkillGapResponse"},
+                                "example": {
+                                    "assessment_status": "complete",
+                                    "missing_skills": [{
+                                        "skill": "Django",
+                                        "active_vacancies_unlocked": 4,
+                                        "resources": [{
+                                            "title": "Django getting started tutorial",
+                                            "url": "https://docs.djangoproject.com/en/stable/intro/tutorial01/",
+                                            "free": True,
+                                        }],
+                                    }],
+                                    "active_vacancy_count": 12,
+                                    "uncertainty": "A missing phrase does not prove a skill is absent.",
+                                    "cv_notes": [],
+                                }
+                            }
+                        },
+                    },
+                    "400": {"$ref": "#/components/responses/ValidationError"},
+                    "401": {"$ref": "#/components/responses/Unauthenticated"},
+                    "403": {"$ref": "#/components/responses/Forbidden"},
+                    "404": {"$ref": "#/components/responses/NotFound"},
+                    "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Private CV storage is unavailable."},
+                },
+            }
+        },
         "/api/candidate/applications/": {
             "get": {
                 "tags": ["Applications"],
@@ -1670,6 +1736,47 @@ OPENAPI_SCHEMA = {
     },
     "components": {
         "schemas": {
+            "SkillGapResponse": {
+                "type": "object",
+                "required": ["assessment_status", "uncertainty", "missing_skills"],
+                "properties": {
+                    "assessment_status": {"enum": ["complete", "insufficient_evidence"]},
+                    "uncertainty": {"type": "string"},
+                    "cv_notes": {"type": "array", "items": {"type": "string"}},
+                    "active_vacancy_count": {"type": "integer"},
+                    "missing_skills": {"type": "array", "items": {
+                        "type": "object",
+                        "required": ["skill", "active_vacancies_unlocked", "resources"],
+                        "properties": {
+                            "skill": {"type": "string"},
+                            "active_vacancies_unlocked": {"type": "integer"},
+                            "resources": {"type": "array", "items": {
+                                "type": "object", "required": ["title", "url", "free"],
+                                "properties": {
+                                    "title": {"type": "string"}, "url": {"type": "string", "format": "uri"},
+                                    "free": {"const": True},
+                                },
+                            }},
+                        },
+                    }},
+                    "ranked_vacancies": {"type": "array", "maxItems": 10, "items": {
+                        "type": "object", "required": ["id", "title", "match_percent", "requirements"],
+                        "properties": {
+                            "id": {"type": "integer"},
+                            "title": {"type": "string"},
+                            "match_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+                            "requirements": {"type": "array", "items": {
+                                "type": "object", "required": ["skill", "status", "cv_quote"],
+                                "properties": {
+                                    "skill": {"type": "string"},
+                                    "status": {"enum": ["matched", "gap", "uncertain"]},
+                                    "cv_quote": {"type": ["string", "null"]},
+                                },
+                            }},
+                        },
+                    }},
+                },
+            },
             "UserRole": {
                 "type": "string",
                 "enum": ["candidate", "employer", "administrator"],

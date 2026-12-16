@@ -105,6 +105,8 @@ a:hover {
 
 .app-main {
   flex: 1;
+  min-block-size: calc(100vh - 69px);
+  min-block-size: calc(100dvh - 69px);
   padding-block: var(--space-6) var(--space-16);
 }
 
@@ -130,6 +132,7 @@ a:hover {
 .brand-link {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 10px;
   color: var(--text-primary);
   font-weight: 700;
@@ -184,12 +187,13 @@ a:hover {
   align-items: center;
   gap: var(--space-2);
   min-block-size: 40px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2) 10px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
@@ -215,10 +219,27 @@ a:hover {
   font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-primary);
-  max-width: 220px;
+  max-width: 164px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.desktop-auth-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-inline-size: 256px;
+  min-block-size: 40px;
+}
+
+.header-auth-placeholder {
+  display: inline-block;
+  inline-size: 168px;
+  block-size: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
 }
 
 @media (max-width: 399px) {
@@ -253,13 +274,80 @@ a:hover {
 }
 
 @media (min-width: 920px) {
-  .desktop-nav,
+  .header-inner {
+    flex-wrap: nowrap;
+    block-size: 68px;
+    gap: var(--space-3);
+  }
+
+  .desktop-nav {
+    display: flex;
+    flex: 1 0 auto;
+  }
+
   .desktop-actions {
     display: flex;
+    flex-shrink: 0;
   }
 
   .mobile-actions {
     display: none;
+  }
+}
+
+@media (min-width: 920px) and (max-width: 1139px) {
+  .site-header .container {
+    padding-inline: var(--space-4);
+  }
+
+  .header-inner {
+    gap: var(--space-2);
+  }
+
+  .brand-link {
+    gap: var(--space-2);
+    font-size: 1rem;
+    padding-inline: 0;
+  }
+
+  .nav-list {
+    gap: 2px;
+  }
+
+  .desktop-nav .nav-link {
+    padding-inline: 7px;
+    font-size: 0.8125rem;
+  }
+
+  .desktop-actions {
+    gap: 6px;
+  }
+
+  .desktop-actions .btn-sm {
+    padding-inline: 10px;
+    font-size: 0.8125rem;
+  }
+
+  .desktop-actions .btn-ghost {
+    min-inline-size: 40px;
+  }
+
+  .desktop-actions .theme-toggle-label {
+    display: none;
+  }
+
+  .desktop-auth-slot {
+    gap: 6px;
+    min-inline-size: 192px;
+  }
+
+  .header-auth-placeholder {
+    inline-size: 140px;
+  }
+
+  .user-pill {
+    max-width: 100px;
+    padding-inline: 10px;
   }
 }
 

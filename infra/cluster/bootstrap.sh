@@ -20,6 +20,11 @@ need kubectl; need helm; need openssl
 [ -f .secrets.env ] || { echo "copy secrets.env.example to .secrets.env and fill it" >&2; exit 1; }
 set -a; . ./.secrets.env; set +a
 
+for required_secret in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_WEBHOOK_TOKEN ONCALL_GITHUB_TOKEN; do
+  [ -n "${!required_secret:-}" ] || { echo "set $required_secret in .secrets.env before bootstrap" >&2; exit 1; }
+done
+[ "${#ONCALL_WEBHOOK_TOKEN}" -ge 32 ] || { echo "ONCALL_WEBHOOK_TOKEN must contain at least 32 characters" >&2; exit 1; }
+
 rand() { openssl rand -hex 24; }
 # Keep an existing value so re-runs do not rotate passwords under running pods.
 existing() { kubectl -n "$1" get secret "$2" -o "jsonpath={.data.$3}" 2>/dev/null | base64 -d || true; }
@@ -62,7 +67,8 @@ kubectl apply -f observability.yaml
 GRAFANA_PW="$(keep_or_new observability grafana-admin password)"
 kubectl -n observability create secret generic grafana-admin --from-literal=password="$GRAFANA_PW" \
   --from-literal=telegram_bot_token="${TELEGRAM_BOT_TOKEN:-unset}" \
-  --from-literal=telegram_chat_id="${TELEGRAM_CHAT_ID:-unset}" --dry-run=client -o yaml | kubectl apply -f -
+  --from-literal=telegram_chat_id="${TELEGRAM_CHAT_ID:-unset}" \
+  --from-literal=oncall_webhook_token="${ONCALL_WEBHOOK_TOKEN:-unset}" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n observability create configmap grafana-dashboards \
   --from-file=../observability/grafana/dashboards/ --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n observability create configmap grafana-provisioning \
@@ -94,6 +100,8 @@ for env in dev prod; do
     --from-literal=BACKUP_S3_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
     --from-literal=BACKUP_S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
     --from-literal=OPENAI_API_KEY="${OPENAI_API_KEY:-}" \
+    --from-literal=ONCALL_WEBHOOK_TOKEN="${ONCALL_WEBHOOK_TOKEN:-}" \
+    --from-literal=ONCALL_GITHUB_TOKEN="${ONCALL_GITHUB_TOKEN:-}" \
     --from-literal=RESEND_API_KEY="${RESEND_API_KEY:-}" \
     --from-literal=JOOBLE_API_KEY="${JOOBLE_API_KEY:-$(existing "$env" internradar-secrets JOOBLE_API_KEY)}" \
     --dry-run=client -o yaml | kubectl apply -f -

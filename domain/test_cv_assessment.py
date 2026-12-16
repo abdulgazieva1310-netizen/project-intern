@@ -62,6 +62,10 @@ class CVExtractionTests(TestCase):
         with self.assertRaises(CVExtractionError):
             extract_cv_text(b"not a pdf", PDF_TYPE)
 
+    def test_contact_only_cv_has_no_assessable_text(self):
+        with self.assertRaises(CVExtractionError):
+            extract_cv_text(synthetic_docx("Email: candidate@example.test"), DOCX_TYPE)
+
     def test_contact_data_and_text_length_are_bounded(self):
         text, notes = redact_and_bound_cv_text(
             "Email: person@example.test\nPhone: +1 555 222 1234\n" + ("Python work. " * 2000)
