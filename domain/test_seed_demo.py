@@ -307,6 +307,147 @@ class SeedDemoCommandTests(TestCase):
         self.assertEqual(unrelated_real.status, EmailDelivery.Status.PENDING)
         self.assertEqual(unrelated_real.last_error_code, "")
 
+    @override_settings(DEBUG=True, DEMO_VACANCIES_ENABLED=True)
+    def test_clear_suppresses_legacy_demo_emails_to_real_users_even_when_cleanup_refuses(self):
+        _, real_employer, real_candidate, _, real_vacancy = self._create_real_records()
+        call_command("seed_demo", stdout=io.StringIO())
+        demo_vacancy = Vacancy.objects.filter(is_demo=True).first()
+        demo_employer = demo_vacancy.created_by
+
+        cv = CandidateDocument.objects.create(
+            user=real_candidate,
+            object_key="candidate-documents/legacy-email-cv",
+            filename="cv.docx",
+            content_type=DOCX_TYPE,
+            size=128,
+        )
+
+        # Legacy real-user application, status events, and interview on a demo vacancy.
+        demo_app = Application.objects.create(
+            candidate=real_candidate,
+            vacancy=demo_vacancy,
+            cv_document=cv,
+        )
+        demo_submitted_event = ApplicationStatusEvent.objects.create(
+            application=demo_app,
+            previous_status="",
+            new_status=Application.Status.APPLIED,
+            actor=real_candidate,
+        )
+        demo_changed_event = ApplicationStatusEvent.objects.create(
+            application=demo_app,
+            previous_status=Application.Status.APPLIED,
+            new_status=Application.Status.UNDER_REVIEW,
+            actor=demo_employer,
+        )
+        with patch("config.emailing.queue_transactional_email"):
+            demo_interview = Interview.objects.create(
+                application=demo_app,
+                created_by=demo_employer,
+                start_at=datetime(2027, 3, 1, 10, 0, tzinfo=dt_timezone.utc),
+                end_at=datetime(2027, 3, 1, 10, 45, tzinfo=dt_timezone.utc),
+                timezone_name="Asia/Almaty",
+                meeting_url="https://meet.demo.internradar.invalid/legacy",
+            )
+        demo_interview_notif = Notification.objects.get(interview=demo_interview)
+
+        # Positively identified demo-related deliveries addressed to REAL users.
+        demo_submitted_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.APPLICATION_SUBMITTED,
+            event_key=str(demo_submitted_event.pk),
+            status=EmailDelivery.Status.PENDING,
+        )
+        demo_changed_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.APPLICATION_STATUS_CHANGED,
+            event_key=str(demo_changed_event.pk),
+            status=EmailDelivery.Status.RETRYING,
+        )
+        demo_interview_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.INTERVIEW_INVITATION,
+            event_key=str(demo_interview_notif.pk),
+            status=EmailDelivery.Status.PENDING,
+        )
+        demo_reminder_email = EmailDelivery.objects.create(
+            recipient_email=real_employer.email,
+            event_type=EmailDelivery.EventType.VACANCY_REMINDER,
+            event_key=f"vacancy:{demo_vacancy.pk}:deadline:2027-03-10:window:7",
+            status=EmailDelivery.Status.PENDING,
+        )
+
+        # Unrelated real-user deliveries for the SAME real candidate on a real vacancy.
+        real_app = Application.objects.create(
+            candidate=real_candidate,
+            vacancy=real_vacancy,
+            cv_document=cv,
+        )
+        real_submitted_event = ApplicationStatusEvent.objects.create(
+            application=real_app,
+            previous_status="",
+            new_status=Application.Status.APPLIED,
+            actor=real_candidate,
+        )
+        with patch("config.emailing.queue_transactional_email"):
+            real_interview = Interview.objects.create(
+                application=real_app,
+                created_by=real_employer,
+                start_at=datetime(2027, 3, 2, 10, 0, tzinfo=dt_timezone.utc),
+                end_at=datetime(2027, 3, 2, 10, 45, tzinfo=dt_timezone.utc),
+                timezone_name="Asia/Almaty",
+                meeting_url="https://meet.example.org/real",
+            )
+        real_interview_notif = Notification.objects.get(interview=real_interview)
+
+        real_submitted_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.APPLICATION_SUBMITTED,
+            event_key=str(real_submitted_event.pk),
+            status=EmailDelivery.Status.PENDING,
+        )
+        real_interview_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.INTERVIEW_INVITATION,
+            event_key=str(real_interview_notif.pk),
+            status=EmailDelivery.Status.PENDING,
+        )
+        unrelated_account_email = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+            event_key="real-verify-token",
+            status=EmailDelivery.Status.PENDING,
+        )
+
+        # Cleanup refuses because real-user dependencies exist, yet suppression commits.
+        with self.assertRaises(CommandError) as exc:
+            call_command("seed_demo", "--clear", stdout=io.StringIO())
+        self.assertIn("applications=1", str(exc.exception))
+        self.assertIn("emails_suppressed=4", str(exc.exception))
+
+        # All 4 positively identified demo-related deliveries were suppressed (not rolled back).
+        for delivery in (
+            demo_submitted_email,
+            demo_changed_email,
+            demo_interview_email,
+            demo_reminder_email,
+        ):
+            delivery.refresh_from_db()
+            self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+            self.assertEqual(delivery.last_error_code, "demo_cleared_suppressed")
+
+        # Unrelated real-user deliveries remain untouched.
+        for delivery in (real_submitted_email, real_interview_email, unrelated_account_email):
+            delivery.refresh_from_db()
+            self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+            self.assertEqual(delivery.last_error_code, "")
+
+        # Real-user data was not deleted.
+        self.assertTrue(Application.objects.filter(pk=demo_app.pk).exists())
+        self.assertTrue(Interview.objects.filter(pk=demo_interview.pk).exists())
+        self.assertTrue(Notification.objects.filter(pk=demo_interview_notif.pk).exists())
+        self.assertTrue(Application.objects.filter(pk=real_app.pk).exists())
+
     @override_settings(DEBUG=False, DEMO_VACANCIES_ENABLED=False)
     def test_refuses_non_debug_without_explicit_flag(self):
         with self.assertRaisesMessage(CommandError, "DEBUG is off"):
