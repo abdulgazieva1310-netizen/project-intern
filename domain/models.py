@@ -339,6 +339,7 @@ class Vacancy(models.Model):
     )
     position_count = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    is_demo = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -380,6 +381,7 @@ class Vacancy(models.Model):
             models.Index(fields=("country",), name="domain_vac_country_idx"),
             models.Index(fields=("city",), name="domain_vac_city_idx"),
             models.Index(fields=("application_deadline",), name="domain_vac_deadline_idx"),
+            models.Index(fields=("is_demo",), name="domain_vac_is_demo_idx"),
             # The public feed orders by newest first (#70); PostgreSQL also gets a GIN
             # index for the skills filter in migration 0017.
             models.Index(fields=("-created_at", "-id"), name="domain_vac_newest_idx"),

@@ -5,6 +5,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from domain.demo_dataset import DEMO_DOMAIN
 from domain.models import Application, Company, EmployerMembership, User, Vacancy
 from domain.vacancy_api import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, _page_integer
 
@@ -52,15 +53,19 @@ def admin_dashboard_summary(request):
     error = _admin_error(request)
     if error:
         return error
+    real_users = User.objects.exclude(email__iendswith=f"@{DEMO_DOMAIN}")
+    real_companies = Company.objects.exclude(website__iendswith=DEMO_DOMAIN)
+    real_vacancies = Vacancy.objects.filter(is_demo=False)
+    real_applications = Application.objects.filter(vacancy__is_demo=False)
     return Response({
-        "users": User.objects.count(),
-        "employers": Company.objects.count(),
+        "users": real_users.count(),
+        "employers": real_companies.count(),
         "vacancies": {
-            value: Vacancy.objects.filter(status=value).count()
+            value: real_vacancies.filter(status=value).count()
             for value, _label in Vacancy.Status.choices
         },
         "applications": {
-            value: Application.objects.filter(status=value).count()
+            value: real_applications.filter(status=value).count()
             for value, _label in Application.Status.choices
         },
     })
@@ -75,7 +80,7 @@ def admin_dashboard_users(request):
     page, page_size, pagination_error = _pagination(request)
     if pagination_error:
         return pagination_error
-    rows = User.objects.only(
+    rows = User.objects.exclude(email__iendswith=f"@{DEMO_DOMAIN}").only(
         "id", "email", "role", "is_active", "email_verified", "date_joined"
     ).order_by("date_joined", "pk")
     return _page_response(rows, page, page_size, lambda user: {
@@ -97,7 +102,7 @@ def admin_dashboard_employers(request):
     page, page_size, pagination_error = _pagination(request)
     if pagination_error:
         return pagination_error
-    rows = Company.objects.only(
+    rows = Company.objects.exclude(website__iendswith=DEMO_DOMAIN).only(
         "id", "name", "verification_status", "approval_status", "created_at"
     ).annotate(
         active_member_count=Count("memberships", filter=Q(memberships__is_active=True), distinct=True)
@@ -121,7 +126,7 @@ def admin_dashboard_vacancies(request):
     page, page_size, pagination_error = _pagination(request)
     if pagination_error:
         return pagination_error
-    rows = Vacancy.objects.select_related("company").only(
+    rows = Vacancy.objects.filter(is_demo=False).select_related("company").only(
         "id", "title", "company_id", "company__name", "status", "created_at", "updated_at"
     ).order_by("-created_at", "-pk")
     return _page_response(rows, page, page_size, lambda vacancy: {

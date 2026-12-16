@@ -278,6 +278,9 @@ export function VacancyDetailPage() {
                     <BriefcaseIcon size={13} />
                     <span>{formatEmploymentType(vacancy.employment_type)}</span>
                   </StatusBadge>
+                  {vacancy.is_demo && (
+                    <StatusBadge tone="warning">Demo data</StatusBadge>
+                  )}
                 </div>
                 <h1 id="main-content" tabIndex={-1} className="page-title">
                   {vacancy.title}

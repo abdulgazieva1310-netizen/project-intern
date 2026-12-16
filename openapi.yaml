@@ -3779,7 +3779,7 @@
       },
       "VacancySourceAttribution": {
         "type": "object",
-        "description": "Additional fields for discovery-only ATS listings. Direct vacancies omit them.",
+        "description": "Additional fields for discovery-only ATS listings and synthetic demo vacancies. Direct production vacancies omit them.",
         "properties": {
           "source_type": {
             "type": "string",
@@ -3803,6 +3803,10 @@
           "application_delivery_verified": {
             "type": "boolean",
             "description": "False for all imported listings."
+          },
+          "is_demo": {
+            "type": "boolean",
+            "description": "Present and true only for synthetic demo vacancies; omitted for real listings."
           }
         }
       }

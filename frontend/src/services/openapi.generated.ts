@@ -10,6 +10,7 @@ export type VacancySourceAttribution = {
   readonly "source_url"?: string;
   readonly "last_fetched_at"?: string;
   readonly "application_delivery_verified"?: boolean;
+  readonly "is_demo"?: boolean;
 };
 
 export type SkillGapResponse = {
