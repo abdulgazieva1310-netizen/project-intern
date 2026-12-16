@@ -196,11 +196,17 @@ jobs:
           for env in dev prod; do
             job="manual-backup-$(date +%s)"
             kubectl -n "$env" create job "$job" --from="cronjob/internradar-$env-db-backup"
-            if kubectl -n "$env" wait --for=condition=complete "job/$job" --timeout=15m; then
-              echo "### $env backup: OK" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "### $env backup: FAILED" >> "$GITHUB_STEP_SUMMARY"; rc=1
-            fi
+            # Stop on Complete or Failed, whichever comes first (max 15 min).
+            result=timeout
+            for i in $(seq 1 90); do
+              c="$(kubectl -n "$env" get "job/$job" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
+              case "$c" in *Complete*) result=OK; break;; *Failed*) result=FAILED; break;; esac
+              sleep 10
+            done
+            echo "### $env backup: $result" >> "$GITHUB_STEP_SUMMARY"
+            echo "== $env backup: $result"
+            [ "$result" = OK ] || rc=1
+            kubectl -n "$env" get pods -l "job-name=$job" -o wide || true
             kubectl -n "$env" logs "job/$job" --all-containers --tail=60 || true
           done
           exit "$rc"
