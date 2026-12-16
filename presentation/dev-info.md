@@ -6,9 +6,17 @@ The repository implementation is in `telegram_bot/`. It supports allowlisted pri
 
 ### Live run evidence
 
-- Status: **not run in this environment**. `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USER_IDS`, `OPENAI_API_KEY`, `ORCHESTRATOR_DEV_DEPLOY_COMMAND`, and Claude Code authentication were not configured during implementation.
-- Screenshot: pending a real authorized phone-triggered run; no screenshot is fabricated.
-- Run log: pending a real run. Unit tests use mocked Telegram/GitHub/OpenAI interfaces and are not production or deployment evidence.
+- **Status**: completed via Codex CLI backend (`ORCHESTRATOR_BACKEND=codex`). Claude Code authentication was unavailable; Codex CLI was used.
+- **Phone-triggered issue**: #176 (`phone-triggered`, `ai-agent` labels)
+- **PR**: https://github.com/abdulgazieva1310-netizen/project-intern/pull/177
+- **Run trace**: `orchestrator/runs/176-20261216T190147Z-a110e8f3.json`
+- **CI**: 7/7 checks passed — Backend tests (PostgreSQL), Browser E2E (Playwright), Container image/Build + Trivy, Frontend tests and production build, Secret scan (gitleaks), Skills matching golden-set, Web image.
+- **QA**: passed (`qa_retries: 0`)
+- **Tokens**: 287,390
+- **Cost**: $0.1628 estimated API-equivalent (`actual_subscription_charge_usd: null`)
+- **Dev deployment**: `dev_deploy_status: blocked`, `dev_url: null` — `ORCHESTRATOR_DEV_DEPLOY_COMMAND` not configured by Infra.
+- **Run status**: `awaiting_human` (human review gate reached)
+
 
 ## Full-Stack & API contribution (#78, #129, #130)
 
