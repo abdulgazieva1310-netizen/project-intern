@@ -5,6 +5,7 @@ import json
 from decimal import Decimal, InvalidOperation
 import re
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.models import F, JSONField, Q, TextField
@@ -70,7 +71,7 @@ MAX_PAGE_SIZE = 100
 
 def _public_visibility_queryset():
     today = timezone.localdate()
-    return Vacancy.objects.filter(
+    queryset = Vacancy.objects.filter(
         status=Vacancy.Status.APPROVED,
         company__verification_status=Company.VerificationStatus.VERIFIED,
         company__approval_status=Company.ApprovalStatus.APPROVED,
@@ -80,7 +81,10 @@ def _public_visibility_queryset():
         Q(source__isnull=True)
         | Q(source_active=True, source__permission_verified_at__isnull=False,
             source__company_id=F("company_id"))
-    ).select_related("company", "source")
+    )
+    if not settings.DEMO_VACANCIES_ENABLED:
+        queryset = queryset.filter(is_demo=False)
+    return queryset.select_related("company", "source")
 
 
 def _public_company_summary(company):
@@ -105,6 +109,8 @@ def _attribution(vacancy):
 def _public_list_payload(vacancy):
     payload = {field: getattr(vacancy, field) for field in PUBLIC_LIST_FIELDS}
     payload.update(_attribution(vacancy))
+    if vacancy.is_demo:
+        payload["is_demo"] = True
     payload["company"] = _public_company_summary(vacancy.company)
     return payload
 
@@ -112,6 +118,8 @@ def _public_list_payload(vacancy):
 def _public_detail_payload(vacancy):
     payload = {field: getattr(vacancy, field) for field in PUBLIC_FIELDS}
     payload.update(_attribution(vacancy))
+    if vacancy.is_demo:
+        payload["is_demo"] = True
     payload["company"] = {
         field: getattr(vacancy.company, field)
         for field in PUBLIC_COMPANY_PROFILE_FIELDS

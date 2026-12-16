@@ -411,6 +411,20 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(await screen.findByText(/original listing link is unavailable/i)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /apply|open original listing/i })).toBeNull();
   });
+
+  it("disables apply and displays demo-only notice on synthetic demo vacancies while keeping fit assessment", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      jsonResponse({ ...SAMPLE_VACANCY_DETAIL, is_demo: true }),
+    );
+    renderApp(["/vacancies/11"]);
+
+    expect(await screen.findByText("Demo data")).toBeInTheDocument();
+    expect(screen.getByText(/demo vacancy — assessment only/i)).toBeInTheDocument();
+    const applyButton = screen.getByRole("button", { name: /apply disabled \(demo\)/i });
+    expect(applyButton).toBeDisabled();
+    expect(screen.queryByRole("link", { name: /apply with cv|sign in to apply/i })).toBeNull();
+    expect(screen.getByRole("complementary", { name: /fit assessment/i })).toBeInTheDocument();
+  });
   it("handles vacancy detail loading, 404 not found, API error with Retry, and ATS external source notice", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ detail: "Not found." }, 404));

@@ -1,5 +1,6 @@
 """Company profile and company-scoped employer membership endpoints."""
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
@@ -8,6 +9,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from domain.demo_dataset import DEMO_DOMAIN
 from domain.models import Company, EmployerMembership, User
 
 
@@ -300,16 +302,22 @@ def employer_company_membership(request, company_id, membership_id):
 def public_companies(request):
     rows = Company.objects.filter(
         approval_status=Company.ApprovalStatus.APPROVED
-    ).order_by("name", "pk")
+    )
+    if not settings.DEMO_VACANCIES_ENABLED:
+        rows = rows.exclude(website__iendswith=DEMO_DOMAIN)
+    rows = rows.order_by("name", "pk")
     return Response([_public_company_payload(company) for company in rows])
 
 
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def public_company(request, company_id):
-    company = Company.objects.filter(
+    rows = Company.objects.filter(
         pk=company_id, approval_status=Company.ApprovalStatus.APPROVED
-    ).first()
+    )
+    if not settings.DEMO_VACANCIES_ENABLED:
+        rows = rows.exclude(website__iendswith=DEMO_DOMAIN)
+    company = rows.first()
     if company is None:
         return Response({"detail": "Not found."}, status=404)
     return Response(_public_company_payload(company))

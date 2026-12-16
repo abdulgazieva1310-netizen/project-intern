@@ -142,6 +142,12 @@ function CandidateApplicationsContent() {
     loadPublicVacancy(applyVacancyId, controller.signal)
       .then((vacancy) => {
         if (controller.signal.aborted) return;
+        if (vacancy.is_demo) {
+          setApplyError(
+            "Demo vacancies are for CV ranking and AI assessment only and do not accept applications.",
+          );
+          return;
+        }
         if (requiresExternalApplication(vacancy)) {
           setApplyError("Direct applications are unavailable for this external listing.");
           return;
