@@ -18,10 +18,18 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), status (read-only: pods, HPA, certificates, live HTTPS checks), or backup (run the db-backup CronJob once in dev and prod and show its logs)"
+        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, status, backup]
+        options: [plan, apply, bootstrap, status, backup, load]
         default: plan
+      tiers:
+        description: "load only: tiers to run, e.g. 1k 5k 10k 25k 50k 75k 100k"
+        default: "1k 5k 10k 25k 50k 75k 100k"
+      load_mode:
+        description: "load only: protocol, or hybrid (protocol + headless Chromium for LCP/FCP)"
+        type: choice
+        options: [hybrid, protocol]
+        default: hybrid
 
 permissions:
   contents: read
@@ -139,7 +147,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status","backup"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status","backup","load"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -210,6 +218,56 @@ jobs:
             kubectl -n "$env" logs "job/$job" --all-containers --tail=60 || true
           done
           exit "$rc"
+
+      # Load test on the live cluster (#122, #154). Runs against dev, so prod keeps
+      # no fake data; dev and prod share one node, so prod slows down meanwhile.
+      - uses: grafana/setup-k6-action@v1
+        if: github.event.inputs.action == 'load'
+      - name: Load tiers against dev.internradar.kz
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'load'
+        timeout-minutes: 75
+        env:
+          TIERS: ${{ github.event.inputs.tiers }}
+          MODE: ${{ github.event.inputs.load_mode }}
+        run: |
+          set -euo pipefail
+          ns=dev; api="deploy/internradar-dev-api"; mw="internradar-dev-rate-limit"
+          LOAD_TEST_PASSWORD="$(openssl rand -hex 16)"; echo "::add-mask::$LOAD_TEST_PASSWORD"
+          export LOAD_TEST_PASSWORD
+          seed() { kubectl -n $ns exec -i "$api" -- sh -c 'read -r LOAD_TEST_PASSWORD; export LOAD_TEST_PASSWORD; exec python manage.py seed_load_test --allow-production "$@"' sh "$@" <<< "$LOAD_TEST_PASSWORD"; }
+          # One runner = one client IP: lift the per-IP limit for this run only.
+          orig="$(kubectl -n $ns get middleware.traefik.io $mw -o jsonpath='{.spec.rateLimit.average} {.spec.rateLimit.burst}')"
+          restore() {
+            set +e
+            kubectl -n $ns patch middleware.traefik.io $mw --type merge -p "{\"spec\":{\"rateLimit\":{\"average\":${orig% *},\"burst\":${orig#* }}}}"
+            seed --clear
+            kill "$sampler" 2>/dev/null
+          }
+          trap restore EXIT
+          kubectl -n $ns patch middleware.traefik.io $mw --type merge -p '{"spec":{"rateLimit":{"average":100000,"burst":100000}}}'
+          # Real mail must never go to the seeded @load.internradar.test users.
+          weights=()
+          if [ -n "$(kubectl -n $ns get secret internradar-secrets -o jsonpath='{.data.RESEND_API_KEY}')" ]; then
+            echo "RESEND_API_KEY is set in dev: read-only personas only (no apply, no employer)"
+            weights=(-e WEIGHT_BROWSE=0.85 -e WEIGHT_SEARCH=0.15 -e WEIGHT_APPLY=0 -e WEIGHT_EMPLOYER=0)
+          fi
+          time seed
+          ( while true; do echo "== $(date -u +%T)"; kubectl get hpa -A --no-headers; kubectl top pods -A --no-headers | sort -k3 -rn | head -8; sleep 20; done ) > cluster-samples.txt 2>&1 &
+          sampler=$!
+          export OUT_DIR="$PWD/load-results" TIERS
+          load-testing/run-tiers.sh -e BASE_URL=https://dev.internradar.kz -e FRONTEND_URL=https://dev.internradar.kz \
+            -e RAMP=1m -e DURATION=3m "${weights[@]}" --summary-trend-stats "avg,med,p(75),p(90),p(95),p(99),max"
+          {
+            echo "### Load tiers against https://dev.internradar.kz ($MODE)"
+            echo "| tier | p95 ms | errors | req/s | LCP p75 ms | FCP p75 ms |"
+            echo "|---|---|---|---|---|---|"
+            for t in $TIERS; do
+              f="load-results/k6-$MODE-$t.json"; [ -f "$f" ] || { echo "| $t | no result | | | | |"; continue; }
+              jq -r --arg t "$t" '.metrics as $m | "| \($t) | \($m.http_req_duration["p(95)"] // 0 | floor) | \(($m.http_req_failed.value // 0) * 100 | . * 100 | floor / 100)% | \($m.http_reqs.rate // 0 | floor) | \($m.browser_web_vital_lcp["p(75)"] // "n/a") | \($m.browser_web_vital_fcp["p(75)"] // "n/a") |"' "$f"
+            done
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "== HPA and top pods during the run"; cat cluster-samples.txt
+          for f in load-results/*.json; do echo "== $f"; jq -c '.metrics | with_entries(select(.key|test("http_req_duration|http_req_failed|http_reqs|browser_web_vital|iterations|checks")))' "$f"; done
 
       - name: Cluster state
         if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
