@@ -1,6 +1,6 @@
 # Agent FinOps
 
-Generated from `5 orchestrator/runs/*.json` record(s) at 2026-12-16 19:04 UTC.
+Generated from `5 orchestrator/runs/*.json` record(s) at 2026-12-16 19:18 UTC.
 
 ## Totals
 
@@ -17,14 +17,14 @@ Generated from `5 orchestrator/runs/*.json` record(s) at 2026-12-16 19:04 UTC.
 | Measured API cost total | $0.000000 |
 | Actual subscription charges reported | Not reported |
 | Average recorded amount per run (mixed basis) | $0.103057 |
-| Merged features with linked run records | 0 |
-| Average cost per merged feature | N/A (no confirmed merged features) |
+| Merged features with linked run records | 1 |
+| Average cost per merged feature | $0.162798 |
 
 ## Runs
 
 | Run | Issue | Status | Input tokens | Output tokens | Retries | Failed nodes | Cost | Basis | PR merge state |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
-| 176-20261216T190147Z-a110e8f3 — [title omitted from persisted trace] | [#176](https://github.com/abdulgazieva1310-netizen/project-intern/issues/176) | awaiting_human | 285,601 | 1,789 | 0 | 0 | $0.162798 | estimated_api_equivalent | not merged |
+| 176-20261216T190147Z-a110e8f3 — [title omitted from persisted trace] | [#176](https://github.com/abdulgazieva1310-netizen/project-intern/issues/176) | awaiting_human | 285,601 | 1,789 | 0 | 0 | $0.162798 | estimated_api_equivalent | merged |
 | 53-20261214T173334Z-21613a6f — Build the multi-agent orchestrator (state graph) | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 0 | 0 | 0 | 1 | $0.000000 | actual | unknown / no PR |
 | 53-20261216T162410Z-f445238d — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 151,848 | 2,121 | 0 | 1 | $0.107452 | estimated_api_equivalent | unknown / no PR |
 | 53-20261216T162546Z-eb01edaf — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 148,509 | 2,596 | 0 | 1 | $0.122719 | estimated_api_equivalent | unknown / no PR |
