@@ -87,14 +87,20 @@ jobs:
           AUD: https://github.com/${{ github.repository_owner }}
         run: |
           set -euo pipefail
+          SA_ID="$(printf '%s' "$SA_ID" | tr -d '[:space:]"')"   # a pasted value may carry a newline
           gh_token="$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD" | jq -r .value)"
-          iam="$(curl -sSf https://kz.auth.yandex.cloud/oauth/token \
+          # Claims are not secret; they show what the federation must match.
+          cut -d. -f2 <<< "$gh_token" | tr '_-' '/+' | base64 -d 2>/dev/null | jq -c '{iss, aud, sub}' || true
+          echo "service account id: ${#SA_ID} characters, starts with ${SA_ID:0:3}"
+          resp="$(curl -sS https://kz.auth.yandex.cloud/oauth/token \
             --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
             --data-urlencode requested_token_type=urn:ietf:params:oauth:token-type:access_token \
             --data-urlencode "audience=$SA_ID" \
             --data-urlencode "subject_token=$gh_token" \
-            --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:id_token | jq -r .access_token)"
+            --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:id_token)"
+          iam="$(jq -r '.access_token // empty' <<< "$resp")"
+          [ -n "$iam" ] || jq -c 'del(.access_token)' <<< "$resp" >&2 || echo "$resp" | head -c 500 >&2
           [ -n "$iam" ] && [ "$iam" != null ] || { echo "token exchange failed" >&2; exit 1; }
           echo "::add-mask::$iam"
           # YC_TOKEN for the Terraform provider, YC_IAM_TOKEN for the yc CLI.
