@@ -21,6 +21,6 @@ Codes are mutually exclusive for counting, although reports can describe several
 
 ## Scope and outstanding requirement
 
-This research is finalized at 60 collected reports under the proposed reduced scope. No further collection is planned in this PR. The original requirement remains unmet: at least 81 additional verified reports would be necessary to reach 100, subject to deduplication. The 41 provisional reports could be reassessed if their original text or reliable archives become accessible; their status should change only after source and author checks.
+This research is finalized at 60 collected reports under the reduced scope approved by the requester on 2026-12-16. No further collection is planned in this PR. The original requirement remains unmet: at least 81 additional verified reports would be necessary to reach 100, subject to deduplication. The 41 provisional reports could be reassessed if their original text or reliable archives become accessible; their status should change only after source and author checks.
 
-Approval of the reduced scope is requested separately. These findings do not establish product fit or willingness to pay; those questions require candidate research.
+The approved reduced scope does not change the original evidence count or establish product fit or willingness to pay; those questions require candidate research.
