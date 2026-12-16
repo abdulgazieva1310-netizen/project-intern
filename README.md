@@ -4,6 +4,18 @@ InternRadar is an opportunity platform for students and recent graduates. This
 repository contains the Django REST API (`config/`, `domain/`), the React + Vite
 browser client (`frontend/`), and the Playwright end-to-end suite (`e2e/`).
 
+## Live
+
+| Environment | Site | API health |
+|---|---|---|
+| prod | https://internradar.kz | https://api.internradar.kz/api/health/ |
+| dev | https://dev.internradar.kz | https://api.dev.internradar.kz/api/health/ |
+| observability | https://obs.internradar.kz (Grafana, login required) | |
+
+k3s on Yandex Cloud Kazakhstan, deployed with Terraform and Helm from GitHub Actions; see
+[`infra/cluster/README.md`](./infra/cluster/README.md) and
+[`presentation/infra-info.md`](./presentation/infra-info.md).
+
 ## Requirements
 
 - Python 3.10 or newer and [uv](https://docs.astral.sh/uv/)
