@@ -4,25 +4,6 @@ InternRadar is an opportunity platform for students and recent graduates. This
 repository contains the Django REST API (`config/`, `domain/`), the React + Vite
 browser client (`frontend/`), and the Playwright end-to-end suite (`e2e/`).
 
-## Live services and architecture
-
-- Web application: [internradar.kz](https://internradar.kz)
-- API health: [api.internradar.kz/api/health/](https://api.internradar.kz/api/health/)
-
-```mermaid
-flowchart LR
-  Browser --> React["React + TypeScript client"]
-  React --> API["Django REST API"]
-  API --> PostgreSQL
-  API --> Redis
-  API --> S3["Private S3-compatible CV storage"]
-  Redis --> Celery["Celery workers"]
-  Celery --> Resend
-  API --> OpenAI
-```
-
-See the [full architecture and scope](./docs/specs/ARCHITECTURE.md).
-
 ## Requirements
 
 - Python 3.10 or newer and [uv](https://docs.astral.sh/uv/)
@@ -83,6 +64,22 @@ and returns `{"status":"ok"}`.
 - [Architecture Decision Records (ADRs)](./docs/adr/README.md) — recorded architectural decisions
 - [Product Review Summary](./docs/product/review-changes.md) — consolidated gstack review decisions (#40)
 - [Customer development synthesis](./docs/product/cusdev-synthesis.md) — candidate interview findings, limitations, and open questions (#45)
+
+### Application architecture
+
+```mermaid
+flowchart LR
+  Browser --> React["React + TypeScript client"]
+  React --> API["Django REST API"]
+  API --> PostgreSQL
+  API --> Redis
+  API --> S3["Private S3-compatible CV storage"]
+  Redis --> Celery["Celery workers"]
+  Celery --> Resend
+  API --> OpenAI
+```
+
+See the [full architecture and scope](./docs/specs/ARCHITECTURE.md).
 
 ## Client and deployment
 
