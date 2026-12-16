@@ -48,10 +48,14 @@ jobs:
             let grades = [];
             while (Date.now() < deadline) {
               await page.waitForTimeout(20000);
-              try { await page.reload({ waitUntil: 'domcontentloaded' }); } catch (e) {}
-              // One server: the report itself. Several IPs: a table with a grade per server.
-              grades = await page.$$eval('div[class^="rating_"], .rating_g, .rating_r, .rating_a', els =>
-                els.map(e => e.textContent.trim()).filter(Boolean));
+              // The page refreshes itself while the test runs; a read during that
+              // navigation throws, so it is simply tried again on the next round.
+              try {
+                await page.waitForLoadState('domcontentloaded');
+                // One server: the report itself. Several IPs: a table with a grade per server.
+                grades = await page.$$eval('div[class^="rating_"], .rating_g, .rating_r, .rating_a', els =>
+                  els.map(e => e.textContent.trim()).filter(Boolean));
+              } catch (e) { grades = []; }
               if (grades.length) break;
             }
             await page.screenshot({ path: 'tls-proof.png', fullPage: false });
@@ -61,6 +65,7 @@ jobs:
             if (!grades.length) process.exit(1);
           })();
           JS
+          set -o pipefail
           node ssllabs.cjs | tee result.txt
           echo "### SSL Labs: ${HOST}" >> "$GITHUB_STEP_SUMMARY"
           cat result.txt >> "$GITHUB_STEP_SUMMARY"
