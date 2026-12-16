@@ -22,6 +22,13 @@ internet ──80/443──▶ Traefik (traefik ns) ──▶ dev:  dev.internra
 | `observability.yaml` | grafana/otel-lgtm with the InternRadar dashboard and alerts, on `obs.internradar.kz` |
 | `bootstrap.sh` | installs all of the above and the app Secrets; idempotent |
 
+Bootstrap requires `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+`ONCALL_WEBHOOK_TOKEN`, and a read-only `ONCALL_GITHUB_TOKEN` in the ignored
+`.secrets.env`. It provisions the same webhook token in Grafana and the prod app
+Secret. The on-call responder reads Prometheus, Loki, and Tempo through the
+in-cluster `lgtm.observability` service and posts its read-only diagnosis to the
+configured Telegram chat.
+
 Per-app edge rules (HSTS, security headers, per-IP rate limit 20 r/s with burst
 60, 12 MiB body cap, gzip, HTTP→HTTPS) are Traefik middlewares in the app chart:
 `infra/helm/internradar/templates/middlewares.yaml`. The web image adds a strict

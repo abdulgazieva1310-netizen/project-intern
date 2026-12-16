@@ -5,7 +5,7 @@ environment: dev            # used in labels and as the OTEL/Grafana environment
 
 image:
   repository: ghcr.io/abdulgazieva1310-netizen/project-intern/api
-  tag: main                 # CI pushes <date>-<sha>; pin that tag per release
+  tag: main                 # CI pushes immutable sha-<commit> and <date>-<sha> tags too
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
@@ -48,7 +48,8 @@ config:
 # S3_*, RESEND_API_KEY, OPENAI_API_KEY, optional JOOBLE_API_KEY (#60), and the
 # calendar OAuth values. The backup CronJob also reads BACKUP_S3_ENDPOINT,
 # BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY
-# from it.
+# from it. When oncallResponder.enabled, also provide ONCALL_WEBHOOK_TOKEN,
+# TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, and ONCALL_GITHUB_TOKEN.
 secrets:
   existingSecret: internradar-secrets
 
@@ -185,3 +186,19 @@ backup:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { cpu: 500m, memory: 512Mi }
+
+# Read-only Grafana alert diagnostics (#128). Disabled in dev unless explicitly
+# enabled; production enables it in values-prod.yaml. Telemetry endpoints must
+# be reachable from the pod and the same webhook URL/token must be configured
+# in Grafana's oncall-diagnostic contact point.
+oncallResponder:
+  enabled: false
+  port: 8090
+  aiModel: gpt-4o-mini
+  prometheusURL: ""
+  lokiURL: ""
+  tempoURL: ""
+  githubRepository: abdulgazieva1310-netizen/project-intern
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { cpu: 500m, memory: 256Mi }

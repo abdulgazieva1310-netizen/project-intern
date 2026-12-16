@@ -14,7 +14,34 @@ services:
     environment:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-unset}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-unset}
+      ONCALL_WEBHOOK_URL: ${ONCALL_WEBHOOK_URL:-http://oncall-responder:8090/grafana}
+      ONCALL_WEBHOOK_TOKEN: ${ONCALL_WEBHOOK_TOKEN:-unset}
     volumes:
       - ./grafana/dashboards:/var/lib/internradar-dashboards:ro
       - ./grafana/provisioning/dashboards/internradar.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/internradar.yaml:ro
       - ./grafana/provisioning/alerting/internradar.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/internradar.yaml:ro
+  oncall-responder:
+    profiles: [oncall]
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command: ["python", "-m", "oncall_responder"]
+    environment:
+      ONCALL_PORT: "8090"
+      APP_ENVIRONMENT: dev
+      ONCALL_WEBHOOK_TOKEN: ${ONCALL_WEBHOOK_TOKEN:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      ONCALL_AI_MODEL: ${ONCALL_AI_MODEL:-gpt-4o-mini}
+      ONCALL_PROMETHEUS_URL: http://lgtm:9090
+      ONCALL_LOKI_URL: http://lgtm:3100
+      ONCALL_TEMPO_URL: http://lgtm:3200
+      ONCALL_GITHUB_REPOSITORY: ${ONCALL_GITHUB_REPOSITORY:-abdulgazieva1310-netizen/project-intern}
+      ONCALL_GITHUB_TOKEN: ${ONCALL_GITHUB_TOKEN:-}
+      APP_VERSION: ${APP_VERSION:-}
+    depends_on:
+      - lgtm
+    ports:
+      - "127.0.0.1:8090:8090"

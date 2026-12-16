@@ -12,6 +12,11 @@ web:
 #   k3s + Traefik ~300m, Postgres + Redis 150m, Grafana 200m, dev 210m,
 #   prod api 3x250m + worker 2x100m + pgbouncer 2x50m + web 2x10m = 1070m -> 1930m.
 # The first bootstrap had api max 4 / worker min 2 and left pods Pending.
+oncallResponder:
+  enabled: true
+  prometheusURL: http://lgtm.observability:9090
+  lokiURL: http://lgtm.observability:3100
+  tempoURL: http://lgtm.observability:3200
 api:
   replicas: 2
   autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }

@@ -29,6 +29,7 @@ COPY --from=build /opt/venv /opt/venv
 COPY --chown=app:app manage.py ./
 COPY --chown=app:app config ./config
 COPY --chown=app:app domain ./domain
+COPY --chown=app:app oncall_responder ./oncall_responder
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \

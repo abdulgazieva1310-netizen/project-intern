@@ -71,7 +71,7 @@ The fix (`CELERY_TASK_IGNORE_RESULT`, broker and socket timeouts of 2 s, one pub
 | 2 or more controlled failures | 4 (1a, 1b, 2, 3) |
 | Graceful degradation / self-healing | restart in 1.3 s; AI falls back with 0% 5xx; Redis outage no longer blocks requests |
 | Alert in under 2 minutes | 82 s (API down), 75 s (AI degraded) |
-| AI on-call diagnosis | the alert webhook is ready for the on-call agent (#54); its run is recorded there |
+| AI on-call diagnosis | responder implemented in #128; run a separate responder drill below before treating live delivery as verified |
 
 ## Repeat it
 
@@ -82,3 +82,20 @@ k6 run -e TIER=25k -e MATCH=1 -e DURATION=15m load-testing/k6/protocol.js &
 curl -X POST 'http://127.0.0.1:9500/__fault?mode=503'      # scenario 2
 kubectl -n prod delete pod -l app.kubernetes.io/component=api --wait=false   # scenario 1 in the cluster
 ```
+
+## Read-only on-call responder drill (#128)
+
+This drill is separate from the 14 Dec 2026 run above. The current report does
+not claim that the responder was exercised. Run the local stack with the
+`oncall` profile and test credentials, then send a synthetic firing alert to the
+local Grafana webhook integration. Use the existing API-down or high-5xx runbook
+alert; do not stop a production service for this drill. Verify the Telegram
+packet names the alert, environment, endpoint or states it is unknown, cites
+available telemetry and recent production deployment comparison (or says that
+data is unavailable), and gives a rollback suggestion only for operator review.
+Confirm the direct Grafana alert still arrives if the responder is stopped.
+
+Record the alert payload source, Telegram screenshot, responder logs with
+secrets removed, and whether each datasource was available before marking the
+game-day check complete. Never use a production write action as part of the
+responder drill.
