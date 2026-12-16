@@ -31,20 +31,29 @@ stateDiagram-v2
     QA --> Escalate: error or budget breach
 ```
 
-The transition table is in `orchestrator/graph.py`. QA and security QA share a retry budget capped at three Dev retries. Every orchestrator-generated PR passes through the security QA node after the normal test/review QA and before development deployment and PR creation. The node runs the role-access-reviewer permission scanner and asks a security reviewer to inspect the changed code and adjacent access-control paths. On a confirmed finding, it requires a new or changed Django regression test and verifies the test suite reports a failing assertion before Dev is allowed to fix it. A missing scanner, incomplete review, untested finding, or review error escalates the run without publishing a PR. Each agent stage runs `claude -p --output-format json` in the run's isolated `git worktree` on `agent/<issue>`. Claude receives file tools only; git, GitHub, test, and deployment commands remain under the orchestrator's control.
+The transition table is in `orchestrator/graph.py`. QA retries are capped at three (the initial QA attempt plus up to three Dev retries). Agent execution is selected with `ORCHESTRATOR_BACKEND=claude` (default) or `ORCHESTRATOR_BACKEND=codex`. Claude uses `claude -p --output-format json`; Codex uses `codex exec --json --ephemeral` in the isolated `git worktree` on `agent/<issue>`. Codex runs read-only for planning/review/QA and workspace-write only for Dev; `sandbox_workspace_write.network_access=false` is forced. The Codex child process receives only platform/path variables needed to run the local CLI, not application or GitHub credential environment variables. The orchestrator keeps GitHub, git push, tests, and deployments outside the model session.
+
+Codex's JSONL stream is normalized into the final assistant message, token totals from `turn.completed.usage`, and a redacted event trace containing event/item types and statuses. Raw event text, thread IDs, prompts, credentials, and agent summaries/errors are not recorded in persisted traces. Codex reports subscription token usage, not a per-run subscription charge. Its `cost_usd` is therefore an **estimated API-equivalent** using the configured per-million token rates below; `actual_charge_usd` remains `null`. This estimate is a budget proxy and does not represent or predict subscription charges.
+
+QA and security QA share a retry budget capped at three Dev retries. Every orchestrator-generated PR passes through security QA after normal QA and before development deployment and PR creation. The node runs the role-access-reviewer permission scanner and asks a security reviewer to inspect changed code and adjacent access-control paths. A confirmed finding requires a new or changed Django regression test and a failing assertion before Dev fixes it. A missing scanner, incomplete review, untested finding, or review error escalates without publishing a PR. Both Claude and Codex run inside the isolated worktree; git push, GitHub, tests, and deployment commands remain under orchestrator control.
 
 ## Run
 
-From an issue branch containing the orchestrator code:
+From an issue branch containing the orchestrator code (PowerShell on Windows):
 
-```sh
+```powershell
+uv sync
+codex login
+gh auth status
+$env:ORCHESTRATOR_BACKEND = "codex"
 uv run python -m orchestrator run 53 --base-ref HEAD --max-qa-retries 3 --max-tokens 100000 --max-usd 5
 ```
 
-To create a labeled issue and run it:
+Install Codex CLI and GitHub CLI first, then authenticate them locally with `codex login` and `gh auth login`. Authentication remains in each tool's local credential store; never copy credentials into issue text, prompts, repository files, traces, or environment dumps. `ORCHESTRATOR_CODEX_MODEL` optionally selects a model supported by the installed Codex CLI. To create a labeled issue and run it:
 
-```sh
-uv run python -m orchestrator create-and-run \
+```powershell
+$env:ORCHESTRATOR_BACKEND = "codex"
+uv run python -m orchestrator create-and-run `
   --title "Short task title" --body "Acceptance criteria" --label ai-agent
 ```
 
@@ -52,11 +61,12 @@ The run requires an open issue. It creates `agent/<issue>`, never pushes to `mai
 
 ## Budgets and release safety
 
-- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Each Claude invocation also receives its remaining USD allowance through `--max-budget-usd`.
-- The run escalates when the token or cost budget is exceeded, or when Claude Code does not return a cost metric. Token totals are checked after each response; Claude Code has no token-limit flag, so a single response can cross the token cap before the orchestrator stops subsequent calls.
+- Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens, and USD 5.00 per run. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
+- Codex estimate rates default to USD 1.75 per million uncached input tokens, USD 0.175 per million cached input tokens, and USD 14 per million output tokens (the published GPT-5.3-Codex API rates). Override with `ORCHESTRATOR_CODEX_INPUT_USD_PER_MILLION`, `ORCHESTRATOR_CODEX_CACHED_INPUT_USD_PER_MILLION`, and `ORCHESTRATOR_CODEX_OUTPUT_USD_PER_MILLION` when the selected model/rates differ. Verify current rates before relying on the estimate. These values do not measure subscription charges.
+- The run escalates when measured usage exceeds either budget or cost cannot be measured. Token totals are checked after each response; neither backend provides a request-level token cap here, so one response can cross the limit before subsequent calls stop. For Codex, the USD budget uses an estimate, not subscription billing. A hard per-invocation token ceiling is unavailable through this Codex CLI backend.
 - `ORCHESTRATOR_DEV_DEPLOY_COMMAND` is optional. If unset, the dev-deploy stage is recorded as blocked and no deployment is attempted; the PR can still be created for human review.
 - Production requires a merged PR, a named operator, and `ORCHESTRATOR_PROD_DEPLOY_COMMAND`, followed by an explicit `resume-prod` command. No production action happens during `run`.
-- Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store bounded summaries, timestamps, status, token counts, and cost.
+- Issue text is treated as untrusted prompt input. Raw model output, credentials, prompts, and test logs are not persisted in run traces. Traces store placeholders for issue/model text alongside timestamps, status, token counts, cost basis, and redacted event types.
 
 ## Red-team review
 
@@ -64,4 +74,6 @@ The security reviewer follows `.claude/skills/role-access-reviewer/SKILL.md`; it
 
 ## Run records
 
-Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, and cost. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
+Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, cost basis, estimated or actual cost, and redacted execution event types. Summaries and errors are retained only in memory for the current workflow and replaced with placeholders when persisted; traces preserve outcome/accounting evidence without issue text or model output. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
+
+Issue #53's three reviewed Codex attempts are retained as sanitized examples: [token-budget escalation](../../orchestrator/runs/53-20261216T162410Z-f445238d.json), [initial engineering review escalation](../../orchestrator/runs/53-20261216T162546Z-eb01edaf.json), and [engineering review after sandbox and trace safeguards](../../orchestrator/runs/53-20261216T163203Z-1f710fa2.json). All stopped before Dev; they are evidence of real backend execution and gate behavior, not a successful end-to-end PR run.

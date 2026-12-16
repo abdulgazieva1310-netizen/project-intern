@@ -25,8 +25,11 @@ class NodeLog:
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: float = 0.0
+    cost_basis: str = "actual"
+    actual_charge_usd: float | None = None
     summary: str = ""
     error: str | None = None
+    execution_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -48,6 +51,8 @@ class RunState:
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_usd: float = 0.0
+    cost_basis: str = "actual"
+    actual_subscription_charge_usd: float | None = None
     qa_retries: int = 0
     pr_url: str | None = None
     dev_url: str | None = None
@@ -85,8 +90,19 @@ class RunStore:
         target = self.path_for(state.run_id)
         fd, temporary = tempfile.mkstemp(prefix=f".{state.run_id}.", suffix=".tmp", dir=self.runs_dir)
         try:
+            persisted = state.to_dict()
+            # Keep substantive agent/issue text in memory for subsequent nodes,
+            # but never write it to trace files that may be committed.
+            persisted["summaries"] = {key: "[content omitted from persisted trace]" for key in state.summaries}
+            persisted["issue_title"] = "[title omitted from persisted trace]"
+            if state.escalation_reason:
+                persisted["escalation_reason"] = "[details omitted from persisted trace]"
+            for log in persisted["node_logs"]:
+                log["summary"] = "Agent stage completed." if log["status"] == "pass" else "Agent stage did not pass."
+                if log["error"]:
+                    log["error"] = "Agent stage failed; details omitted from persisted trace."
             with os.fdopen(fd, "w", encoding="utf-8") as output:
-                json.dump(state.to_dict(), output, indent=2, sort_keys=True)
+                json.dump(persisted, output, indent=2, sort_keys=True)
                 output.write("\n")
                 output.flush()
                 os.fsync(output.fileno())

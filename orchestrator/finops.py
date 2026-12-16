@@ -55,6 +55,8 @@ def _load_run(path: Path) -> dict[str, Any]:
         "qa_retries": _number(run.get("qa_retries"), "qa_retries", path, integer=True),
         "failures": failures,
         "cost_usd": _number(cost, "used_usd", path),
+        "cost_basis": str(run.get("cost_basis") or "actual"),
+        "actual_subscription_charge_usd": run.get("actual_subscription_charge_usd"),
         "pr_url": str(run.get("pr_url") or ""),
         "path": path,
     }
@@ -104,13 +106,21 @@ def render_report(repo: Path, *, generated_at: str | None = None) -> str:
     total_retries = sum(run["qa_retries"] for run in runs)
     failed_runs = sum(run["status"].lower() in {"failed", "fail", "escalated"} for run in runs)
     failed_nodes = sum(run["failures"] for run in runs)
-    total_cost = sum(run["cost_usd"] for run in runs)
+    estimated_cost = sum(run["cost_usd"] for run in runs if run["cost_basis"] == "estimated_api_equivalent")
+    measured_cost = sum(run["cost_usd"] for run in runs if run["cost_basis"] == "actual")
+    subscription_costs = [
+        _number(run["actual_subscription_charge_usd"], "actual_subscription_charge_usd", run["path"])
+        for run in runs if run["actual_subscription_charge_usd"] is not None
+    ]
+    subscription_cost = sum(subscription_costs)
+    total_cost = estimated_cost + measured_cost
     avg_run_cost = total_cost / run_count if run_count else None
 
     merged_prs = {run["pr_url"] for run in runs if run["merged"] is True and run["pr_url"]}
     merged_cost = sum(run["cost_usd"] for run in runs if run["merged"] is True)
     cost_per_merged = merged_cost / len(merged_prs) if merged_prs else None
     unknown_prs = sum(bool(run["pr_url"]) and run["merged"] is None for run in runs)
+    subscription_label = f"${subscription_cost:.6f}" if subscription_costs else "Not reported"
 
     stamp = generated_at or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
@@ -129,32 +139,34 @@ def render_report(repo: Path, *, generated_at: str | None = None) -> str:
         f"| QA retries | {total_retries} |",
         f"| Failed runs | {failed_runs} |",
         f"| Failed node attempts | {failed_nodes} |",
-        f"| Recorded spend | ${total_cost:.6f} |",
-        f"| Average cost per run | {_money(avg_run_cost)} |",
+        f"| Estimated API-equivalent total | ${estimated_cost:.6f} |",
+        f"| Measured API cost total | ${measured_cost:.6f} |",
+        f"| Actual subscription charges reported | {subscription_label} |",
+        f"| Average recorded amount per run (mixed basis) | {_money(avg_run_cost)} |",
         f"| Merged features with linked run records | {len(merged_prs)} |",
         f"| Average cost per merged feature | {_money(cost_per_merged)} |",
         "",
         "## Runs",
         "",
-        "| Run | Issue | Status | Input tokens | Output tokens | Retries | Failed nodes | Cost | PR merge state |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| Run | Issue | Status | Input tokens | Output tokens | Retries | Failed nodes | Cost | Basis | PR merge state |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
     ]
     if not runs:
-        lines.append("| — | — | — | 0 | 0 | 0 | 0 | $0.000000 | — |")
+        lines.append("| — | — | — | 0 | 0 | 0 | 0 | $0.000000 | — | — |")
     for run in runs:
         merge_state = "merged" if run["merged"] is True else "not merged" if run["merged"] is False else "unknown / no PR"
         issue = f"[#{run['issue_number']}](https://github.com/abdulgazieva1310-netizen/project-intern/issues/{run['issue_number']})"
         label = f"{run['run_id']} — {run['issue_title']}" if run["issue_title"] else run["run_id"]
         lines.append(
             f"| {label} | {issue} | {run['status']} | {run['input_tokens']:,} | {run['output_tokens']:,} "
-            f"| {run['qa_retries']} | {run['failures']} | ${run['cost_usd']:.6f} | {merge_state} |"
+            f"| {run['qa_retries']} | {run['failures']} | ${run['cost_usd']:.6f} | {run['cost_basis']} | {merge_state} |"
         )
     lines.extend([
         "",
         "## Definitions and limits",
         "",
-        "- Costs and token counts are the values persisted by the orchestrator. They exclude spend not returned in a run record.",
-        "- Average cost per run is recorded orchestrator spend divided by all run records, including failed runs.",
+        "- `estimated_api_equivalent` is a token-rate estimate, not a subscription charge. `actual` is the provider cost returned by the backend. Subscription charges are listed only when a backend reports them; Codex CLI does not report per-run subscription charges.",
+        "- Average recorded amount per run combines measured costs and estimates and should not be treated as a like-for-like price comparison.",
         "- Average cost per merged feature is spend from records linked to confirmed merged PRs divided by the number of distinct confirmed merged PRs. It is `N/A` when no merged feature is linked.",
         "- PR merge state comes from `gh pr view`. If GitHub cannot be queried or a record has no valid PR URL, its merge state is unknown and it is excluded from the merged-feature denominator. Unknown linked PRs: " + str(unknown_prs) + ".",
         "- Failed runs are records with a failed/escalated run status; failed node attempts are node logs marked `fail` or `failed`. A run can contain more than one failed node attempt.",

@@ -72,4 +72,3 @@ on every route at once.
 3. Raise `pgbouncer.defaultPoolSize` only while `defaultPoolSize` x PgBouncer replicas stays under the
    plan's connection limit; otherwise move to a bigger database plan.
 4. Pooling setup and load evidence: `infra/helm/README.md`.
-
