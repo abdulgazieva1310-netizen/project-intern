@@ -1,18 +1,18 @@
 # Agent FinOps
 
-Generated from `1 orchestrator/runs/*.json` record(s) at 2026-12-15 06:30 UTC.
+Generated from `3 orchestrator/runs/*.json` record(s) at 2026-12-16 13:02 UTC.
 
 ## Totals
 
 | Metric | Value |
 | --- | ---: |
-| Runs | 1 |
+| Runs | 3 |
 | Input tokens | 0 |
 | Output tokens | 0 |
 | Total tokens | 0 |
 | QA retries | 0 |
-| Failed runs | 1 |
-| Failed node attempts | 1 |
+| Failed runs | 3 |
+| Failed node attempts | 3 |
 | Recorded spend | $0.000000 |
 | Average cost per run | $0.000000 |
 | Merged features with linked run records | 0 |
@@ -22,6 +22,8 @@ Generated from `1 orchestrator/runs/*.json` record(s) at 2026-12-15 06:30 UTC.
 
 | Run | Issue | Status | Input tokens | Output tokens | Retries | Failed nodes | Cost | PR merge state |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 150-20261216T130052Z-9b2eaf47 — Phone request: Add a feature: show application deadline countdown on vacancy cards | [#150](https://github.com/abdulgazieva1310-netizen/project-intern/issues/150) | escalated | 0 | 0 | 0 | 1 | $0.000000 | unknown / no PR |
+| 152-20261216T130221Z-b11e7863 — Phone request: login | [#152](https://github.com/abdulgazieva1310-netizen/project-intern/issues/152) | escalated | 0 | 0 | 0 | 1 | $0.000000 | unknown / no PR |
 | 53-20261214T173334Z-21613a6f — Build the multi-agent orchestrator (state graph) | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 0 | 0 | 0 | 1 | $0.000000 | unknown / no PR |
 
 ## Definitions and limits
