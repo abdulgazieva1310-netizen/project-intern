@@ -64,6 +64,13 @@ spec:
                 - |
                   set -eu
                   export PGPASSWORD="$DB_PASSWORD" PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGUSER="$DB_USER" PGDATABASE="$DB_NAME"
+                  # A new pod can be refused for a few seconds until the network
+                  # policy knows its IP (k3s kube-router, #142): wait, do not fail.
+                  i=0
+                  until pg_isready -q -t 3; do
+                    i=$((i+1)); [ "$i" -ge 40 ] && { echo "Postgres not reachable after 2 min"; exit 1; }
+                    sleep 3
+                  done
                   cat > /backup/in-snapshot.sh <<'SH'
                   set -eu
                   pg_dump --snapshot "$SNAP" --format custom --no-owner --no-privileges --file /backup/internradar.dump
