@@ -59,6 +59,19 @@ uv run python -m orchestrator create-and-run `
 
 The run requires an open issue. It creates `agent/<issue>`, never pushes to `main`, and creates a PR whose body contains `Closes #N`. The run stops at `awaiting_human`; the PR must be reviewed and merged before production can be considered.
 
+## Preserved Dev BLOCK worktrees
+
+When Dev returns `DECISION: BLOCK` and no PR exists, the orchestrator keeps the local worktree and `agent/<issue>` branch for seven days. It records the local path, branch, preservation time, expiry, and status in the run trace. These artifacts stay on the machine running the orchestrator and are never pushed. Other no-PR outcomes retain the existing cleanup behavior.
+
+Run the explicit cleanup command to remove expired retained worktrees and their local branches:
+
+```powershell
+uv run python -m orchestrator cleanup-blocked --dry-run
+uv run python -m orchestrator cleanup-blocked
+```
+
+To clean one retained run immediately, pass its full run ID with `--run-id`; this still removes only the local worktree and local branch. Cleanup validates the trace path and expected `agent/<issue>` branch before acting. It never deletes remote branches. The trace is marked `cleaned` and retains the path and timestamps for audit.
+
 ## Budgets and release safety
 
 - Defaults: at most 3 combined QA/security retries, 100,000 cumulative input-plus-output tokens per run, 50,000 input-plus-output tokens per node invocation, and USD 5.00 per run. Both token thresholds are checked after a node finishes; exceeding the per-node threshold fails that node, but does not interrupt an active Codex turn. Claude receives its remaining USD allowance with `--max-budget-usd`. Codex is checked against the same USD limit using an API-equivalent estimate.
@@ -75,6 +88,6 @@ The security reviewer follows `.claude/skills/role-access-reviewer/SKILL.md`; it
 
 ## Run records
 
-Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, cost basis, estimated or actual cost, and redacted execution event types. Summaries and raw exception messages are retained only in memory for the current workflow and replaced with placeholders in persisted traces; decision-required node logs retain only the recognized decision enum (`PASS`, `BLOCK`, `FAIL`, or `REVISE`) and a fixed failure category such as `eng_review BLOCK`, `eng_review parse error`, `eng_review timeout`, or `eng_review backend error`. Traces preserve outcome/accounting evidence without issue text, model findings, or raw exception text. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
+Each JSON record includes issue number and URL, issue-body hash, branch, PR URL, budget totals, retry count, deployment status, and per-node start/end timestamps, pass/fail status, token counts, cost basis, estimated or actual cost, and redacted execution event types. Retained Dev BLOCK traces also record the local worktree path and expiry so the partial changes can be inspected. Summaries and raw exception messages are retained only in memory for the current workflow and replaced with placeholders in persisted traces; decision-required node logs retain only the recognized decision enum (`PASS`, `BLOCK`, `FAIL`, or `REVISE`) and a fixed failure category such as `eng_review BLOCK`, `eng_review parse error`, `eng_review timeout`, or `eng_review backend error`. Traces preserve outcome/accounting evidence without issue text, model findings, or raw exception text. Trace files are committed to the PR so reviewers can inspect the actual run. Keep any local, unreviewed traces out of commits; do not add secrets or raw candidate data to a trace.
 
 Issue #53's three reviewed Codex attempts are retained as sanitized examples: [token-budget escalation](../../orchestrator/runs/53-20261216T162410Z-f445238d.json), [initial engineering review escalation](../../orchestrator/runs/53-20261216T162546Z-eb01edaf.json), and [engineering review after sandbox and trace safeguards](../../orchestrator/runs/53-20261216T163203Z-1f710fa2.json). All stopped before Dev; they are evidence of real backend execution and gate behavior, not a successful end-to-end PR run.
