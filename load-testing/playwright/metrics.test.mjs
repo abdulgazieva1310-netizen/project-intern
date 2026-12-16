@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   browserVusForTier,
   deterministicVisitPlan,
@@ -9,6 +12,9 @@ import {
   summarizeMetric,
   TIERS,
 } from "./lib/metrics.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const K6_DIR = path.resolve(__dirname, "../k6");
 
 test("resolves all seven required tiers and scales browser VUs safely", () => {
   const expected = [
@@ -65,4 +71,42 @@ test("computes percentiles and evaluates Web Vitals + error thresholds accuratel
   const res = evaluateThresholds(failing);
   assert.equal(res.passed, false);
   assert.equal(res.failures.length, 2);
+});
+
+test("k6/browser scripts avoid unsupported Playwright-only APIs and mock metered external APIs", () => {
+  const k6BrowserFiles = [
+    "browser.js",
+    "hybrid.js",
+    "browser-compat-check.js",
+    "lib/browser-scenario.js",
+  ];
+  for (const relPath of k6BrowserFiles) {
+    const src = fs.readFileSync(path.join(K6_DIR, relPath), "utf8");
+    assert.doesNotMatch(
+      src,
+      /\bpage\.addInitScript\s*\(/,
+      `${relPath} must use context.addInitScript(...) instead of unsupported page.addInitScript(...)`,
+    );
+    assert.doesNotMatch(
+      src,
+      /\bcontext\.route\s*\(/,
+      `${relPath} must use page.route(...) instead of unsupported context.route(...)`,
+    );
+    assert.doesNotMatch(
+      src,
+      /:has-text\(/,
+      `${relPath} must avoid Playwright-only :has-text(...) selectors in k6/browser`,
+    );
+  }
+
+  const scenarioSrc = fs.readFileSync(
+    path.join(K6_DIR, "lib/browser-scenario.js"),
+    "utf8",
+  );
+  assert.match(scenarioSrc, /\bcontext\.addInitScript\s*\(/);
+  assert.match(scenarioSrc, /page\.route\(\s*\/\\\/api\\\/vacancies\\\/jooble\\\//);
+  assert.match(scenarioSrc, /page\.route\(\s*\/\\\/api\\\/candidate\\\/vacancies\\\/\\d\+\\\/match\\\//);
+  assert.match(scenarioSrc, /browser_web_vital_lcp/);
+  assert.match(scenarioSrc, /browser_web_vital_fcp/);
+  assert.match(scenarioSrc, /browser_web_vital_inp/);
 });

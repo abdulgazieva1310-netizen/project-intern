@@ -9,6 +9,7 @@ User simulation for InternRadar with [k6](https://grafana.com/docs/k6/latest/) a
 | `k6/lib/browser-scenario.js` | Shared k6/browser React user journey: optional candidate sign-in, landing, vacancy search & filtering, vacancy detail, application initiation, mocked Jooble/OpenAI routes, Web Vitals & error counters |
 | `k6/browser.js` | Real headless Chromium users (k6/browser) across the 7 tiers (`1k`–`100k`); reports LCP, FCP, CLS, INP, and browser errors |
 | `k6/hybrid.js` | Single-command hybrid runner combining all 4 protocol arrival-rate personas with concurrent real Chromium users across `1k`–`100k` |
+| `k6/browser-compat-check.js` | Lightweight (~1 s) zero-backend `k6/browser` runtime self-check verifying `context.addInitScript` error tracking and RegExp `page.route` Jooble/OpenAI mocks |
 | `k6/lib/config.js` | Tiers (`1k`, `5k`, `10k`, `25k`, `50k`, `75k`, `100k`), Little's Law math, and tier-scaled `browserVusForTier` (1–20 browsers) |
 | `k6/lib/personas.js` | What each protocol persona does, with think time between pages |
 | `run-tiers.sh` | Runs all seven tiers (`MODE=protocol`, `MODE=hybrid`, or `MODE=browser`) and saves per-tier JSON summaries |
@@ -36,6 +37,7 @@ User simulation for InternRadar with [k6](https://grafana.com/docs/k6/latest/) a
 | `DURATION_SECONDS` | `0` | Playwright | run browser VUs for N seconds instead of fixed `ITERATIONS` |
 | `ITERATIONS` | `BROWSER_VUS * 2` | Playwright | total browser visits when `DURATION_SECONDS=0` |
 | `BROWSER_VUS` | `clamp(round(users/5000), 1, 20)` | browser/hybrid/Playwright | concurrent Chromium sessions (`1, 1, 2, 5, 10, 15, 20` across `1k`–`100k`); set `0` in `hybrid.js` for protocol-only |
+| `BROWSER_ITERATIONS` | `0` (uses `DURATION`) | k6 browser | when `> 0`, switches `browser.js` to `shared-iterations` for deterministic smoke runs |
 | `BROWSER_START_TIME` | `RAMP` | k6 hybrid | when browser VUs start (defaults to steady state after protocol ramp) |
 | `BROWSER_DURATION` | `DURATION` | k6 hybrid | how long browser VUs run during hybrid execution |
 | `ARRIVAL_RATE` | from tier | k6 protocol/hybrid | visits per minute; overrides the tier math |
@@ -65,7 +67,21 @@ User simulation for InternRadar with [k6](https://grafana.com/docs/k6/latest/) a
   - **CLS** (`browser_web_vital_cls` / `vitals.cls`): `p75 < 0.1` (Playwright reports both initial-load session-window CLS and full-SPA-session CLS)
   - **Browser errors**: `0` uncaught `pageerror`, `0` `console.error`, `0` HTTP `>= 500` responses, `0` failed network requests (`checks > 95%` in k6, `0` failed visits in Playwright).
 
-## Local Smoke Test (Playwright + Docker Compose)
+## Local Smoke Tests (Docker `k6/browser` + Playwright)
+
+### Quick zero-backend `k6/browser` runtime regression check (~1 s)
+
+Verifies `browser-scenario.js` in `grafana/k6:latest-with-browser` (`k6 v2.4.0`), including `context.addInitScript` page-error tracking and RegExp `page.route` interception for Jooble and OpenAI match endpoints:
+
+```bash
+node --test load-testing/playwright/metrics.test.mjs
+
+docker run --rm -v "$PWD/load-testing/k6:/scripts:ro" \
+  -e K6_BROWSER_HEADLESS=true -e K6_BROWSER_ARGS="no-sandbox" \
+  grafana/k6:latest-with-browser run /scripts/browser-compat-check.js
+```
+
+### Full local Compose smoke (`k6/browser`, `k6/hybrid`, and Playwright)
 
 ```bash
 # 1. Build the production React bundle and install E2E Playwright deps
@@ -74,15 +90,32 @@ User simulation for InternRadar with [k6](https://grafana.com/docs/k6/latest/) a
 
 # 2. Start isolated Compose stack (PostgreSQL, Redis, MinIO, Django API, Nginx frontend)
 mkdir -p e2e/.mail
-docker compose -f compose.yaml -f compose.e2e.yaml up -d --build --wait
+docker compose -p internradar-smoke -f compose.yaml -f compose.e2e.yaml up -d --build --wait
 
 # 3. Seed deterministic synthetic data (@load.internradar.test)
 export LOAD_TEST_PASSWORD='<local-random-password>'
-docker compose -f compose.yaml -f compose.e2e.yaml exec -T \
+docker compose -p internradar-smoke -f compose.yaml -f compose.e2e.yaml exec -T \
   -e LOAD_TEST_PASSWORD="$LOAD_TEST_PASSWORD" api \
   python manage.py seed_load_test --companies 10 --vacancies 200 --candidates 20
 
-# 4. Run real-browser smoke test (authenticated candidate + guest)
+# 4a. Run real k6/browser & hybrid smoke via Docker (shares Compose frontend localhost:8080)
+docker run --rm --network=container:internradar-smoke-frontend-1 \
+  -v "$PWD/load-testing/k6:/scripts:ro" \
+  -e K6_BROWSER_HEADLESS=true -e K6_BROWSER_ARGS="no-sandbox" \
+  -e TIER=1k -e FRONTEND_URL=http://127.0.0.1:8080 \
+  -e BROWSER_AUTH=0 -e BROWSER_VUS=1 -e BROWSER_ITERATIONS=2 -e THINK_SCALE=0.1 \
+  grafana/k6:latest-with-browser run /scripts/browser.js
+
+docker run --rm --network=container:internradar-smoke-frontend-1 \
+  -v "$PWD/load-testing/k6:/scripts:ro" \
+  -e K6_BROWSER_HEADLESS=true -e K6_BROWSER_ARGS="no-sandbox" \
+  -e TIER=1k -e BASE_URL=http://127.0.0.1:8080 -e FRONTEND_URL=http://127.0.0.1:8080 \
+  -e RAMP=5s -e DURATION=20s -e BROWSER_START_TIME=2s -e BROWSER_DURATION=18s \
+  -e BROWSER_VUS=1 -e SEED_CANDIDATES=20 -e SEED_COMPANIES=10 \
+  -e LOAD_TEST_PASSWORD="$LOAD_TEST_PASSWORD" -e THINK_SCALE=0.1 \
+  grafana/k6:latest-with-browser run /scripts/hybrid.js
+
+# 4b. Optional Playwright fallback smoke (authenticated candidate + guest)
 FRONTEND_URL=http://127.0.0.1:8080 TIER=1k BROWSER_VUS=2 ITERATIONS=4 \
   THINK_SCALE=0.1 SEED_CANDIDATES=20 LOAD_TEST_PASSWORD="$LOAD_TEST_PASSWORD" \
   npm --prefix e2e run load:browser
@@ -91,7 +124,7 @@ FRONTEND_URL=http://127.0.0.1:8080 TIER=1k BROWSER_VUS=2 ITERATIONS=4 \
   THINK_SCALE=0.1 BROWSER_AUTH=0 npm --prefix e2e run load:browser
 
 # 5. Tear down isolated stack and volumes
-docker compose -f compose.yaml -f compose.e2e.yaml down -v
+docker compose -p internradar-smoke -f compose.yaml -f compose.e2e.yaml down -v
 ```
 
 ## Integration & Cluster Execution Guide for Sabina (#122)
@@ -109,7 +142,7 @@ Do **not** run uncontrolled load against live user data. Coordinate the 1K–100
      python manage.py seed_load_test --allow-production
    ```
 3. **Run hybrid 7-tier execution (choose Option A or Option B)**:
-   - **Option A — Single-command k6 hybrid (recommended when Chromium + k6 >= 0.52 are available on the load generator)**:
+   - **Option A — Single-command k6 hybrid (recommended when Chromium + k6 >= 0.52 or Docker image `grafana/k6:latest-with-browser` with `K6_BROWSER_ARGS="no-sandbox"` are available on the load generator; verified on `k6 v2.4.0`)**:
      ```bash
      # Single tier check first (1K)
      K6_BROWSER_HEADLESS=true k6 run -e TIER=1k -e THINK_SCALE=0.25 \

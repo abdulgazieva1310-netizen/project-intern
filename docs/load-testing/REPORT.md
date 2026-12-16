@@ -73,14 +73,30 @@ LCP / FCP: The React client (#58) and real-browser Web Vitals scenario (#131 —
 
 ## Local browser smoke baseline (#131)
 
-Run on 16 Dec 2026 against the local Docker Compose stack (`compose.yaml` + `compose.e2e.yaml`, Nginx serving `frontend/dist`, 2 gunicorn workers, PostgreSQL 16, Redis 7, MinIO, seeded with `manage.py seed_load_test --companies 10 --vacancies 200 --candidates 20`, `TIER=1k`, `BROWSER_VUS=2`, 4 iterations per mode, `THINK_SCALE=0.1`, `MOCK_EXTERNAL_APIS=1`). These are local smoke measurements only and do **not** represent cluster load capacity under #122.
+Run on 16 Dec 2026 against the local Docker Compose stack (`compose.yaml` + `compose.e2e.yaml`, Nginx serving `frontend/dist`, 2 gunicorn workers, PostgreSQL 16, Redis 7, MinIO, seeded with `manage.py seed_load_test --companies 10 --vacancies 200 --candidates 20`, `THINK_SCALE=0.1`, `MOCK_EXTERNAL_APIS=1`). Verified live Django API settings before execution: `OPENAI_API_KEY` unset, `RESEND_API_KEY` unset, `JOOBLE_SEARCH_ENABLED=False`, `JOOBLE_API_KEY` unset, `ATS_IMPORT_ENABLED=False`, `EMAIL_BACKEND=django.core.mail.backends.filebased.EmailBackend`, and 30/30 users in the DB isolated to `@load.internradar.test` (0 non-load users). These are local smoke measurements only and do **not** represent cluster load capacity under #122.
+
+### k6/browser & hybrid runtime smoke (`grafana/k6:latest-with-browser`, `k6 v2.4.0`)
+
+Executed directly via Docker (`k6 v2.4.0`, `commit/dd9395906d`, Chromium headless with `K6_BROWSER_ARGS="no-sandbox"`). All iterations completed with **0 unhandled exceptions**, **100% check pass rate**, **0.00% HTTP failures**, and **0 browser page/console/5xx errors**.
+
+| Script & Flow | Iterations / Checks | Protocol HTTP (`p95` / fail %) | LCP p50 / p75 / p95 | FCP p50 / p75 / p95 | INP p50 / p75 / p95 | CLS p50 / p75 | Errors (page / console / 5xx) | Exit |
+|---|---|---|---|---|---|---|---|---|
+| `k6/browser.js` — Guest (`BROWSER_AUTH=0`, `BROWSER_VUS=1`, `BROWSER_ITERATIONS=2`) | 2 / 2 (`8/8`, 100%) | n/a (browser: 0 / 29 failed) | 300 / 314 / 325.2 ms | 300 / 314 / 325.2 ms | 128 / 144 / 156.8 ms | 0.0148 / 0.0148 | 0 / 0 / 0 | `0` (all 8 thresholds pass) |
+| `k6/browser.js` — Auth candidate (`@load.internradar.test`, `BROWSER_VUS=1`, `BROWSER_ITERATIONS=2`) | 2 / 2 (`10/10`, 100%) | n/a (browser: 0 / 69 failed) | 258 / 288 / 297.6 ms | 186 / 199 / 225.4 ms | 88 / 120 / 139.2 ms | 0.5811 / 0.5935 | 0 / 0 / 0 | `99` (CLS only; 7/8 pass) |
+| `k6/hybrid.js` — `TIER=1k` (`RAMP=5s`, `DURATION=20s`, `BROWSER_START_TIME=2s`, `BROWSER_DURATION=18s`, `BROWSER_VUS=1`) | 11 total (`88/88`, 100%) | list 20.0 ms, search 22.7 ms, detail 17.4 ms / 0.00% (0 / 82) | 210 / 259 / 304.6 ms | 188 / 202 / 216.4 ms | 96 / 112 / 170.4 ms | 0.5808 / 0.5934 | 0 / 0 / 0 | `99` (CLS only; all protocol + other browser thresholds pass) |
+
+Additionally verified the lightweight zero-backend compatibility regression script `load-testing/k6/browser-compat-check.js` under `grafana/k6:latest-with-browser` (`k6 v2.4.0`): `7/7` checks passed in `0.9 s` (`context.addInitScript` page-error counter, RegExp `page.route` interception for `/api/vacancies/jooble/` and `/api/candidate/vacancies/*/match/`, tier scaling, and threshold exports).
+
+### Playwright Chromium fallback smoke (`playwright/browser-load.mjs`, `BROWSER_VUS=2`, 4 iterations per mode)
 
 | Flow | Visits (ok / failed) | LCP p50 / p75 / p95 | FCP p50 / p75 / p95 | INP p50 / p75 / p95 | CLS p75 (initial / SPA) | Errors (page / console / 5xx / net) |
 |---|---|---|---|---|---|---|
 | Guest (landing → search & filter → vacancy detail → Sign in to apply) | 4 / 0 | 644 / 1121 / 1123.4 ms | 644 / 1121 / 1123.4 ms | 36 / 40 / 40 ms | 0.0121 / 0.0121 | 0 / 0 / 0 / 0 |
 | Authenticated candidate (`@load.internradar.test`, landing → search & filter → vacancy detail → Apply with CV) | 4 / 0 | 128 / 129 / 131.4 ms | 128 / 129 / 131.4 ms | 40 / 42 / 46.8 ms | 0.5813 / 0.5813 | 0 / 0 / 0 / 0 |
 
-Observation from the local smoke run: guest LCP/FCP/INP/CLS all passed thresholds (`< 2500 ms` / `< 1800 ms` / `< 200 ms` / `< 0.1`), and authenticated candidate LCP/FCP/INP passed with 0 errors, while authenticated landing-page CLS measured `0.5813` (above the `0.1` target) when the session header/feed settled after initial paint—tracked as an honest frontend layout-stability follow-up rather than masked.
+Observations from both local smoke suites (preserved as follow-ups without masking or redesigning the frontend in #131):
+- **Authenticated landing-page CLS (`0.58–0.59`)**: independently reproduced by both Playwright (`0.5813` p75) and `k6/browser` v2.4.0 (`0.5934–0.5935` p75) when the authenticated session header/feed settles after initial paint, causing k6 exit `99` on `browser_web_vital_cls` while LCP, FCP, INP, error, and check thresholds all pass.
+- **Guest cold-load FCP/LCP (`1121 ms` p75 under 2 concurrent cold Playwright contexts vs `314 ms` p75 under 1-VU `k6/browser`)**: stays below the `1800 ms` FCP / `2500 ms` LCP budgets locally, but should continue to be monitored under higher concurrency and real network latency in #122.
 
 ## What the numbers say
 
@@ -135,7 +151,7 @@ a free gunicorn worker, which is why k6's p95 in the tables is much higher once 
 ## Still to do
 
 - Rerun all 7 tiers (`1K`–`100K`) on the live cluster (`https://internradar.kz`) in hybrid mode (`MODE=hybrid load-testing/run-tiers.sh` or `protocol.js` + `npm --prefix e2e run load:browser`) under **#122**; fill `LCP / FCP` for every tier and record HPA replicas, Grafana screenshots, and managed-database CPU.
-- Investigate and fix the authenticated landing-page CLS (`0.5813` observed in the #131 local smoke run) before locking final cluster CLS thresholds.
+- Investigate and fix the authenticated landing-page CLS (`0.5813` in Playwright / `0.5935` in `k6/browser` v2.4.0) and monitor guest cold-load FCP (`1121 ms` p75 under 2 concurrent cold local contexts) under real cluster latency before locking final cluster thresholds.
 - Next candidate bottleneck: `COUNT(*)` for the feed's total (about 13 ms on 20,000
   vacancies, the largest remaining query). Cache the count for 30 s or switch the feed to
   cursor pagination.
