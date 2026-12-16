@@ -156,6 +156,7 @@ class TelegramIntakeBot:
             "--base-ref", os.environ.get("ORCHESTRATOR_BASE_REF", "origin/main"),
             "--max-qa-retries", os.environ.get("ORCHESTRATOR_MAX_QA_RETRIES", "3"),
             "--max-tokens", os.environ.get("ORCHESTRATOR_MAX_TOKENS", "100000"),
+            "--max-node-tokens", os.environ.get("ORCHESTRATOR_MAX_NODE_TOKENS", "50000"),
             "--max-usd", os.environ.get("ORCHESTRATOR_MAX_USD", "5"),
         ])
         try:
@@ -200,15 +201,31 @@ class TelegramIntakeBot:
                 pr_url = state.get("pr_url") or "not created"
                 tokens = int(state.get("used_input_tokens", 0)) + int(state.get("used_output_tokens", 0))
                 cost = float(state.get("used_usd", 0.0))
+                cost_label = (
+                    f"Estimated API-equivalent: ${cost:.4f} (not actual subscription charge)"
+                    if state.get("cost_basis") == "estimated_api_equivalent"
+                    else f"Cost: ${cost:.4f}"
+                )
                 self._reply(
                     chat_id,
                     f"Issue #{issue_number} reached the human review gate.\n"
                     f"Dev: {dev_url}\nPR: {pr_url}\nQA: {tests}\n"
-                    f"Tokens: {tokens}\nCost: ${cost:.4f}",
+                    f"Tokens: {tokens}\n{cost_label}",
                 )
                 return
             reason = state.get("escalation_reason") or f"workflow ended with status {status}"
-            self._reply(chat_id, f"Issue #{issue_number} stopped for human review: {reason[:500]}")
+            tokens = int(state.get("used_input_tokens", 0)) + int(state.get("used_output_tokens", 0))
+            cost = float(state.get("used_usd", 0.0))
+            cost_label = (
+                f"Estimated API-equivalent: ${cost:.4f} (not actual subscription charge)"
+                if state.get("cost_basis") == "estimated_api_equivalent"
+                else f"Cost: ${cost:.4f}"
+            )
+            self._reply(
+                chat_id,
+                f"Issue #{issue_number} stopped for human review: {reason[:500]}\n"
+                f"Tokens: {tokens}/{state.get('max_tokens', 'unknown')}\n{cost_label}",
+            )
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
             self.state.set_request_status(issue_number, "failed")
             self.state.clear_pending(chat_id)
