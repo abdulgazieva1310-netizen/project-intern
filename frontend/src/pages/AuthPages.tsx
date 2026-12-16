@@ -168,7 +168,7 @@ export function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resendStatus, setResendStatus] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
@@ -182,7 +182,7 @@ export function RegisterPage() {
     setResendError(null);
     try {
       await registerAccount({ email: email.trim(), password, role });
-      setRegisteredEmail(email.trim());
+      setSubmittedEmail(email.trim());
       setPassword("");
     } catch (reason) {
       if (reason instanceof ApiError) {
@@ -195,12 +195,12 @@ export function RegisterPage() {
   };
 
   const handleResendVerification = async () => {
-    if (!registeredEmail) return;
+    if (!submittedEmail) return;
     setResending(true);
     setResendStatus(null);
     setResendError(null);
     try {
-      const response = await requestVerification(registeredEmail);
+      const response = await requestVerification(submittedEmail);
       setResendStatus(response.detail);
     } catch (reason) {
       setResendError(
@@ -228,12 +228,12 @@ export function RegisterPage() {
           </p>
         </div>
 
-        {registeredEmail ? (
-          <InlineNotice tone="success" title="Check your email to verify your account" role="status">
+        {submittedEmail ? (
+          <InlineNotice tone="success" title="Check your email for next steps" role="status">
             <p className="text-sm" style={{ margin: "0 0 12px" }}>
-              Your account was created and a one-time verification email has been queued for{" "}
-              <strong>{registeredEmail}</strong>. Delivery may take a moment—check your inbox and
-              spam folder, then confirm your email before signing in.
+              If <strong>{submittedEmail}</strong> can be registered, a verification email has been
+              queued. Delivery may take a moment—check your inbox and spam folder. If you already
+              have an account, sign in or reset your password.
             </p>
             {resendStatus && (
               <p className="text-sm" role="status" aria-live="polite" style={{ margin: "0 0 12px" }}>

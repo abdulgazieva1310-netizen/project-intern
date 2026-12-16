@@ -23,6 +23,10 @@ from domain.models import AccountActionToken
 
 logger = logging.getLogger(__name__)
 
+_REGISTRATION_ACCEPTED_DETAIL = (
+    "If this email address can be registered, check your inbox for next steps."
+)
+
 
 def _email_unavailable_response(event_type):
     issue = email_delivery_config_issue()
@@ -107,9 +111,6 @@ def auth_register(request):
             validate_email(email)
         except ValidationError as error:
             errors["email"] = list(error.messages)
-        else:
-            if get_user_model().objects.filter(email__iexact=email).exists():
-                errors["email"] = ["A user with this email address already exists."]
     if not isinstance(password, str) or not password:
         errors["password"] = ["This field is required."]
     if role not in ("candidate", "employer"):
@@ -133,11 +134,9 @@ def auth_register(request):
             with transaction.atomic():
                 candidate = User.objects.create_user(email=email, password=password, role=role)
         except IntegrityError:
-            return Response(
-                {"email": ["A user with this email address already exists."]}, status=400
-            )
+            return Response({"detail": _REGISTRATION_ACCEPTED_DETAIL}, status=202)
         send_account_link(candidate, AccountActionToken.Purpose.VERIFY_EMAIL)
-    return Response({"user": user_payload(candidate)}, status=201)
+    return Response({"detail": _REGISTRATION_ACCEPTED_DETAIL}, status=202)
 
 
 @require_csrf

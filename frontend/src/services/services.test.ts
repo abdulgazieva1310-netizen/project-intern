@@ -211,7 +211,12 @@ describe("OpenAPI generated contract & service layer", () => {
 
     fetchMock
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-456" }))
-      .mockResolvedValueOnce(jsonResponse({ user: { id: 2, email: "e@test.kz", role: "employer" } }, 201));
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: "If this email address can be registered, check your inbox for next steps." },
+          202,
+        ),
+      );
 
     const registered = await registerAccount({
       email: "e@test.kz",
@@ -229,19 +234,21 @@ describe("OpenAPI generated contract & service layer", () => {
     expect(signedOut.authenticated).toBe(false);
   });
 
-  it("normalizes validation and rate-limit API errors cleanly", async () => {
+  it("accepts the generic registration response without an account payload", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-1" }))
       .mockResolvedValueOnce(
-        jsonResponse({ email: ["A user with this email address already exists."] }, 400),
+        jsonResponse(
+          { detail: "If this email address can be registered, check your inbox for next steps." },
+          202,
+        ),
       );
 
     await expect(
-      registerAccount({ email: "dup@example.test", password: "StrongPassword123!", role: "candidate" }),
-    ).rejects.toMatchObject({
-      name: "ApiError",
-      status: 400,
-      fieldErrors: { email: ["A user with this email address already exists."] },
+      registerAccount({ email: "user@example.test", password: "StrongPassword123!", role: "candidate" }),
+    ).resolves.toMatchObject({
+      authenticated: false,
+      user: null,
     });
   });
 

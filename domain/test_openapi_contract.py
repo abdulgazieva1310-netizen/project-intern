@@ -84,6 +84,18 @@ class OpenApiContractRegressionTests(TestCase):
 
         self.assertEqual(committed, served)
         self.assertEqual(served["openapi"], "3.1.0")
+        registration_responses = served["paths"]["/api/auth/register/"]["post"]["responses"]
+        self.assertIn("202", registration_responses)
+        self.assertNotIn("201", registration_responses)
+        self.assertEqual(
+            registration_responses["202"]["content"]["application/json"]["example"],
+            {
+                "detail": (
+                    "If this email address can be registered, "
+                    "check your inbox for next steps."
+                )
+            },
+        )
 
         for template in served["paths"]:
             concrete = re.sub(r"\{[^}]+\}", "1", template)

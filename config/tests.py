@@ -310,9 +310,11 @@ class AccountApiTests(TestCase):
             {"email": "Candidate@Example.com", "password": "A-unique-password-947!"},
         )
 
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["user"]["role"], "candidate")
-        self.assertEqual(response.json()["user"]["email"], "candidate@example.com")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            response.json(),
+            {"detail": "If this email address can be registered, check your inbox for next steps."},
+        )
         user = get_user_model().objects.get(email="candidate@example.com")
         self.assertFalse(user.email_verified)
         self.assertFalse(self.client.get("/api/auth/me/").json()["authenticated"])
@@ -329,7 +331,7 @@ class AccountApiTests(TestCase):
             "/api/auth/register/",
             {"email": "hashed@example.com", "password": "A-unique-password-947!"},
         )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         user = get_user_model().objects.get(email="hashed@example.com")
         self.assertNotEqual(user.password, "A-unique-password-947!")
         self.assertTrue(user.check_password("A-unique-password-947!"))
@@ -343,8 +345,11 @@ class AccountApiTests(TestCase):
                 "role": "employer",
             },
         )
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["user"]["role"], "employer")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(
+            get_user_model().objects.get(email="employer@example.com").role,
+            get_user_model().Role.EMPLOYER,
+        )
 
     def test_registration_rejects_admin_unknown_and_privilege_fields(self):
         base = {"email": "new@example.com", "password": "A-unique-password-947!"}
@@ -360,7 +365,7 @@ class AccountApiTests(TestCase):
                 self.assertIn(field, response.json())
         self.assertFalse(get_user_model().objects.exists())
 
-    def test_registration_reports_django_validation_and_case_insensitive_duplicate(self):
+    def test_registration_reports_django_validation(self):
         invalid = self.post(
             "/api/auth/register/",
             {"email": "not-an-email", "password": "123"},
@@ -369,16 +374,41 @@ class AccountApiTests(TestCase):
         self.assertIn("email", invalid.json())
         self.assertIn("password", invalid.json())
 
-        self.post(
+    def test_registration_response_does_not_reveal_existing_email_or_change_account(self):
+        from domain.models import AccountActionToken
+
+        User = get_user_model()
+        existing = User.objects.create_user(
+            email="member@example.com",
+            password="A-different-password-238!",
+            role=User.Role.EMPLOYER,
+            email_verified=True,
+        )
+        original_password = existing.password
+        original_role = existing.role
+
+        created = self.post(
             "/api/auth/register/",
-            {"email": "member@example.com", "password": "A-unique-password-947!"},
+            {"email": "new-member@example.com", "password": "A-unique-password-947!"},
         )
         duplicate = self.post(
             "/api/auth/register/",
             {"email": "MEMBER@example.com", "password": "A-unique-password-947!"},
         )
-        self.assertEqual(duplicate.status_code, 400)
-        self.assertIn("already exists", duplicate.json()["email"][0])
+        self.assertEqual((duplicate.status_code, duplicate.json()), (created.status_code, created.json()))
+        self.assertEqual(
+            created.json(),
+            {"detail": "If this email address can be registered, check your inbox for next steps."},
+        )
+
+        existing.refresh_from_db()
+        self.assertEqual(existing.password, original_password)
+        self.assertEqual(existing.role, original_role)
+        self.assertTrue(existing.email_verified)
+        self.assertEqual(User.objects.filter(email__iexact="member@example.com").count(), 1)
+        self.assertEqual(EmailDelivery.objects.filter(recipient_email="member@example.com").count(), 0)
+        self.assertFalse(AccountActionToken.objects.filter(user=existing).exists())
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_signin_current_session_and_signout_flow(self):
         User = get_user_model()
@@ -638,7 +668,7 @@ class AccountApiTests(TestCase):
                 "/api/auth/register/",
                 {"email": "prod-user@example.com", "password": "A-unique-password-947!"},
             )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         user = get_user_model().objects.get(email="prod-user@example.com")
         self.assertFalse(user.email_verified)
         delivery = EmailDelivery.objects.get(
@@ -675,7 +705,7 @@ class AccountApiTests(TestCase):
                 "/api/auth/register/",
                 {"email": "helm-prod@example.com", "password": "A-unique-password-947!"},
             )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         dispatch.assert_called_once()
         self.assertIn("https://internradar.kz/auth/verify-email?token=", dispatch.call_args.kwargs["args"][2])
 
@@ -710,7 +740,7 @@ class AccountApiTests(TestCase):
                         "/api/auth/register/",
                         {"email": "recover@example.com", "password": "A-unique-password-947!"},
                     )
-            self.assertEqual(reg.status_code, 201)
+            self.assertEqual(reg.status_code, 202)
             stuck = EmailDelivery.objects.get(recipient_email="recover@example.com")
             self.assertEqual(stuck.status, EmailDelivery.Status.PENDING)
             self.assertEqual(stuck.last_error_code, "broker_dispatch_failed")
@@ -757,7 +787,7 @@ class AccountApiTests(TestCase):
                 "/api/auth/register/",
                 {"email": "local-dev@example.com", "password": "A-unique-password-947!"},
             )
-        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.status_code, 202)
         dispatch.assert_called_once()
         self.assertIn("http://localhost:5173/auth/verify-email?token=", dispatch.call_args.kwargs["args"][2])
 
@@ -778,7 +808,7 @@ class AccountApiTests(TestCase):
                     "/api/auth/register/",
                     {"email": "retrying-user@example.com", "password": "A-unique-password-947!"},
                 )
-            self.assertEqual(reg.status_code, 201)
+            self.assertEqual(reg.status_code, 202)
             retrying = EmailDelivery.objects.get(recipient_email="retrying-user@example.com")
             retrying.status = EmailDelivery.Status.RETRYING
             retrying.last_error_code = "resend_http_503"
@@ -820,7 +850,7 @@ class AccountApiTests(TestCase):
                     "/api/auth/register/",
                     {"email": "race-resend@example.com", "password": "A-unique-password-947!"},
                 )
-            self.assertEqual(reg.status_code, 201)
+            self.assertEqual(reg.status_code, 202)
             old_delivery_id, _, old_body = dispatch1.call_args.kwargs["args"]
             old_token = parse_qs(urlparse(old_body.strip().splitlines()[-1]).query)["token"][0]
 

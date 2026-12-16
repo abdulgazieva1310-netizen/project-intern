@@ -512,7 +512,12 @@ describe("InternRadar Milestone 1 UI flows", () => {
   it("completes registration, email verification, password reset, and 404 route flows", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-reg" }))
-      .mockResolvedValueOnce(jsonResponse({ user: { id: 5, email: "new@example.kz", role: "employer" } }, 201))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          { detail: "If this email address can be registered, check your inbox for next steps." },
+          202,
+        ),
+      )
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-resend" }))
       .mockResolvedValueOnce(
         jsonResponse({ detail: "If the account can be verified, a verification email has been queued." }),
@@ -524,8 +529,10 @@ describe("InternRadar Milestone 1 UI flows", () => {
     });
     fireEvent.change(screen.getByLabelText(/^password/i), { target: { value: "StrongPass123!" } });
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText(/check your email to verify your account/i)).toBeInTheDocument();
-    expect(screen.getByText(/verification email has been queued/i)).toBeInTheDocument();
+    expect(await screen.findByText(/check your email for next steps/i)).toBeInTheDocument();
+    expect(screen.getByText("new@example.kz").closest("p")).toHaveTextContent(
+      /can be registered, a verification email has been queued/i,
+    );
     fireEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
     expect(
       await screen.findByText(/if the account can be verified, a verification email has been queued/i),
@@ -550,7 +557,7 @@ describe("InternRadar Milestone 1 UI flows", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /email verification delivery is temporarily unavailable/i,
     );
-    expect(screen.queryByText(/check your email to verify your account/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/check your email for next steps/i)).not.toBeInTheDocument();
     r503.unmount();
 
     vi.spyOn(globalThis, "fetch")

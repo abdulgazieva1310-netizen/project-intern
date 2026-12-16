@@ -187,16 +187,12 @@ OPENAPI_SCHEMA = {
                     },
                 },
                 "responses": {
-                    "201": {
-                        "description": "Created; email verification is required",
+                    "202": {
+                        "description": "Request accepted; the response does not disclose whether the address was registered",
                         "content": {
                             "application/json": {
                                 "example": {
-                                    "user": {
-                                        "id": 1,
-                                        "email": "person@example.test",
-                                        "role": "candidate",
-                                    }
+                                    "detail": "If this email address can be registered, check your inbox for next steps."
                                 }
                             }
                         },
