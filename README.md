@@ -77,6 +77,22 @@ and returns `{"status":"ok"}`.
 - [Product Review Summary](./docs/product/review-changes.md) — consolidated gstack review decisions (#40)
 - [Customer development synthesis](./docs/product/cusdev-synthesis.md) — candidate interview findings, limitations, and open questions (#45)
 
+### Application architecture
+
+```mermaid
+flowchart LR
+  Browser --> React["React + TypeScript client"]
+  React --> API["Django REST API"]
+  API --> PostgreSQL
+  API --> Redis
+  API --> S3["Private S3-compatible CV storage"]
+  Redis --> Celery["Celery workers"]
+  Celery --> Resend
+  API --> OpenAI
+```
+
+See the [full architecture and scope](./docs/specs/ARCHITECTURE.md).
+
 ## Client and deployment
 
 The React + TypeScript browser client lives in [`frontend/`](./frontend/README.md)
