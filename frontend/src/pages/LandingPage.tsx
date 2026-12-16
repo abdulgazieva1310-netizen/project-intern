@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { CvVacancyMap } from "../components/CvVacancyMap.tsx";
 import { HeroFitPreview } from "../components/HeroFitPreview.tsx";
 import {
   ArrowRightIcon,
@@ -41,6 +42,11 @@ const QUICK_SEARCHES = [
 ] as const;
 
 export function LandingPage() {
+  const [params] = useSearchParams();
+  return params.get("cv-map") === "1" ? <CvVacancyMap /> : <SearchLanding />;
+}
+
+function SearchLanding() {
   useDocumentTitle("Find your first IT opportunity");
   const navigate = useNavigate();
 
@@ -141,6 +147,9 @@ export function LandingPage() {
                 Discover verified internships, trainee programs, and junior roles across Kazakhstan
                 and see how your skills line up before you apply.
               </p>
+              <Link className="section-link" to="/?cv-map=1">
+                Match vacancies to my CV <ArrowRightIcon size={16} />
+              </Link>
             </div>
 
             {/* Two-tier modern job-search dock: full-width input row + spacious inline filter bar (zero truncation) */}

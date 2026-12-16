@@ -217,6 +217,8 @@ export const OPENAPI_API_VERSION = ${JSON.stringify(spec.info?.version ?? "1.0.0
 
 export type VacancySourceAttribution = ${tsTypeForSchema(spec.components.schemas.VacancySourceAttribution, spec)};
 
+export type SkillGapResponse = ${tsTypeForSchema(spec.components.schemas.SkillGapResponse, spec)};
+
 export type SecuritySchemeName = ${toUnion(securitySchemes)};
 
 export const USER_ROLE_VALUES = ${JSON.stringify(userRoles)} as const;

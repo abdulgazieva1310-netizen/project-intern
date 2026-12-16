@@ -12,6 +12,32 @@ export type VacancySourceAttribution = {
   readonly "application_delivery_verified"?: boolean;
 };
 
+export type SkillGapResponse = {
+  readonly "assessment_status": "complete" | "insufficient_evidence";
+  readonly "uncertainty": string;
+  readonly "cv_notes"?: readonly (string)[];
+  readonly "active_vacancy_count"?: number;
+  readonly "missing_skills": readonly ({
+  readonly "skill": string;
+  readonly "active_vacancies_unlocked": number;
+  readonly "resources": readonly ({
+  readonly "title": string;
+  readonly "url": string;
+  readonly "free": true;
+})[];
+})[];
+  readonly "ranked_vacancies"?: readonly ({
+  readonly "id": number;
+  readonly "title": string;
+  readonly "match_percent": number;
+  readonly "requirements": readonly ({
+  readonly "skill": string;
+  readonly "status": "matched" | "gap" | "uncertain";
+  readonly "cv_quote": string | null;
+})[];
+})[];
+};
+
 export type SecuritySchemeName = "sessionCookie" | "csrfCookie";
 
 export const USER_ROLE_VALUES = ["candidate","employer","administrator"] as const;

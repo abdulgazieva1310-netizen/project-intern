@@ -30,6 +30,7 @@ export function SignInPage() {
   useDocumentTitle("Sign in");
   const { setSession } = useAuth();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -51,7 +52,7 @@ export function SignInPage() {
       } else if (nextSession.user?.role === "administrator") {
         navigate("/admin");
       } else {
-        navigate("/vacancies");
+        navigate(params.get("cv-map") === "1" ? "/?cv-map=1" : "/vacancies");
       }
     } catch (reason) {
       if (reason instanceof ApiError) {
