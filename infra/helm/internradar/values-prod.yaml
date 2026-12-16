@@ -44,3 +44,4 @@ config:
 rollout:
   maxUnavailable: 1
   maxSurge: 0
+JOOBLE_SEARCH_ENABLED: "1"
