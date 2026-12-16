@@ -248,6 +248,8 @@ if not VACANCY_REMINDER_DAYS or any(days <= 0 for days in VACANCY_REMINDER_DAYS)
 CELERY_ENABLE_UTC = True
 CELERY_TIMEZONE = "UTC"
 ATS_IMPORT_ENABLED = os.environ.get("ATS_IMPORT_ENABLED") == "1"
+JOOBLE_SEARCH_ENABLED = os.environ.get("JOOBLE_SEARCH_ENABLED") == "1"
+JOOBLE_API_KEY = os.environ.get("JOOBLE_API_KEY", "").strip()
 ATS_OPENAI_ENABLED = os.environ.get("ATS_OPENAI_ENABLED") == "1"
 CELERY_BEAT_SCHEDULE = {
     "refresh-approved-ats-boards": {

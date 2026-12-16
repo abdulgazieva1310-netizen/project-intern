@@ -177,6 +177,11 @@ DEFAULT_POLICIES: dict[str, ProviderPolicy] = {
         failure_threshold=5,
         cooldown_seconds=60.0,
     ),
+    "jooble": ProviderPolicy(
+        provider="jooble", timeout=2.5, total_timeout=5.0, max_attempts=2,
+        failure_threshold=3, cooldown_seconds=60.0,
+        retry_statuses=TRANSIENT_HTTP_STATUSES - {429},
+    ),
 }
 
 

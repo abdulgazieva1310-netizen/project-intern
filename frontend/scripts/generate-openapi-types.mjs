@@ -282,6 +282,10 @@ export interface PublicVacancyQueryParams {
 ${queryParamLines.join("\n")}
 }
 
+export interface JoobleVacancy {
+${renderObjectInterfaceLines(spec.components.schemas.JoobleVacancy, spec).join("\n")}
+}
+
 export type CandidateVacancyMatchRequest = ${matchRequestType};
 
 export interface CandidateVacancyEvidenceItem {

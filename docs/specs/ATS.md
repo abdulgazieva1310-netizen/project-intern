@@ -8,6 +8,49 @@ The JSON files in `domain/testdata/ats/` are synthetic. Tests mock HTTP reads an
 
 ## Live blockers
 
+### Jooble Kazakhstan pilot
+
+The partner API documents on-site display of search responses, a Kazakhstan-specific key, and a 100-request daily quota on the free plan. InternRadar shows only factual vacancy metadata and the returned Jooble link in a separate, on-demand search section. [Kazakhstan partner API](https://kz.jooble.org/api/about) · [REST API and limits](https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation)
+
+On 2026-12-16, an initial set of three probes returned 20 rows on two queries (one qualifying row each) and HTTP 403 on a third, followed by one isolated backend endpoint call returning HTTP 200 and two eligible QA internship rows. A follow-up bounded verification run on 2026-12-16 executed 12 paced live requests (~1.2 s spacing: 11 direct API probes across Russian and English early-career IT queries in Kazakhstan plus 1 live call to `/api/vacancies/jooble/`):
+
+- **Stability & intermittent HTTP 403**: All 12 paced requests returned HTTP 200 (471–1282 ms latency, within the `2.5 s` per-attempt / `5.0 s` total timeout policy). Every response was served behind Cloudflare (`Server: cloudflare`, `CF-RAY: *-FRA`). This confirms the credential is valid; the earlier single HTTP 403 is consistent with intermittent Cloudflare edge protection / burst throttling rather than an invalid key. InternRadar does not retry HTTP 403 and instead sets a 15-minute shared Redis pause (`jooble:provider-paused`, 900 s; 86400 s on HTTP 429) while returning HTTP 503 only for `/api/vacancies/jooble/` and leaving `/api/vacancies/` unaffected.
+- **Unique eligible supply**: Across 11 distinct queries (220 raw first-page rows), only **4 unique eligible Kazakhstan early-career IT vacancies** qualified (`2` internship, `2` junior, `0` trainee, `0` graduate; cities: Алматы, Астана, Усть-Каменогорск). Russian and mixed queries (`стажер IT`, `стажер QA`, `junior разработчик`, `junior QA`, and the default multi-keyword query) produced all 4 unique roles; English-only queries with `location: "Kazakhstan"` returned 0 qualifying rows (raw rows were mostly non-IT, senior, or bare `"Удаленно"` without Kazakhstan confirmation). The live `/api/vacancies/jooble/` endpoint returned HTTP 200 with `Cache-Control: no-store`, no credential leakage, and zero database writes.
+- **Release posture**: Keep `JOOBLE_SEARCH_ENABLED=0` in production until recurring supply, quota headroom, and stakeholder sign-off are confirmed. Jooble is an opt-in discovery supplement and does not close #60.
+
+- Set `JOOBLE_API_KEY` in backend secrets. The feature needs shared Redis (`REDIS_CACHE_URL`) in production (`DJANGO_DEBUG=false`) and activates only when `JOOBLE_SEARCH_ENABLED=1`. The app budgets at most 90 outbound attempts per UTC day (`DAILY_ATTEMPT_LIMIT`), including retries, fails closed if Redis is unavailable, and pauses on upstream 401/403 (15 min) or 429 (24 h) failures. No credentials belong in application logs, traces, or frontend configuration (`suppress_http_instrumentation()` suppresses urllib spans).
+- The backend accepts Kazakhstan-based results whose titles establish an early-career IT role and whose original links use the Kazakhstan Jooble listing origin (`https://kz.jooble.org/jdp/...`). It omits external search when the UI's work format or experience filters are selected because those criteria cannot be reliably inferred. Results are a filtered first page without an extrapolated total.
+- Jooble has no snapshot schedule, vacancy writes, description retention, AI, direct CV submission or verified delivery. The original ATS blockers below still apply.
+
+#### Deployment instructions for cluster rollout (Sabina)
+
+1. **Required environment variables & secrets (backend API pods only; never expose to frontend)**:
+   - `JOOBLE_API_KEY` (Secret, in Kubernetes `internradar-secrets`): Jooble Kazakhstan partner API key. Add it to GitHub repository secret `JOOBLE_API_KEY` before running `infra/cluster/bootstrap.sh` (or the `Terraform` workflow `bootstrap` action), OR patch the namespace secret directly without re-bootstrapping:
+     ```sh
+     kubectl -n dev patch secret internradar-secrets \
+       --type merge -p '{"stringData":{"JOOBLE_API_KEY":"<partner-key>"}}'
+     ```
+     (`infra/cluster/bootstrap.sh` preserves an existing `JOOBLE_API_KEY` in `internradar-secrets` if re-run without a new value.)
+   - `REDIS_CACHE_URL` (Secret, already provisioned in `internradar-secrets` by `bootstrap.sh`): required when `DJANGO_DEBUG=false` so the 90/day attempt budget (`jooble:attempts:<YYYY-MM-DD>`), 401/403/429 pause flag (`jooble:provider-paused`), and `jooble` circuit breaker are shared across API replicas. Without `REDIS_CACHE_URL` in production, Jooble stays disabled even if the flag is set.
+   - `JOOBLE_SEARCH_ENABLED` (ConfigMap via `infra/helm/internradar/values.yaml`, default `"0"`): feature flag. Leave `"0"` in `prod` until `dev` validation and explicit sign-off are complete.
+2. **Enable in `dev` first (keep `prod` at `"0"`)**:
+   - After `JOOBLE_API_KEY` is in `dev/internradar-secrets`, roll out the `dev` release with the flag on:
+     ```sh
+     helm upgrade --install internradar-dev infra/helm/internradar -n dev \
+       -f infra/helm/internradar/values-dev.yaml \
+       --set image.tag=<release-tag> \
+       --set config.JOOBLE_SEARCH_ENABLED=1 \
+       --atomic --timeout 15m
+     ```
+     (If you patched `internradar-secrets` without changing ConfigMap values, run `kubectl -n dev rollout restart deploy/internradar-dev-api` so API pods pick up the secret.)
+   - Verify in `dev`:
+     - `GET https://api.dev.internradar.kz/api/vacancies/` returns `"jooble_available": true`.
+     - Clicking **Search Jooble** on `/vacancies` calls `GET /api/vacancies/jooble/` with `Cache-Control: no-store`, returns only metadata + `https://kz.jooble.org/jdp/...` links, and shows a safe unavailable banner on 503 without breaking main search.
+     - Confirm `JOOBLE_API_KEY` does not appear in API logs, OTel traces, or browser responses.
+3. **Production promotion & instant kill switch**:
+   - Promote to `prod` only after `dev` verification and team approval, using the same `internradar-secrets` secret patch in `prod` and `--set config.JOOBLE_SEARCH_ENABLED=1` (or setting `config.JOOBLE_SEARCH_ENABLED: "1"` in `values-prod.yaml` in a follow-up PR).
+   - **Disable immediately (rollback / quota incident)**: run Helm upgrade with `--set config.JOOBLE_SEARCH_ENABLED=0` (or remove `JOOBLE_API_KEY` and restart API pods). `/api/vacancies/jooble/` immediately returns HTTP 404, `jooble_available` disappears from `/api/vacancies/`, and core vacancy search/apply remains unaffected.
+
 - No ATS board, Kazakhstan company or participating employer has been authorized or confirmed for #60. Coverage of the requested 10+ company career pages remains unverified. No HTML crawler, live board list or automatic enrollment is included. Keep `ATS_IMPORT_ENABLED=0` and issue #60 open until permission and a participating employer are confirmed.
 - For each source, record the employer, authorized contact, exact board URL, scope of republication, attribution requirements, refresh limits, permission evidence and review date in the team's approved record. Confirm that the provider terms and employer authorization allow this use. Public access alone is insufficient. Check any restrictions on sending descriptions to an AI provider separately.
 - [Engineering Review R1](../product/eng-review.md) remains open under [ADR 0007](../adr/0007-employer-submitted-vacancies-and-hybrid-ats-supply.md). No employer-approved application destination or contact route has been confirmed. A source link proves only discovery. Before claiming delivery, agree on a route with a participating employer, verify receipt using authorized synthetic data and retain redacted evidence. Coordinate the browser check with #63.
