@@ -246,12 +246,20 @@ jobs:
           orig="$(kubectl -n $ns get middleware.traefik.io $mw -o jsonpath='{.spec.rateLimit.average} {.spec.rateLimit.burst}')"
           restore() {
             set +e
+            [ -n "$sampler" ] && kill "$sampler" 2>/dev/null
             kubectl -n $ns patch middleware.traefik.io $mw --type merge -p "{\"spec\":{\"rateLimit\":{\"average\":${orig% *},\"burst\":${orig#* }}}}"
+            kubectl -n $ns set env "$api" THROTTLE_PUBLIC_SEARCH- THROTTLE_SIGN_IN- THROTTLE_MATCHING-
+            echo "== HPA and top pods during the run"; cat cluster-samples.txt 2>/dev/null
+            kubectl -n $ns rollout status "$api" --timeout=5m
             seed --clear
-            kill "$sampler" 2>/dev/null
           }
+          sampler=""
           trap restore EXIT
           kubectl -n $ns patch middleware.traefik.io $mw --type merge -p '{"spec":{"rateLimit":{"average":100000,"burst":100000}}}'
+          # The app throttles per client IP too (config/settings.py, 120 searches and
+          # 10 sign-ins a minute): raise it on dev for this run, put it back after.
+          kubectl -n $ns set env "$api" THROTTLE_PUBLIC_SEARCH=1000000/minute THROTTLE_SIGN_IN=1000000/minute THROTTLE_MATCHING=1000000/minute
+          kubectl -n $ns rollout status "$api" --timeout=5m
           # Real mail must never go to the seeded @load.internradar.test users.
           weights=()
           if [ -n "$(kubectl -n $ns get secret internradar-secrets -o jsonpath='{.data.RESEND_API_KEY}')" ]; then
@@ -273,7 +281,6 @@ jobs:
               jq -r --arg t "$t" '.metrics as $m | "| \($t) | \($m.http_req_duration["p(95)"] // 0 | floor) | \(($m.http_req_failed.value // 0) * 100 | . * 100 | floor / 100)% | \($m.http_reqs.rate // 0 | floor) | \($m.browser_web_vital_lcp["p(75)"] // "n/a") | \($m.browser_web_vital_fcp["p(75)"] // "n/a") |"' "$f"
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "== HPA and top pods during the run"; cat cluster-samples.txt
           for f in load-results/*.json; do echo "== $f"; jq -c '.metrics | with_entries(select(.key|test("http_req_duration|http_req_failed|http_reqs|browser_web_vital|iterations|checks")))' "$f"; done
 
       - name: Cluster state
