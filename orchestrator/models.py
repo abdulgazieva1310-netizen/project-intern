@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 import json
 import os
+import re
 import tempfile
 
 
@@ -29,6 +30,8 @@ class NodeLog:
     actual_charge_usd: float | None = None
     summary: str = ""
     error: str | None = None
+    decision: str | None = None
+    failure_category: str | None = None
     execution_trace: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -96,11 +99,19 @@ class RunStore:
             persisted["summaries"] = {key: "[content omitted from persisted trace]" for key in state.summaries}
             persisted["issue_title"] = "[title omitted from persisted trace]"
             if state.escalation_reason:
-                persisted["escalation_reason"] = "[details omitted from persisted trace]"
+                persisted["escalation_reason"] = (
+                    state.escalation_reason
+                    if _is_safe_failure_category(state.escalation_reason)
+                    else "[details omitted from persisted trace]"
+                )
             for log in persisted["node_logs"]:
                 log["summary"] = "Agent stage completed." if log["status"] == "pass" else "Agent stage did not pass."
+                category = log["failure_category"] if _is_safe_failure_category(log["failure_category"]) else None
                 if log["error"]:
-                    log["error"] = "Agent stage failed; details omitted from persisted trace."
+                    log["error"] = category or "Agent stage failed; details omitted from persisted trace."
+                if log["decision"] not in {"PASS", "FAIL", "BLOCK", "REVISE"}:
+                    log["decision"] = None
+                log["failure_category"] = category
             with os.fdopen(fd, "w", encoding="utf-8") as output:
                 json.dump(persisted, output, indent=2, sort_keys=True)
                 output.write("\n")
@@ -115,3 +126,15 @@ class RunStore:
     def load(self, run_id: str) -> RunState:
         with self.path_for(run_id).open(encoding="utf-8") as source:
             return RunState.from_dict(json.load(source))
+
+
+def _is_safe_failure_category(value: str | None) -> bool:
+    """Allow only fixed-shape, non-content failure labels in persisted traces."""
+    if not value:
+        return False
+    return bool(re.fullmatch(
+        r"(?:[a-z][a-z0-9_]* (?:PASS|FAIL|BLOCK|REVISE|timeout|parse error|backend error|budget exceeded|failed)"
+        r"|Intake returned no recognized decision|QA retry budget exhausted|Security QA retry budget exhausted|"
+        r"run budget exceeded)",
+        value,
+    ))
