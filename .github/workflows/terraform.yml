@@ -5,7 +5,7 @@ name: Terraform (Yandex Cloud KZ)
 # Terraform -> Run workflow). Nothing is created by clicking in the console.
 #
 # Cloud login (#124), first match wins:
-#   - repository variable YC_SA_ID: keyless. The GitHub OIDC token is traded
+#   - repository variable (or secret) YC_SA_ID: keyless. The GitHub OIDC token is traded
 #     for a short-lived IAM token of the "terraform" service account
 #     (infra/terraform/ci-identity.tf); no key is stored in GitHub.
 #   - secret YC_SA_KEY_JSON: authorized key of that account (first setup only).
@@ -69,7 +69,7 @@ jobs:
         id: creds
         env:
           KEY: ${{ secrets.YC_SA_KEY_JSON }}
-          SA_ID: ${{ vars.YC_SA_ID }}
+          SA_ID: ${{ vars.YC_SA_ID || secrets.YC_SA_ID }}
         run: |
           if [ -n "$SA_ID" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"; echo "mode=oidc" >> "$GITHUB_OUTPUT"
@@ -83,7 +83,7 @@ jobs:
       - name: Keyless login (GitHub OIDC -> Yandex IAM token)
         if: steps.creds.outputs.mode == 'oidc'
         env:
-          SA_ID: ${{ vars.YC_SA_ID }}
+          SA_ID: ${{ vars.YC_SA_ID || secrets.YC_SA_ID }}
           AUD: https://github.com/${{ github.repository_owner }}
         run: |
           set -euo pipefail
