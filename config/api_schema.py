@@ -187,22 +187,19 @@ OPENAPI_SCHEMA = {
                     },
                 },
                 "responses": {
-                    "201": {
-                        "description": "Created; email verification is required",
+                    "202": {
+                        "description": "Request accepted; the response does not disclose whether the address was registered",
                         "content": {
                             "application/json": {
                                 "example": {
-                                    "user": {
-                                        "id": 1,
-                                        "email": "person@example.test",
-                                        "role": "candidate",
-                                    }
+                                    "detail": "If this email address can be registered, check your inbox for next steps."
                                 }
                             }
                         },
                     },
                     "400": {"$ref": "#/components/responses/ValidationError"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Verification email provider is not configured; no account was created"},
                 },
             }
         },
@@ -284,6 +281,7 @@ OPENAPI_SCHEMA = {
                 "responses": {
                     "200": {"description": "Generic response that does not disclose account existence"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Verification email provider is not configured"},
                 },
             }
         },
@@ -313,6 +311,7 @@ OPENAPI_SCHEMA = {
                 "responses": {
                     "200": {"description": "Generic response that does not disclose account existence"},
                     "429": {"$ref": "#/components/responses/RateLimited"},
+                    "503": {"description": "Password reset email provider is not configured"},
                 },
             }
         },

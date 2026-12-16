@@ -192,7 +192,7 @@ export async function registerVerifyAndSignInViaUi(
   await page.getByLabel("Email address").fill(options.email);
   await page.locator("#register-password").fill(options.password);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByText(/check your email to verify your account/i)).toBeVisible();
+  await expect(page.getByText(/check your email for next steps/i)).toBeVisible();
 
   const verificationUrl = await waitForEmailLink(
     options.email,

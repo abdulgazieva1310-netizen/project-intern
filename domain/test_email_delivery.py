@@ -60,15 +60,48 @@ class EmailDeliveryTests(TestCase):
     def test_permanent_provider_failure_is_recorded_without_retrying(self):
         delivery = self.make_delivery()
         permanent = EmailProviderError("resend_http_400", transient=False)
-        with (
-            patch("domain.tasks.send_with_resend", side_effect=permanent),
-            patch("domain.tasks.send_email_delivery.retry") as retry,
-        ):
-            self.assertIsNone(send_email_delivery.run(delivery.pk, "Subject", "Body"))
+        with self.assertLogs("domain.tasks", level="ERROR") as logs:
+            with (
+                patch("domain.tasks.send_with_resend", side_effect=permanent),
+                patch("domain.tasks.send_email_delivery.retry") as retry,
+            ):
+                self.assertIsNone(
+                    send_email_delivery.run(delivery.pk, "Subject", "Secret verify token=abc123")
+                )
         delivery.refresh_from_db()
         self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
         self.assertEqual(delivery.last_error_code, "resend_http_400")
         retry.assert_not_called()
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertIn("error_code=resend_http_400", joined)
+        self.assertNotIn("candidate@example.test", joined)
+        self.assertNotIn("abc123", joined)
+
+    def test_broker_dispatch_failure_logs_sanitized_error_and_leaves_delivery_pending(self):
+        with self.assertLogs("config.emailing", level="ERROR") as logs:
+            with patch(
+                "domain.tasks.send_email_delivery.apply_async",
+                side_effect=OSError("redis://:super-secret-redis-pw@redis:6379/0"),
+            ):
+                with self.captureOnCommitCallbacks(execute=True):
+                    delivery = queue_transactional_email(
+                        recipient="private-user@example.test",
+                        event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION,
+                        event_key="broker-fail-1",
+                        subject="Verify account",
+                        body="https://internradar.kz/auth/verify-email?token=sensitive-token-99",
+                    )
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        self.assertEqual(delivery.last_error_code, "broker_dispatch_failed")
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertIn("event_type=account_verification", joined)
+        self.assertIn("error_type=OSError", joined)
+        self.assertNotIn("private-user@example.test", joined)
+        self.assertNotIn("sensitive-token-99", joined)
+        self.assertNotIn("super-secret-redis-pw", joined)
 
     def test_transient_failures_become_permanent_after_retry_limit(self):
         delivery = self.make_delivery()
@@ -156,3 +189,148 @@ class EmailDeliveryTests(TestCase):
         self.assertTrue(raised.exception.transient)
         self.assertEqual(raised.exception.code, "resend_http_503")
         self.assertNotIn("private body", str(raised.exception))
+
+    def test_concurrent_worker_skips_already_claimed_in_flight_delivery(self):
+        delivery = self.make_delivery()
+        nested_results = []
+
+        def provider_with_concurrent_worker(**kwargs):
+            # Simulate a second worker attempting to process the same delivery while in-flight.
+            nested_results.append(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+            return "resend-msg-once"
+
+        with patch("domain.tasks.send_with_resend", side_effect=provider_with_concurrent_worker) as provider:
+            result = send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(nested_results, [None])
+        self.assertEqual(provider.call_count, 1)
+        self.assertEqual(delivery.attempt_count, 1)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.provider_message_id, "resend-msg-once")
+        self.assertEqual(delivery.last_error_code, "")
+
+    def test_superseded_in_flight_transient_failure_does_not_schedule_stale_retry(self):
+        delivery = self.make_delivery(event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION)
+
+        def fail_after_resend_supersedes(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
+            raise EmailProviderError("resend_http_503", transient=True)
+
+        with (
+            patch("domain.tasks.send_with_resend", side_effect=fail_after_resend_supersedes),
+            patch("domain.tasks.send_email_delivery.retry") as retry,
+        ):
+            self.assertIsNone(send_email_delivery.run(delivery.pk, "Verify", "old token"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "superseded_by_resend")
+        retry.assert_not_called()
+
+    def test_superseded_in_flight_provider_success_records_sent_without_claiming_recall(self):
+        delivery = self.make_delivery(event_type=EmailDelivery.EventType.ACCOUNT_VERIFICATION)
+
+        def succeed_after_resend_supersedes(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                status=EmailDelivery.Status.FAILED,
+                last_error_code="superseded_by_resend",
+            )
+            return "resend-already-sent-42"
+
+        with self.assertLogs("domain.tasks", level="WARNING") as logs:
+            with patch("domain.tasks.send_with_resend", side_effect=succeed_after_resend_supersedes):
+                result = send_email_delivery.run(delivery.pk, "Verify", "old token")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.provider_message_id, "resend-already-sent-42")
+        self.assertEqual(delivery.last_error_code, "sent_after_superseded")
+        self.assertIsNotNone(delivery.sent_at)
+        joined = "\n".join(logs.output)
+        self.assertIn(f"delivery_id={delivery.pk}", joined)
+        self.assertNotIn("candidate@example.test", joined)
+        self.assertNotIn("old token", joined)
+
+    def test_expired_in_flight_claim_is_safely_reclaimed_with_same_idempotency_key(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.tasks import _make_claim_marker
+
+        expired_marker = _make_claim_marker(now=timezone.now() - timedelta(minutes=10))
+        delivery = self.make_delivery(
+            status=EmailDelivery.Status.PENDING,
+            attempt_count=1,
+            last_error_code=expired_marker,
+        )
+        with patch("domain.tasks.send_with_resend", return_value="resend-recovered-1") as provider:
+            result = send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(result, delivery.pk)
+        self.assertEqual(delivery.status, EmailDelivery.Status.SENT)
+        self.assertEqual(delivery.attempt_count, 2)
+        self.assertEqual(delivery.provider_message_id, "resend-recovered-1")
+        self.assertEqual(delivery.last_error_code, "")
+        provider.assert_called_once()
+        self.assertEqual(provider.call_args.kwargs["idempotency_key"], delivery.idempotency_key)
+
+    def test_expired_claim_stops_cleanly_once_max_attempts_reached(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from domain.tasks import _make_claim_marker
+
+        expired_marker = _make_claim_marker(now=timezone.now() - timedelta(minutes=10))
+        delivery = self.make_delivery(
+            status=EmailDelivery.Status.RETRYING,
+            attempt_count=send_email_delivery.max_retries + 1,
+            last_error_code=expired_marker,
+        )
+        with self.assertLogs("domain.tasks", level="ERROR") as logs:
+            with patch("domain.tasks.send_with_resend") as provider:
+                self.assertIsNone(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "max_attempts_exceeded")
+        provider.assert_not_called()
+        self.assertIn("max_attempts_exceeded", "\n".join(logs.output))
+
+    def test_worker_crash_clears_in_flight_claim_and_marks_delivery_failed(self):
+        delivery = self.make_delivery()
+        with patch("domain.tasks.send_with_resend", side_effect=RuntimeError("unexpected crash")):
+            with self.assertRaises(RuntimeError):
+                send_email_delivery.run(delivery.pk, "Status updated", "Body")
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(delivery.last_error_code, "unexpected_RuntimeError")
+
+    def test_stale_worker_after_lease_reclaim_does_not_clobber_active_claim_or_retry(self):
+        from domain.tasks import _make_claim_marker
+
+        delivery = self.make_delivery()
+        new_active_claim = _make_claim_marker()
+
+        def fail_after_another_worker_reclaimed(**kwargs):
+            EmailDelivery.objects.filter(pk=delivery.pk).update(
+                attempt_count=2,
+                last_error_code=new_active_claim,
+            )
+            raise EmailProviderError("resend_http_503", transient=True)
+
+        with (
+            patch("domain.tasks.send_with_resend", side_effect=fail_after_another_worker_reclaimed),
+            patch("domain.tasks.send_email_delivery.retry") as retry,
+        ):
+            self.assertIsNone(send_email_delivery.run(delivery.pk, "Status updated", "Body"))
+
+        delivery.refresh_from_db()
+        self.assertEqual(delivery.status, EmailDelivery.Status.PENDING)
+        self.assertEqual(delivery.last_error_code, new_active_claim)
+        retry.assert_not_called()

@@ -168,16 +168,21 @@ export function RegisterPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
+  const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
+  const [resendStatus, setResendStatus] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     setFieldErrors({});
+    setResendStatus(null);
+    setResendError(null);
     try {
       await registerAccount({ email: email.trim(), password, role });
-      setRegisteredEmail(email.trim());
+      setSubmittedEmail(email.trim());
       setPassword("");
     } catch (reason) {
       if (reason instanceof ApiError) {
@@ -186,6 +191,23 @@ export function RegisterPage() {
       setError(formatApiError(reason, "Could not create your account. Review the fields below."));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!submittedEmail) return;
+    setResending(true);
+    setResendStatus(null);
+    setResendError(null);
+    try {
+      const response = await requestVerification(submittedEmail);
+      setResendStatus(response.detail);
+    } catch (reason) {
+      setResendError(
+        formatApiError(reason, "Could not queue a new verification email. Please try again."),
+      );
+    } finally {
+      setResending(false);
     }
   };
 
@@ -206,17 +228,36 @@ export function RegisterPage() {
           </p>
         </div>
 
-        {registeredEmail ? (
-          <InlineNotice tone="success" title="Check your email to verify your account" role="status">
+        {submittedEmail ? (
+          <InlineNotice tone="success" title="Check your email for next steps" role="status">
             <p className="text-sm" style={{ margin: "0 0 12px" }}>
-              We sent a one-time verification link to <strong>{registeredEmail}</strong>. Confirm
-              your email address, then sign in.
+              If <strong>{submittedEmail}</strong> can be registered, a verification email has been
+              queued. Delivery may take a moment—check your inbox and spam folder. If you already
+              have an account, sign in or reset your password.
             </p>
+            {resendStatus && (
+              <p className="text-sm" role="status" aria-live="polite" style={{ margin: "0 0 12px" }}>
+                {resendStatus}
+              </p>
+            )}
+            {resendError && (
+              <p className="form-error-text" role="alert" style={{ margin: "0 0 12px" }}>
+                {resendError}
+              </p>
+            )}
             <div className="notice-actions">
               <Link to="/auth/sign-in" className="btn btn-primary btn-sm">
                 Go to sign in
               </Link>
-              <Link to="/auth/verify-email" className="btn btn-secondary btn-sm">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={resending}
+                onClick={handleResendVerification}
+              >
+                Resend verification email
+              </Button>
+              <Link to="/auth/verify-email" className="btn btn-ghost btn-sm">
                 Enter verification token
               </Link>
             </div>
