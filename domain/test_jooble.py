@@ -88,3 +88,32 @@ class JoobleSearchTests(TestCase):
         self.assertEqual(self.client.get(self.path).status_code, 503)
         self.assertEqual(self.client.get(self.path).status_code, 503)
         opener.assert_called_once()
+
+    @patch("domain.jooble._open")
+    def test_production_without_redis_and_cache_failure_fail_closed(self, opener):
+        with self.settings(DEBUG=False, REDIS_CACHE_URL=""):
+            self.assertEqual(self.client.get(self.path).status_code, 404)
+            self.assertNotIn("jooble_available", self.client.get("/api/vacancies/").json())
+        broken_cache = type("BrokenCache", (), {"get": staticmethod(lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("redis down")))})()
+        with patch("domain.jooble.cache", broken_cache):
+            self.assertEqual(self.client.get(self.path).status_code, 503)
+            self.assertEqual(self.client.get("/api/vacancies/").status_code, 200)
+        opener.assert_not_called()
+
+    @patch("domain.jooble._open")
+    def test_429_pauses_without_retry_and_echoed_secret_is_blocked(self, opener):
+        opener.side_effect = HTTPError("https://kz.jooble.org/api/fixture-secret-for-tests", 429, "", None, None)
+        for _ in range(2):
+            response = self.client.get(self.path)
+            self.assertEqual(response.status_code, 503)
+            self.assertNotContains(response, "fixture-secret-for-tests", status_code=503)
+        opener.assert_called_once()
+
+        cache.clear()
+        with patch(
+            "domain.jooble.resilient_urlopen",
+            return_value=HttpResponse(200, b'{"jobs": [], "debug": "fixture-secret-for-tests"}'),
+        ):
+            response = self.client.get(self.path)
+            self.assertEqual(response.status_code, 503)
+            self.assertNotContains(response, "fixture-secret-for-tests", status_code=503)

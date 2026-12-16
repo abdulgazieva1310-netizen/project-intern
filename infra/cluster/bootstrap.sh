@@ -95,6 +95,7 @@ for env in dev prod; do
     --from-literal=BACKUP_S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
     --from-literal=OPENAI_API_KEY="${OPENAI_API_KEY:-}" \
     --from-literal=RESEND_API_KEY="${RESEND_API_KEY:-}" \
+    --from-literal=JOOBLE_API_KEY="${JOOBLE_API_KEY:-$(existing "$env" internradar-secrets JOOBLE_API_KEY)}" \
     --dry-run=client -o yaml | kubectl apply -f -
 done
 
