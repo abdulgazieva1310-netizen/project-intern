@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App.tsx";
@@ -31,6 +31,12 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
     expect(await screen.findByRole("heading", { level: 1, name: /employer workspace/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /create employer account/i })).toBeInTheDocument();
     r1.unmount();
+
+    const anonymousAdmin = renderWithSession(["/admin"], { authenticated: false, user: null });
+    expect(await screen.findByRole("heading", { level: 1, name: /administrator moderation/i })).toBeInTheDocument();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /create administrator account/i })).not.toBeInTheDocument();
+    anonymousAdmin.unmount();
 
     renderWithSession(["/admin"], {
       authenticated: true,
@@ -504,8 +510,15 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
         return jsonResponse({
           users: 12,
           employers: 3,
-          vacancies: { draft: 1, pending_review: pending.length, approved: 4, rejected: 0, expired: 0 },
-          applications: { applied: 5 },
+          vacancies: {
+            draft: 1,
+            pending_review: pending.length,
+            approved: 4,
+            rejected: 0,
+            closed: 2,
+            expired: 0,
+          },
+          applications: { applied: 5, under_review: 2, interview: 1, rejected: 3, accepted: 4 },
         });
       }
       if (url === "/api/admin/vacancies/pending/") return jsonResponse(pending);
@@ -530,9 +543,128 @@ describe("InternRadar Milestone 2 authenticated workspaces", () => {
       await screen.findByRole("heading", { level: 1, name: /moderation & platform overview/i }),
     ).toBeInTheDocument();
     expect(screen.getByText("Data Analyst Intern")).toBeInTheDocument();
+    for (const [label, count] of [
+      ["Vacancies · Draft", "1"],
+      ["Vacancies · Pending Review", "1"],
+      ["Vacancies · Approved", "4"],
+      ["Vacancies · Rejected", "0"],
+      ["Vacancies · Closed", "2"],
+      ["Vacancies · Expired", "0"],
+      ["Applications · Applied", "5"],
+      ["Applications · Under Review", "2"],
+      ["Applications · Interview", "1"],
+      ["Applications · Rejected", "3"],
+      ["Applications · Accepted", "4"],
+    ]) {
+      expect(screen.getByText(label).parentElement).toHaveTextContent(count);
+    }
 
     fireEvent.click(screen.getByRole("button", { name: /approve & publish/i }));
     expect(await screen.findByText(/vacancy #21 approved and published/i)).toBeInTheDocument();
+  });
+
+  it("loads subsequent pages independently for each administrator directory", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/admin/dashboard/summary/") {
+        return jsonResponse({
+          users: 2,
+          employers: 2,
+          vacancies: { pending_review: 0, approved: 2 },
+          applications: {},
+        });
+      }
+      if (url === "/api/admin/vacancies/pending/") return jsonResponse([]);
+      if (url === "/api/admin/employer-verifications/") return jsonResponse([]);
+      if (url.startsWith("/api/admin/dashboard/employers/")) {
+        const secondPage = url.endsWith("?page=2");
+        return jsonResponse({
+          count: 2,
+          page: secondPage ? 2 : 1,
+          page_size: 1,
+          next: secondPage ? null : 2,
+          previous: secondPage ? 1 : null,
+          results: [{
+            id: secondPage ? 2 : 1,
+            name: secondPage ? "Second Company" : "First Company",
+            verification_status: "verified",
+            approval_status: "approved",
+            active_member_count: 1,
+            created_at: "2026-12-01T00:00:00Z",
+          }],
+        });
+      }
+      if (url.startsWith("/api/admin/dashboard/vacancies/")) {
+        const secondPage = url.endsWith("?page=2");
+        return jsonResponse({
+          count: 2,
+          page: secondPage ? 2 : 1,
+          page_size: 1,
+          next: secondPage ? null : 2,
+          previous: secondPage ? 1 : null,
+          results: [{
+            id: secondPage ? 2 : 1,
+            title: secondPage ? "Second Vacancy" : "First Vacancy",
+            company: { id: 1, name: "First Company" },
+            status: "approved",
+            created_at: "2026-12-01T00:00:00Z",
+            updated_at: "2026-12-01T00:00:00Z",
+          }],
+        });
+      }
+      if (url.startsWith("/api/admin/dashboard/users/")) {
+        const secondPage = url.endsWith("?page=2");
+        return jsonResponse({
+          count: 2,
+          page: secondPage ? 2 : 1,
+          page_size: 1,
+          next: secondPage ? null : 2,
+          previous: secondPage ? 1 : null,
+          results: [{
+            id: secondPage ? 2 : 1,
+            email: secondPage ? "second@example.com" : "first@example.com",
+            role: "candidate",
+            is_active: true,
+            email_verified: true,
+            date_joined: "2026-12-01T00:00:00Z",
+          }],
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderWithSession(["/admin"], {
+      authenticated: true,
+      user: { id: 1, email: "admin@internradar.kz", role: "administrator" },
+    });
+
+    fireEvent.click(await screen.findByRole("tab", { name: /platform directory/i }));
+    expect(await screen.findAllByText("First Company")).toHaveLength(2);
+    expect(screen.getByText("Showing 1 of 2 employers")).toBeInTheDocument();
+    expect(screen.getByText("First Vacancy")).toBeInTheDocument();
+    expect(screen.getByText("first@example.com")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more employers" }));
+    expect(await screen.findByText("Second Company")).toBeInTheDocument();
+    expect(screen.getByText("Showing 2 of 2 employers")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/dashboard/employers/?page=2",
+      expect.any(Object),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more vacancies" }));
+    expect(await screen.findByText("Second Vacancy")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/dashboard/vacancies/?page=2",
+      expect.any(Object),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more users" }));
+    expect(await screen.findByText("second@example.com")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/dashboard/users/?page=2",
+      expect.any(Object),
+    );
   });
 
   it("renders recipient-scoped notifications with error retry, read/unread toggle, and filter tabs", async () => {

@@ -42,6 +42,14 @@ import type { VerificationSubmissionResponse } from "../services/employerService
 import { formatApiError } from "../services/httpClient.ts";
 
 type AdminTab = "vacancies" | "verifications" | "directory";
+type AdminDirectory = "employers" | "vacancies" | "users";
+
+function formatDashboardStatus(status: string): string {
+  return status
+    .split("_")
+    .map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
 
 function AdminDashboardContent() {
   const [tab, setTab] = useState<AdminTab>("vacancies");
@@ -54,6 +62,15 @@ function AdminDashboardContent() {
   const [employers, setEmployers] = useState<readonly AdminDashboardEmployer[]>([]);
   const [allVacancies, setAllVacancies] = useState<readonly AdminDashboardVacancyRow[]>([]);
   const [users, setUsers] = useState<readonly AdminDashboardUser[]>([]);
+  const [directoryPagination, setDirectoryPagination] = useState({
+    employers: { count: 0, next: null as number | null, loading: false },
+    vacancies: { count: 0, next: null as number | null, loading: false },
+    users: { count: 0, next: null as number | null, loading: false },
+  });
+  const [directoryError, setDirectoryError] = useState<{
+    directory: AdminDirectory;
+    message: string;
+  } | null>(null);
 
   // Inspection & moderation action state
   const [inspectedVacancy, setInspectedVacancy] = useState<AdminVacancyDetail | null>(null);
@@ -81,6 +98,12 @@ function AdminDashboardContent() {
       setEmployers(empPage.results);
       setAllVacancies(vacPage.results);
       setUsers(userPage.results);
+      setDirectoryPagination({
+        employers: { count: empPage.count, next: empPage.next, loading: false },
+        vacancies: { count: vacPage.count, next: vacPage.next, loading: false },
+        users: { count: userPage.count, next: userPage.next, loading: false },
+      });
+      setDirectoryError(null);
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
       setLoadError(formatApiError(reason, "Could not load administrator moderation dashboard."));
@@ -88,6 +111,52 @@ function AdminDashboardContent() {
       if (!signal?.aborted) setLoading(false);
     }
   }, []);
+
+  const loadNextDirectoryPage = async (directory: AdminDirectory) => {
+    const currentPage = directoryPagination[directory];
+    if (currentPage.next === null || currentPage.loading) return;
+
+    setDirectoryPagination((previous) => ({
+      ...previous,
+      [directory]: { ...previous[directory], loading: true },
+    }));
+    setDirectoryError(null);
+
+    try {
+      if (directory === "employers") {
+        const page = await loadAdminEmployers(currentPage.next);
+        setEmployers((previous) => [...previous, ...page.results]);
+        setDirectoryPagination((previous) => ({
+          ...previous,
+          employers: { count: page.count, next: page.next, loading: true },
+        }));
+      } else if (directory === "vacancies") {
+        const page = await loadAdminVacancies(currentPage.next);
+        setAllVacancies((previous) => [...previous, ...page.results]);
+        setDirectoryPagination((previous) => ({
+          ...previous,
+          vacancies: { count: page.count, next: page.next, loading: true },
+        }));
+      } else {
+        const page = await loadAdminUsers(currentPage.next);
+        setUsers((previous) => [...previous, ...page.results]);
+        setDirectoryPagination((previous) => ({
+          ...previous,
+          users: { count: page.count, next: page.next, loading: true },
+        }));
+      }
+    } catch (reason) {
+      setDirectoryError({
+        directory,
+        message: formatApiError(reason, "Could not load the next directory page."),
+      });
+    } finally {
+      setDirectoryPagination((previous) => ({
+        ...previous,
+        [directory]: { ...previous[directory], loading: false },
+      }));
+    }
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -172,10 +241,6 @@ function AdminDashboardContent() {
     );
   }
 
-  const totalApplications = summary
-    ? Object.values(summary.applications).reduce((sum, n) => sum + n, 0)
-    : 0;
-
   return (
     <div className="form-stack" style={{ gap: "var(--space-6)" }}>
       <header className="workspace-header">
@@ -197,14 +262,6 @@ function AdminDashboardContent() {
       {summary && (
         <dl className="kpi-grid">
           <div className="kpi-card">
-            <dt>Pending vacancies</dt>
-            <dd className="tabular-nums">{summary.vacancies.pending_review ?? 0}</dd>
-          </div>
-          <div className="kpi-card">
-            <dt>Approved vacancies</dt>
-            <dd className="tabular-nums">{summary.vacancies.approved ?? 0}</dd>
-          </div>
-          <div className="kpi-card">
             <dt>Employers</dt>
             <dd className="tabular-nums">{summary.employers}</dd>
           </div>
@@ -212,10 +269,18 @@ function AdminDashboardContent() {
             <dt>Users</dt>
             <dd className="tabular-nums">{summary.users}</dd>
           </div>
-          <div className="kpi-card">
-            <dt>Applications</dt>
-            <dd className="tabular-nums">{totalApplications}</dd>
-          </div>
+          {Object.entries(summary.vacancies).map(([status, count]) => (
+            <div className="kpi-card" key={`vacancy-${status}`}>
+              <dt>Vacancies · {formatDashboardStatus(status)}</dt>
+              <dd className="tabular-nums">{count ?? 0}</dd>
+            </div>
+          ))}
+          {Object.entries(summary.applications).map(([status, count]) => (
+            <div className="kpi-card" key={`application-${status}`}>
+              <dt>Applications · {formatDashboardStatus(status)}</dt>
+              <dd className="tabular-nums">{count}</dd>
+            </div>
+          ))}
         </dl>
       )}
 
@@ -438,7 +503,10 @@ function AdminDashboardContent() {
           style={{ gap: "var(--space-6)" }}
         >
           <section className="surface-card form-stack">
-            <h2 className="card-title">Employers ({employers.length})</h2>
+            <h2 className="card-title">Employers ({directoryPagination.employers.count})</h2>
+            <p className="text-sm muted" role="status">
+              Showing {employers.length} of {directoryPagination.employers.count} employers
+            </p>
             <div className="table-wrap">
               <table className="data-table">
                 <caption className="visually-hidden">Platform employer directory</caption>
@@ -466,10 +534,31 @@ function AdminDashboardContent() {
                 </tbody>
               </table>
             </div>
+            {directoryError?.directory === "employers" && (
+              <ErrorBanner
+                title="Could not load employers"
+                message={directoryError.message}
+                onRetry={() => loadNextDirectoryPage("employers")}
+              />
+            )}
+            {directoryPagination.employers.next !== null && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={directoryPagination.employers.loading}
+                onClick={() => loadNextDirectoryPage("employers")}
+              >
+                Load more employers
+              </Button>
+            )}
           </section>
 
           <section className="surface-card form-stack">
-            <h2 className="card-title">Vacancies ({allVacancies.length})</h2>
+            <h2 className="card-title">Vacancies ({directoryPagination.vacancies.count})</h2>
+            <p className="text-sm muted" role="status">
+              Showing {allVacancies.length} of {directoryPagination.vacancies.count} vacancies
+            </p>
             <div className="table-wrap">
               <table className="data-table">
                 <caption className="visually-hidden">Platform vacancy directory</caption>
@@ -495,10 +584,31 @@ function AdminDashboardContent() {
                 </tbody>
               </table>
             </div>
+            {directoryError?.directory === "vacancies" && (
+              <ErrorBanner
+                title="Could not load vacancies"
+                message={directoryError.message}
+                onRetry={() => loadNextDirectoryPage("vacancies")}
+              />
+            )}
+            {directoryPagination.vacancies.next !== null && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={directoryPagination.vacancies.loading}
+                onClick={() => loadNextDirectoryPage("vacancies")}
+              >
+                Load more vacancies
+              </Button>
+            )}
           </section>
 
           <section className="surface-card form-stack">
-            <h2 className="card-title">Users ({users.length})</h2>
+            <h2 className="card-title">Users ({directoryPagination.users.count})</h2>
+            <p className="text-sm muted" role="status">
+              Showing {users.length} of {directoryPagination.users.count} users
+            </p>
             <div className="table-wrap">
               <table className="data-table">
                 <caption className="visually-hidden">Platform user directory</caption>
@@ -520,6 +630,24 @@ function AdminDashboardContent() {
                 </tbody>
               </table>
             </div>
+            {directoryError?.directory === "users" && (
+              <ErrorBanner
+                title="Could not load users"
+                message={directoryError.message}
+                onRetry={() => loadNextDirectoryPage("users")}
+              />
+            )}
+            {directoryPagination.users.next !== null && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={directoryPagination.users.loading}
+                onClick={() => loadNextDirectoryPage("users")}
+              >
+                Load more users
+              </Button>
+            )}
           </section>
         </div>
       )}
