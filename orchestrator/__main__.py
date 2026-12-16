@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from .engine import Orchestrator, OrchestratorError
+from .retention import cleanup_blocked_worktrees
 
 
 def repository_root() -> Path:
@@ -43,6 +44,11 @@ def parser() -> argparse.ArgumentParser:
     resume = commands.add_parser("resume-prod", help="Pass the human gate after a merged PR and deploy explicitly.")
     resume.add_argument("run_id")
     resume.add_argument("--operator", required=True, help="Name of the human approving production deployment.")
+    cleanup = commands.add_parser(
+        "cleanup-blocked", help="Clean expired retained Dev BLOCK worktrees, or one selected run."
+    )
+    cleanup.add_argument("--run-id", help="Clean this retained run immediately instead of only expired runs.")
+    cleanup.add_argument("--dry-run", action="store_true", help="List eligible local cleanup actions.")
     return root
 
 
@@ -53,6 +59,10 @@ def _report(state) -> None:
         "status": state.status,
         "stage": state.current_node,
         "pr_url": state.pr_url,
+        "preserved_worktree_path": state.preserved_worktree_path,
+        "preserved_branch": state.preserved_branch,
+        "preserve_until": state.preserve_until,
+        "preservation_status": state.preservation_status,
         "dev_url": state.dev_url,
         "qa_summary": state.summaries.get("qa_test_summary", ""),
         "intake_reply": state.summaries.get("intake_reply", ""),
@@ -72,6 +82,15 @@ def _report(state) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     repo = repository_root()
+    if args.command == "cleanup-blocked":
+        try:
+            results = cleanup_blocked_worktrees(repo, run_id=args.run_id, dry_run=args.dry_run)
+            print(json.dumps({"cleanups": [{"run_id": run_id, "result": result}
+                                           for run_id, result in results]}, indent=2))
+            return 0
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"orchestrator error: {error}", file=sys.stderr)
+            return 2
     if args.command == "create-and-run":
         result = subprocess.run(
             ["gh", "issue", "create", "--title", args.title, "--body", args.body, "--label", args.label],

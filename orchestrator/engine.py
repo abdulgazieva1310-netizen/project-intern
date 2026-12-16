@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 import hashlib
@@ -882,11 +882,24 @@ class Orchestrator:
             raise
         finally:
             if worktree and worktree.exists():
-                subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.repo,
-                               text=True, capture_output=True, timeout=60)
-                if not state.pr_url:
-                    subprocess.run(["git", "branch", "-D", state.branch], cwd=self.repo,
+                dev_blocked = any(
+                    log.node == "dev" and log.decision == "BLOCK" and log.status == "fail"
+                    for log in state.node_logs
+                )
+                if dev_blocked and not state.pr_url:
+                    now = datetime.now(timezone.utc)
+                    state.preserved_worktree_path = str(worktree.resolve())
+                    state.preserved_branch = state.branch
+                    state.preserved_at = now.isoformat(timespec="seconds")
+                    state.preserve_until = (now + timedelta(days=7)).isoformat(timespec="seconds")
+                    state.preservation_status = "preserved"
+                    self._save(state)
+                else:
+                    subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=self.repo,
                                    text=True, capture_output=True, timeout=60)
+                    if not state.pr_url:
+                        subprocess.run(["git", "branch", "-D", state.branch], cwd=self.repo,
+                                       text=True, capture_output=True, timeout=60)
             write_report(self.repo)
 
     def resume_for_production(self, run_id: str, *, operator: str) -> RunState:
