@@ -1172,7 +1172,7 @@
           "Applications"
         ],
         "summary": "Apply to a public vacancy",
-        "description": "Imported vacancies are discovery-only. POST returns 400 with a vacancy_id error for these listings.",
+        "description": "Imported vacancies are discovery-only and synthetic demo vacancies are assessment-only. POST returns 400 with a vacancy_id error for these listings.",
         "security": [
           {
             "sessionCookie": [],

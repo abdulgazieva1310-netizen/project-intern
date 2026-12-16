@@ -1,6 +1,6 @@
 """Focused tests for the synthetic Kazakhstan IT demo vacancy dataset (#162)."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from io import BytesIO
 import io
 import json
@@ -17,13 +17,15 @@ from domain.cv_assessment import DOCX_TYPE
 from domain.demo_dataset import DEMO_DESCRIPTION_NOTICE, DEMO_DOMAIN, DEMO_TITLE_PREFIX
 from domain.models import (
     Application,
+    ApplicationStatusEvent,
     CandidateDocument,
     CandidateFavorite,
     Company,
     EmailDelivery,
+    Interview,
+    Notification,
     User,
     Vacancy,
-    VacancyModerationDecision,
     VacancySource,
 )
 from domain.tasks import queue_vacancy_deadline_reminders
@@ -144,28 +146,12 @@ class SeedDemoCommandTests(TestCase):
             initial_ids,
         )
 
-        # Attach protected relations to a demo vacancy and verify --clear removes only demo data.
-        sample_demo = demo_vacancies[0]
-        cv = CandidateDocument.objects.create(
-            user=real_candidate,
-            object_key="candidate-documents/demo-clear-test",
-            filename="cv.docx",
-            content_type=DOCX_TYPE,
-            size=128,
-        )
-        Application.objects.create(candidate=real_candidate, vacancy=sample_demo, cv_document=cv)
-        CandidateFavorite.objects.create(user=real_candidate, vacancy=sample_demo)
-        VacancyModerationDecision.objects.create(
-            vacancy=sample_demo,
-            actor=real_admin,
-            action=VacancyModerationDecision.Action.APPROVED,
-            reason="",
-        )
-
+        # Clean --clear removes only demo data when no real-user dependencies exist.
         clear_out = io.StringIO()
         call_command("seed_demo", "--clear", stdout=clear_out)
         cleared = json.loads(clear_out.getvalue())
         self.assertTrue(cleared["cleared"])
+        self.assertEqual(cleared["emails_suppressed"], 0)
         self.assertEqual(Vacancy.objects.filter(is_demo=True).count(), 0)
         self.assertFalse(User.objects.filter(email__iendswith=f"@{DEMO_DOMAIN}").exists())
         self.assertFalse(Company.objects.filter(website__iendswith=DEMO_DOMAIN).exists())
@@ -173,6 +159,153 @@ class SeedDemoCommandTests(TestCase):
         self.assertTrue(User.objects.filter(pk=real_candidate.pk).exists())
         self.assertTrue(Company.objects.filter(pk=real_company.pk).exists())
         self.assertTrue(Vacancy.objects.filter(pk=real_vacancy.pk).exists())
+
+    @override_settings(DEBUG=True, DEMO_VACANCIES_ENABLED=True)
+    def test_demo_vacancies_block_direct_applications_emails_and_notifications(self):
+        _, _, candidate, _, real_vacancy = self._create_real_records()
+        call_command("seed_demo", stdout=io.StringIO())
+        demo_vacancy = Vacancy.objects.filter(is_demo=True).first()
+        cv = CandidateDocument.objects.create(
+            user=candidate,
+            object_key="candidate-documents/demo-apply-block-cv",
+            filename="cv.docx",
+            content_type=DOCX_TYPE,
+            size=256,
+        )
+        self.client.force_authenticate(candidate)
+
+        with patch("domain.application_api.queue_transactional_email") as queue_email:
+            blocked = self.client.post(
+                reverse("candidate-applications"),
+                {"vacancy_id": demo_vacancy.pk, "cv_document_id": cv.pk},
+                format="json",
+            )
+
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn("vacancy_id", blocked.data)
+        self.assertIn("assessment only", blocked.data["vacancy_id"][0].lower())
+        self.assertFalse(Application.objects.filter(vacancy=demo_vacancy).exists())
+        self.assertFalse(ApplicationStatusEvent.objects.filter(application__vacancy=demo_vacancy).exists())
+        self.assertFalse(Notification.objects.filter(recipient=candidate).exists())
+        self.assertFalse(EmailDelivery.objects.exists())
+        queue_email.assert_not_called()
+
+        # Real vacancies still accept applications normally.
+        with patch("domain.application_api.queue_transactional_email") as queue_email:
+            allowed = self.client.post(
+                reverse("candidate-applications"),
+                {"vacancy_id": real_vacancy.pk, "cv_document_id": cv.pk},
+                format="json",
+            )
+        self.assertEqual(allowed.status_code, 201)
+        queue_email.assert_called_once()
+
+    @override_settings(DEBUG=True, DEMO_VACANCIES_ENABLED=True)
+    def test_clear_refuses_when_real_user_dependencies_exist_and_preserves_them(self):
+        _, _, real_candidate, real_company, real_vacancy = self._create_real_records()
+        call_command("seed_demo", stdout=io.StringIO())
+        demo_vacancy = Vacancy.objects.filter(is_demo=True).first()
+        demo_employer = demo_vacancy.created_by
+
+        # 1. Real-user favorite blocks --clear and is never deleted.
+        favorite = CandidateFavorite.objects.create(user=real_candidate, vacancy=demo_vacancy)
+        with self.assertRaisesMessage(CommandError, "favorites=1"):
+            call_command("seed_demo", "--clear", stdout=io.StringIO())
+        self.assertTrue(CandidateFavorite.objects.filter(pk=favorite.pk).exists())
+        self.assertTrue(Vacancy.objects.filter(pk=demo_vacancy.pk).exists())
+        favorite.delete()
+
+        # 2. Pre-existing real-user application, interview, and notification block --clear.
+        cv = CandidateDocument.objects.create(
+            user=real_candidate,
+            object_key="candidate-documents/demo-dep-cv",
+            filename="cv.docx",
+            content_type=DOCX_TYPE,
+            size=128,
+        )
+        application = Application.objects.create(
+            candidate=real_candidate,
+            vacancy=demo_vacancy,
+            cv_document=cv,
+        )
+        notification = Notification.objects.create(
+            recipient=real_candidate,
+            event_type=Notification.EventType.APPLICATION_SUBMITTED,
+            application=application,
+        )
+        with patch("config.emailing.queue_transactional_email"):
+            interview = Interview.objects.create(
+                application=application,
+                created_by=demo_employer,
+                start_at=datetime(2027, 2, 1, 10, 0, tzinfo=dt_timezone.utc),
+                end_at=datetime(2027, 2, 1, 10, 45, tzinfo=dt_timezone.utc),
+                timezone_name="Asia/Almaty",
+                meeting_url="https://meet.demo.internradar.invalid/room",
+            )
+
+        with self.assertRaises(CommandError) as exc:
+            call_command("seed_demo", "--clear", stdout=io.StringIO())
+        message = str(exc.exception)
+        self.assertIn("applications=1", message)
+        self.assertIn("interviews=1", message)
+        self.assertIn("notifications=2", message)
+
+        # Nothing belonging to real users or demo data was destructively removed.
+        self.assertTrue(Application.objects.filter(pk=application.pk).exists())
+        self.assertTrue(Interview.objects.filter(pk=interview.pk).exists())
+        self.assertTrue(Notification.objects.filter(pk=notification.pk).exists())
+        self.assertTrue(Vacancy.objects.filter(pk=demo_vacancy.pk).exists())
+        self.assertTrue(Company.objects.filter(pk=real_company.pk).exists())
+        self.assertTrue(Vacancy.objects.filter(pk=real_vacancy.pk).exists())
+
+    @override_settings(DEBUG=True, DEMO_VACANCIES_ENABLED=True)
+    def test_clear_suppresses_pending_demo_emails_without_affecting_unrelated_emails(self):
+        _, _, real_candidate, _, _ = self._create_real_records()
+        call_command("seed_demo", stdout=io.StringIO())
+
+        pending_demo = EmailDelivery.objects.create(
+            recipient_email=f"demo-employer-steppepay@{DEMO_DOMAIN}",
+            event_type=EmailDelivery.EventType.VACANCY_REMINDER,
+            event_key="demo-pending-1",
+            status=EmailDelivery.Status.PENDING,
+        )
+        retrying_demo = EmailDelivery.objects.create(
+            recipient_email=f"demo-employer-qazaqcloud@{DEMO_DOMAIN}",
+            event_type=EmailDelivery.EventType.VACANCY_REMINDER,
+            event_key="demo-retrying-1",
+            status=EmailDelivery.Status.RETRYING,
+        )
+        sent_demo = EmailDelivery.objects.create(
+            recipient_email=f"demo-employer-nomadmart@{DEMO_DOMAIN}",
+            event_type=EmailDelivery.EventType.VACANCY_REMINDER,
+            event_key="demo-sent-1",
+            status=EmailDelivery.Status.SENT,
+        )
+        unrelated_real = EmailDelivery.objects.create(
+            recipient_email=real_candidate.email,
+            event_type=EmailDelivery.EventType.APPLICATION_SUBMITTED,
+            event_key="real-pending-1",
+            status=EmailDelivery.Status.PENDING,
+        )
+
+        clear_out = io.StringIO()
+        call_command("seed_demo", "--clear", stdout=clear_out)
+        result = json.loads(clear_out.getvalue())
+        self.assertTrue(result["cleared"])
+        self.assertEqual(result["emails_suppressed"], 2)
+
+        pending_demo.refresh_from_db()
+        retrying_demo.refresh_from_db()
+        sent_demo.refresh_from_db()
+        unrelated_real.refresh_from_db()
+
+        self.assertEqual(pending_demo.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(pending_demo.last_error_code, "demo_cleared_suppressed")
+        self.assertEqual(retrying_demo.status, EmailDelivery.Status.FAILED)
+        self.assertEqual(retrying_demo.last_error_code, "demo_cleared_suppressed")
+        self.assertEqual(sent_demo.status, EmailDelivery.Status.SENT)
+        self.assertEqual(unrelated_real.status, EmailDelivery.Status.PENDING)
+        self.assertEqual(unrelated_real.last_error_code, "")
 
     @override_settings(DEBUG=False, DEMO_VACANCIES_ENABLED=False)
     def test_refuses_non_debug_without_explicit_flag(self):

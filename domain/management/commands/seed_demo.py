@@ -69,46 +69,110 @@ class Command(BaseCommand):
         self.stdout.write(json.dumps(summary, indent=2))
 
     def _clear(self):
-        demo_users = User.objects.filter(email__iendswith=f"@{DEMO_DOMAIN}")
-        demo_companies = Company.objects.filter(
-            Q(website__iendswith=DEMO_DOMAIN) | Q(memberships__user__in=demo_users)
-        )
+        demo_email_q = Q(email__iendswith=f"@{DEMO_DOMAIN}")
+        demo_users = User.objects.filter(demo_email_q)
+        demo_companies = Company.objects.filter(website__iendswith=DEMO_DOMAIN)
         company_ids = list(demo_companies.values_list("pk", flat=True).distinct())
         demo_vacancies = Vacancy.objects.filter(
-            Q(is_demo=True) | Q(company_id__in=company_ids) | Q(created_by__in=demo_users)
+            Q(is_demo=True) & (Q(company_id__in=company_ids) | Q(created_by__in=demo_users))
+            | Q(is_demo=True)
         )
         vacancy_ids = list(demo_vacancies.values_list("pk", flat=True).distinct())
 
-        Notification.objects.filter(
-            Q(recipient__in=demo_users)
-            | Q(application__vacancy_id__in=vacancy_ids)
-            | Q(interview__application__vacancy_id__in=vacancy_ids)
-        ).delete()
-        EmailDelivery.objects.filter(recipient_email__iendswith=f"@{DEMO_DOMAIN}").delete()
-        Interview.objects.filter(
+        # Refuse destructive cleanup if any real (non-demo) user depends on demo data.
+        non_demo_applications = Application.objects.filter(
+            vacancy_id__in=vacancy_ids
+        ).exclude(candidate__email__iendswith=f"@{DEMO_DOMAIN}").count()
+        non_demo_favorites = CandidateFavorite.objects.filter(
+            vacancy_id__in=vacancy_ids
+        ).exclude(user__email__iendswith=f"@{DEMO_DOMAIN}").count()
+        non_demo_interviews = Interview.objects.filter(
             Q(application__vacancy_id__in=vacancy_ids) | Q(created_by__in=demo_users)
+        ).filter(
+            ~Q(application__candidate__email__iendswith=f"@{DEMO_DOMAIN}")
+            | ~Q(created_by__email__iendswith=f"@{DEMO_DOMAIN}")
+        ).count()
+        non_demo_notifications = Notification.objects.filter(
+            Q(application__vacancy_id__in=vacancy_ids)
+            | Q(interview__application__vacancy_id__in=vacancy_ids)
+        ).exclude(recipient__email__iendswith=f"@{DEMO_DOMAIN}").count()
+        non_demo_other = (
+            VacancyModerationDecision.objects.filter(vacancy_id__in=vacancy_ids)
+            .exclude(actor__email__iendswith=f"@{DEMO_DOMAIN}")
+            .count()
+            + EmployerVerificationDecision.objects.filter(company_id__in=company_ids)
+            .exclude(actor__email__iendswith=f"@{DEMO_DOMAIN}")
+            .count()
+            + EmployerVerificationSubmission.objects.filter(company_id__in=company_ids)
+            .exclude(submitted_by__email__iendswith=f"@{DEMO_DOMAIN}")
+            .count()
+            + EmployerMembership.objects.filter(company_id__in=company_ids)
+            .exclude(user__email__iendswith=f"@{DEMO_DOMAIN}")
+            .count()
+            + Vacancy.objects.filter(company_id__in=company_ids, is_demo=False).count()
+        )
+
+        blockers = {
+            name: count
+            for name, count in (
+                ("applications", non_demo_applications),
+                ("favorites", non_demo_favorites),
+                ("interviews", non_demo_interviews),
+                ("notifications", non_demo_notifications),
+                ("other", non_demo_other),
+            )
+            if count > 0
+        }
+        if blockers:
+            details = ", ".join(f"{name}={count}" for name, count in blockers.items())
+            raise CommandError(
+                f"Refusing to clear demo data because real-user dependencies exist ({details}). "
+                "Remove those references before clearing demo data."
+            )
+
+        # Suppress pending/retrying demo email deliveries without touching real-user emails.
+        emails_suppressed = EmailDelivery.objects.filter(
+            recipient_email__iendswith=f"@{DEMO_DOMAIN}",
+            status__in=(EmailDelivery.Status.PENDING, EmailDelivery.Status.RETRYING),
+        ).update(
+            status=EmailDelivery.Status.FAILED,
+            last_error_code="demo_cleared_suppressed",
+        )
+
+        # Delete only demo-user-scoped dependent rows before removing demo vacancies/companies/users.
+        Notification.objects.filter(recipient__in=demo_users).delete()
+        Interview.objects.filter(
+            created_by__in=demo_users,
+            application__candidate__in=demo_users,
         ).delete()
         ApplicationStatusEvent.objects.filter(
-            Q(application__vacancy_id__in=vacancy_ids) | Q(actor__in=demo_users)
+            actor__in=demo_users,
+            application__candidate__in=demo_users,
         ).delete()
         Application.objects.filter(
-            Q(vacancy_id__in=vacancy_ids) | Q(candidate__in=demo_users)
+            candidate__in=demo_users,
+            vacancy_id__in=vacancy_ids,
         ).delete()
         CandidateFavorite.objects.filter(
-            Q(vacancy_id__in=vacancy_ids) | Q(user__in=demo_users)
+            user__in=demo_users,
+            vacancy_id__in=vacancy_ids,
         ).delete()
         VacancyModerationDecision.objects.filter(
-            Q(vacancy_id__in=vacancy_ids) | Q(actor__in=demo_users)
+            actor__in=demo_users,
+            vacancy_id__in=vacancy_ids,
         ).delete()
-        vacancies_deleted, _ = Vacancy.objects.filter(pk__in=vacancy_ids).delete()
+        vacancies_deleted, _ = Vacancy.objects.filter(pk__in=vacancy_ids, is_demo=True).delete()
         VacancySource.objects.filter(
-            Q(company_id__in=company_ids) | Q(created_by__in=demo_users)
+            company_id__in=company_ids,
+            created_by__in=demo_users,
         ).delete()
         EmployerVerificationDecision.objects.filter(
-            Q(company_id__in=company_ids) | Q(actor__in=demo_users)
+            company_id__in=company_ids,
+            actor__in=demo_users,
         ).delete()
         EmployerVerificationSubmission.objects.filter(
-            Q(company_id__in=company_ids) | Q(submitted_by__in=demo_users)
+            company_id__in=company_ids,
+            submitted_by__in=demo_users,
         ).delete()
         companies_deleted, _ = Company.objects.filter(pk__in=company_ids).delete()
         users_deleted, _ = demo_users.delete()
@@ -118,6 +182,7 @@ class Command(BaseCommand):
             "vacancies_removed": vacancies_deleted,
             "companies_removed": companies_deleted,
             "users_removed": users_deleted,
+            "emails_suppressed": emails_suppressed,
         }
 
     def _seed(self):
