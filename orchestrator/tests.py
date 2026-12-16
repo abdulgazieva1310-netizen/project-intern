@@ -106,6 +106,8 @@ class CodexAdapterTests(unittest.TestCase):
             reply = CodexCLI().run("mock prompt", cwd=Path.cwd(), remaining_usd=1.0)
         self.assertEqual(reply.text, "hello")
         self.assertIn("--json", run.call_args.args[0])
+        self.assertIn("read-only", run.call_args.args[0])
+        self.assertIn("sandbox_workspace_write.network_access=false", run.call_args.args[0])
         self.assertEqual(run.call_args.kwargs["input"], "mock prompt")
         self.assertNotIn("GH_TOKEN", run.call_args.kwargs["env"])
         self.assertEqual(run.call_args.kwargs["env"]["CODEX_HOME"], "/local/codex")
