@@ -1,0 +1,111 @@
+{{- if .Values.oncallResponder.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "internradar.fullname" . }}-oncall-responder
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: oncall-responder
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "internradar.selector" . | nindent 6 }}
+      app.kubernetes.io/component: oncall-responder
+  template:
+    metadata:
+      labels:
+        {{- include "internradar.labels" . | nindent 8 }}
+        app.kubernetes.io/component: oncall-responder
+      annotations:
+        checksum/oncall-config: {{ toJson .Values.oncallResponder | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: responder
+          image: {{ include "internradar.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "oncall_responder"]
+          ports:
+            - name: http
+              containerPort: {{ .Values.oncallResponder.port }}
+          env:
+            - name: ONCALL_PORT
+              value: {{ .Values.oncallResponder.port | quote }}
+            - name: APP_ENVIRONMENT
+              value: {{ .Values.environment | quote }}
+            - name: ONCALL_AI_MODEL
+              value: {{ .Values.oncallResponder.aiModel | quote }}
+            - name: ONCALL_PROMETHEUS_URL
+              value: {{ .Values.oncallResponder.prometheusURL | quote }}
+            - name: ONCALL_LOKI_URL
+              value: {{ .Values.oncallResponder.lokiURL | quote }}
+            - name: ONCALL_TEMPO_URL
+              value: {{ .Values.oncallResponder.tempoURL | quote }}
+            - name: ONCALL_GITHUB_REPOSITORY
+              value: {{ .Values.oncallResponder.githubRepository | quote }}
+            - name: APP_VERSION
+              value: {{ .Values.image.tag | quote }}
+            - name: OPENAI_BASE_URL
+              value: {{ .Values.config.OPENAI_BASE_URL | default "https://api.openai.com/v1" | quote }}
+            - name: ONCALL_WEBHOOK_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: ONCALL_WEBHOOK_TOKEN }
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: TELEGRAM_BOT_TOKEN }
+            - name: TELEGRAM_CHAT_ID
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: TELEGRAM_CHAT_ID }
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.secrets.existingSecret }}, key: OPENAI_API_KEY }
+            - name: ONCALL_GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.existingSecret }}
+                  key: ONCALL_GITHUB_TOKEN
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 12
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.oncallResponder.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "internradar.fullname" . }}-oncall-responder
+  labels:
+    {{- include "internradar.labels" . | nindent 4 }}
+    app.kubernetes.io/component: oncall-responder
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "internradar.selector" . | nindent 4 }}
+    app.kubernetes.io/component: oncall-responder
+  ports:
+    - name: http
+      port: {{ .Values.oncallResponder.port }}
+      targetPort: http
+{{- end }}

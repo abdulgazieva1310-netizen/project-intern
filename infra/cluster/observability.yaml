@@ -1,0 +1,162 @@
+# Grafana + Prometheus + Tempo + Loki + OTel Collector (grafana/otel-lgtm), the
+# same image and dashboards as the local stack (#69), on obs.internradar.kz.
+# The apps send OTLP to http://lgtm.observability:4318. Grafana's own login
+# protects the UI (admin password from the grafana-admin Secret). The dashboard
+# and alert rules are ConfigMaps that bootstrap.sh builds from
+# infra/observability/grafana/, so there is one copy of them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: observability
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lgtm
+  namespace: observability
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: lgtm }
+  template:
+    metadata:
+      labels: { app: lgtm }
+    spec:
+      containers:
+        - name: lgtm
+          image: grafana/otel-lgtm:0.11.10@sha256:09d8c3ce4f3a5f2f5b1ef7a3cc526a7e03b608aeef3ea1c67c912df43b2690c9
+          env:
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: grafana-admin, key: password } }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "false" }
+            - { name: GF_SERVER_ROOT_URL, value: "https://obs.internradar.kz" }
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom: { secretKeyRef: { name: grafana-admin, key: telegram_bot_token, optional: true } }
+            - name: TELEGRAM_CHAT_ID
+              valueFrom: { secretKeyRef: { name: grafana-admin, key: telegram_chat_id, optional: true } }
+            - name: ONCALL_WEBHOOK_URL
+              value: http://internradar-prod-oncall-responder.prod.svc.cluster.local:8090/grafana
+            - name: ONCALL_WEBHOOK_TOKEN
+              valueFrom: { secretKeyRef: { name: grafana-admin, key: oncall_webhook_token } }
+          ports:
+            - { name: grafana, containerPort: 3000 }
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: otlp-http, containerPort: 4318 }
+            - { name: prometheus, containerPort: 9090 }
+            - { name: loki, containerPort: 3100 }
+            - { name: tempo, containerPort: 3200 }
+          readinessProbe:
+            httpGet: { path: /api/health, port: grafana }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 200m, memory: 1Gi }
+            limits: { cpu: "1", memory: 2Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: dashboards, mountPath: /var/lib/internradar-dashboards, readOnly: true }
+            - name: provisioning
+              mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/internradar.yaml
+              subPath: dashboards.yaml
+              readOnly: true
+            - name: provisioning
+              mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/internradar.yaml
+              subPath: alerting.yaml
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: lgtm-data }
+        - name: dashboards
+          configMap: { name: grafana-dashboards }
+        - name: provisioning
+          configMap: { name: grafana-provisioning }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lgtm-data
+  namespace: observability
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 5Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lgtm
+  namespace: observability
+spec:
+  selector: { app: lgtm }
+  ports:
+    - { name: grafana, port: 3000, targetPort: grafana }
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }
+    - { name: prometheus, port: 9090, targetPort: prometheus }
+    - { name: loki, port: 3100, targetPort: loki }
+    - { name: tempo, port: 3200, targetPort: tempo }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: security-headers
+  namespace: observability
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true
+    forceSTSHeader: true
+    contentTypeNosniff: true
+    frameDeny: true
+    referrerPolicy: strict-origin-when-cross-origin
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: observability
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: observability
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.middlewares: observability-security-headers@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [obs.internradar.kz]
+      secretName: grafana-tls
+  rules:
+    - host: obs.internradar.kz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: lgtm, port: { name: grafana } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana-http
+  namespace: observability
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: observability-redirect-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: obs.internradar.kz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: lgtm, port: { name: grafana } }

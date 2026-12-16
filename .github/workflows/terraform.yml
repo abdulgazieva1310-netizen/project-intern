@@ -1,0 +1,248 @@
+name: Terraform (Yandex Cloud KZ)
+
+# Infrastructure as code for #67: fmt and validate on every PR, plan when the
+# cloud key is configured, apply and cluster bootstrap only by hand (Actions ->
+# Terraform -> Run workflow). Nothing is created by clicking in the console.
+#
+# Cloud login (#124), first match wins:
+#   - repository variable YC_SA_ID: keyless. The GitHub OIDC token is traded
+#     for a short-lived IAM token of the "terraform" service account
+#     (infra/terraform/ci-identity.tf); no key is stored in GitHub.
+#   - secret YC_SA_KEY_JSON: authorized key of that account (first setup only).
+# The "terraform" account has role admin on the folder. App secrets:
+# OPENAI_API_KEY, RESEND_API_KEY, JOOBLE_API_KEY, TELEGRAM_BOT_TOKEN,
+# TELEGRAM_CHAT_ID, ONCALL_WEBHOOK_TOKEN, ONCALL_GITHUB_TOKEN.
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**", "infra/cluster/**", ".github/workflows/terraform.yml"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), status (read-only: pods, HPA, certificates, live HTTPS checks), or backup (run the db-backup CronJob once in dev and prod and show its logs)"
+        type: choice
+        options: [plan, apply, bootstrap, status, backup]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write   # GitHub OIDC token for the keyless cloud login (#124)
+
+concurrency:
+  group: terraform
+  cancel-in-progress: false
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  CHECKPOINT_DISABLE: "1"
+  TF_DIR: infra/terraform
+
+jobs:
+  terraform:
+    name: terraform ${{ github.event.inputs.action || 'plan' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: fmt and validate
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+      - name: Cloud credentials present?
+        id: creds
+        env:
+          KEY: ${{ secrets.YC_SA_KEY_JSON }}
+          SA_ID: ${{ vars.YC_SA_ID }}
+        run: |
+          if [ -n "$SA_ID" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"; echo "mode=oidc" >> "$GITHUB_OUTPUT"
+          elif [ -n "$KEY" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"; echo "mode=key" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "No YC_SA_ID variable or YC_SA_KEY_JSON secret: skipping plan (fmt and validate passed)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Keyless login (GitHub OIDC -> Yandex IAM token)
+        if: steps.creds.outputs.mode == 'oidc'
+        env:
+          SA_ID: ${{ vars.YC_SA_ID }}
+          AUD: https://github.com/${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          gh_token="$(curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$AUD" | jq -r .value)"
+          iam="$(curl -sSf https://kz.auth.yandex.cloud/oauth/token \
+            --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+            --data-urlencode requested_token_type=urn:ietf:params:oauth:token-type:access_token \
+            --data-urlencode "audience=$SA_ID" \
+            --data-urlencode "subject_token=$gh_token" \
+            --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:id_token | jq -r .access_token)"
+          [ -n "$iam" ] && [ "$iam" != null ] || { echo "token exchange failed" >&2; exit 1; }
+          echo "::add-mask::$iam"
+          # YC_TOKEN for the Terraform provider, YC_IAM_TOKEN for the yc CLI.
+          { echo "YC_TOKEN=$iam"; echo "YC_IAM_TOKEN=$iam"; echo "YC_SA_ID=$SA_ID"; } >> "$GITHUB_ENV"
+
+      - name: yc CLI, state bucket, short-lived S3 key
+        if: steps.creds.outputs.ok == 'true'
+        env:
+          KEY: ${{ secrets.YC_SA_KEY_JSON }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "${YC_IAM_TOKEN:-}" ]; then
+            printf '%s' "$KEY" > "$RUNNER_TEMP/yc-key.json"
+            echo "YC_SERVICE_ACCOUNT_KEY_FILE=$RUNNER_TEMP/yc-key.json" >> "$GITHUB_ENV"
+          fi
+          curl -sSL https://storage.yandexcloud.net/yandexcloud-yc/install.sh | bash -s -- -i "$HOME/yc" -n > /dev/null
+          export PATH="$HOME/yc/bin:$PATH"; echo "$HOME/yc/bin" >> "$GITHUB_PATH"
+          folder="$(sed -n 's/^folder_id *= *"\(.*\)"/\1/p' "$TF_DIR/terraform.tfvars")"
+          yc config set endpoint api.yandexcloud.kz:443
+          [ -n "${YC_IAM_TOKEN:-}" ] || yc config set service-account-key "$RUNNER_TEMP/yc-key.json"
+          yc config set folder-id "$folder"
+          bucket="internradar-tfstate-${folder:0:8}"
+          # The state bucket is the one thing Terraform cannot create for itself.
+          if ! yc storage bucket get "$bucket" > /dev/null 2>&1; then
+            yc storage bucket create --name "$bucket" --max-size 104857600 > /dev/null
+            yc storage bucket update --name "$bucket" --versioning versioning-enabled > /dev/null
+          fi
+          echo "STATE_BUCKET=$bucket" >> "$GITHUB_ENV"
+          sa_id="${YC_SA_ID:-$(jq -r .service_account_id "$RUNNER_TEMP/yc-key.json")}"
+          yc iam access-key create --service-account-id "$sa_id" --description "github run $GITHUB_RUN_ID" --format json > "$RUNNER_TEMP/s3.json"
+          echo "S3_KEY_ID=$(jq -r .access_key.id "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+          echo "::add-mask::$(jq -r .secret "$RUNNER_TEMP/s3.json")"
+          echo "AWS_ACCESS_KEY_ID=$(jq -r .access_key.key_id "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+          echo "AWS_SECRET_ACCESS_KEY=$(jq -r .secret "$RUNNER_TEMP/s3.json")" >> "$GITHUB_ENV"
+
+      - name: plan
+        if: steps.creds.outputs.ok == 'true'
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform init -reconfigure -backend-config="bucket=$STATE_BUCKET"
+          terraform plan -out=tfplan -no-color | tee plan.txt
+          { echo '```'; tail -c 60000 plan.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: apply
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["apply","bootstrap"]'), github.event.inputs.action)
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          terraform apply -no-color tfplan
+          echo "### DNS records for PS.kz" >> "$GITHUB_STEP_SUMMARY"
+          terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: SSH tunnel to the Kubernetes API
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status","backup"]'), github.event.inputs.action)
+        working-directory: ${{ env.TF_DIR }}
+        run: |
+          set -euo pipefail
+          umask 077
+          terraform output -raw ssh_private_key > "$RUNNER_TEMP/node_key"
+          target="$(terraform output -raw ssh_user_host)"
+          ssh_opts=(-i "$RUNNER_TEMP/node_key" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+          for i in $(seq 1 60); do
+            ssh "${ssh_opts[@]}" "$target" 'sudo test -f /etc/rancher/k3s/k3s.yaml' && break; sleep 10
+          done
+          ssh "${ssh_opts[@]}" "$target" 'sudo cat /etc/rancher/k3s/k3s.yaml' \
+            | sed 's#https://127.0.0.1:6443#https://127.0.0.1:16443#' > "$RUNNER_TEMP/kubeconfig"
+          # The tunnel outlives this step; the runner removes it when the job ends.
+          ssh "${ssh_opts[@]}" -f -N -L 16443:127.0.0.1:6443 "$target"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+          KUBECONFIG="$RUNNER_TEMP/kubeconfig" kubectl wait --for=condition=Ready node --all --timeout=300s
+
+      - name: Cluster bootstrap and first deploy
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'bootstrap'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ONCALL_WEBHOOK_TOKEN: ${{ secrets.ONCALL_WEBHOOK_TOKEN }}
+          ONCALL_GITHUB_TOKEN: ${{ secrets.ONCALL_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$TF_DIR"
+          {
+            echo "S3_ENDPOINT_URL=https://storage.yandexcloud.kz"
+            echo "S3_BUCKET_PREFIX=$(terraform output -raw s3_bucket_prefix)"
+            echo "S3_ACCESS_KEY_ID=$(terraform output -raw s3_access_key_id)"
+            echo "S3_SECRET_ACCESS_KEY=$(terraform output -raw s3_secret_access_key)"
+            echo "OPENAI_API_KEY=$OPENAI_API_KEY"
+            echo "RESEND_API_KEY=$RESEND_API_KEY"
+            echo "JOOBLE_API_KEY=$JOOBLE_API_KEY"
+            echo "TELEGRAM_BOT_TOKEN=$TELEGRAM_BOT_TOKEN"
+            echo "TELEGRAM_CHAT_ID=$TELEGRAM_CHAT_ID"
+            echo "ONCALL_WEBHOOK_TOKEN=$ONCALL_WEBHOOK_TOKEN"
+            echo "ONCALL_GITHUB_TOKEN=$ONCALL_GITHUB_TOKEN"
+          } > ../cluster/.secrets.env
+          cd ../..
+          infra/cluster/bootstrap.sh
+          for env in dev prod; do
+            helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
+              -f "infra/helm/internradar/values-$env.yaml" \
+              --set-string "image.tag=sha-$GITHUB_SHA" --set-string "web.image.tag=sha-$GITHUB_SHA" \
+              --wait --timeout 15m
+          done
+          kubectl get pods,ingress,certificate -A
+
+      - name: Run the database backup now
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
+        run: |
+          set -euo pipefail
+          rc=0
+          for env in dev prod; do
+            job="manual-backup-$(date +%s)"
+            kubectl -n "$env" create job "$job" --from="cronjob/internradar-$env-db-backup"
+            # Stop on Complete or Failed, whichever comes first (max 15 min).
+            result=timeout
+            for i in $(seq 1 90); do
+              c="$(kubectl -n "$env" get "job/$job" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
+              case "$c" in *Complete*) result=OK; break;; *Failed*) result=FAILED; break;; esac
+              sleep 10
+            done
+            echo "### $env backup: $result" >> "$GITHUB_STEP_SUMMARY"
+            echo "== $env backup: $result"
+            [ "$result" = OK ] || rc=1
+            kubectl -n "$env" get pods -l "job-name=$job" -o wide || true
+            kubectl -n "$env" logs "job/$job" --all-containers --tail=60 || true
+          done
+          exit "$rc"
+
+      - name: Cluster state
+        if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
+        run: |
+          kubectl get nodes -o wide || exit 0
+          helm list -A
+          kubectl get pods -A -o wide
+          kubectl get hpa,pdb -A
+          kubectl top pods -A --sort-by=cpu 2>/dev/null | head -30 || true
+          kubectl get ingress,certificate -A
+          kubectl describe node | sed -n '/Allocated resources/,/Events/p'
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp | tail -40
+          for ns in dev prod; do
+            kubectl -n "$ns" get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}' \
+              | head -3 | xargs -r -I{} sh -c "echo '--- $ns/{}'; kubectl -n $ns describe pod {} | tail -20; kubectl -n $ns logs {} --all-containers --tail=40 || true"
+          done
+          echo "== HTTPS from the internet"
+          for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
+            for path in / /api/health/; do
+              printf '%-28s %-13s ' "$host" "$path"
+              curl -sS -o /dev/null -m 15 -w '%{http_code} tls=%{ssl_verify_result}\n' "https://$host$path" 2>&1 | tail -1 || true
+            done
+          done
+          echo | openssl s_client -connect internradar.kz:443 -servername internradar.kz 2>/dev/null \
+            | openssl x509 -noout -issuer -subject -enddate || true
+
+      - name: Remove the short-lived S3 key
+        if: always() && env.S3_KEY_ID != ''
+        run: yc iam access-key delete --id "$S3_KEY_ID" || true

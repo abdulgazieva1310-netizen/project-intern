@@ -24,6 +24,14 @@ Adopt a **staged hybrid vacancy-supply strategy**:
 
 ## Alternatives considered
 
+### Jooble Kazakhstan live discovery
+
+Use the Kazakhstan partner REST API as a separate live search channel under #60. Candidates explicitly request a bounded source page and follow the original Jooble link. Retain neither the response nor the result records. Exclude provider descriptions, snippets and AI enrichment. Existing application and employer flows continue to use InternRadar vacancies.
+
+The API key lives only in backend secrets. The API embeds the key in its request path, so suppress outbound HTTP instrumentation for the transport and return generic errors. Use a shared Redis-backed request budget, the common HTTP resilience policy and a deployment flag that defaults off. Review provider quota and live response evidence before enabling.
+
+Jooble search is a separate milestone. The Greenhouse and Lever onboarding and the R1 delivery requirements above remain open.
+
 - **Employer submissions only in MVP:** Cleanest application delivery and lowest maintenance, but leaves candidates exposed to an empty vacancy catalog before employer onboarding succeeds.
 - **Unrestricted web scraping from day one:** High legal/terms-of-service risk, brittle HTML parsing, and unverified application delivery.
 - **Redirect-only job aggregator:** Solves listing volume quickly, but abandons InternRadar's in-platform application tracking, employer review, and interview scheduling workflows.

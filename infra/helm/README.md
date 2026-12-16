@@ -43,6 +43,32 @@ kubectl get deploy,hpa,pdb,pods -n prod
 
 CI runs the first two on every PR (`.github/workflows/helm.yml`).
 
+## Read-only on-call responder (#128)
+
+`values-prod.yaml` enables a small ClusterIP responder service. Before rollout,
+add these keys to `internradar-secrets`: `ONCALL_WEBHOOK_TOKEN`,
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `OPENAI_API_KEY`, and
+`ONCALL_GITHUB_TOKEN` (read-only access to repository deployments and commits).
+Configure `oncallResponder.prometheusURL`, `lokiURL`, and `tempoURL` to the
+read-only datasource API endpoints reachable from the prod namespace. These
+addresses depend on where `obs.internradar.kz` and its data sources are hosted;
+they are intentionally not guessed in the chart. The responder fails startup
+when any datasource URL or required credential is missing, so set them before
+enabling the prod release.
+
+Configure Grafana's `ONCALL_WEBHOOK_URL` as
+`http://internradar-prod-oncall-responder.prod.svc.cluster.local:8090/grafana` when
+Grafana runs in the same cluster, and set its `ONCALL_WEBHOOK_TOKEN` to the same
+secret value. For an external Grafana, use a private, authenticated route to the
+ClusterIP service; do not expose the webhook publicly without equivalent access
+controls. Keep the direct Telegram contact point alongside the webhook so the
+original alert is delivered even if diagnosis is unavailable.
+
+The responder only makes read queries and sends a diagnosis to Telegram. It has
+no Kubernetes credentials. Rollback commands are suggestions only and require
+operator verification and approval. `ONCALL_GITHUB_TOKEN` needs read-only access
+to production deployment metadata and repository commits.
+
 ## Connection pooling and backups (#71)
 
 - **PgBouncer** (`templates/pgbouncer.yaml`, on by default, 2 replicas and a PDB in prod).

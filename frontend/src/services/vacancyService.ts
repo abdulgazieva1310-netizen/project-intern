@@ -43,14 +43,14 @@ export function buildPublicVacancySearchParams(
 
 export function loadPublicVacancies(
   options: LoadVacanciesOptions = {},
-): Promise<PaginatedResponse<PublicVacancySummary>> {
+): Promise<PaginatedResponse<PublicVacancySummary> & { jooble_available?: boolean }> {
   const params = buildPublicVacancySearchParams(
     options.filters,
     options.page ?? 1,
     options.pageSize ?? 20,
   );
   const query = params.toString();
-  return apiRequest<PaginatedResponse<PublicVacancySummary>>(
+  return apiRequest<PaginatedResponse<PublicVacancySummary> & { jooble_available?: boolean }>(
     `/api/vacancies/${query ? `?${query}` : ""}`,
     { method: "GET", signal: options.signal },
   );

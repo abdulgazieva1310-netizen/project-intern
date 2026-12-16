@@ -144,12 +144,13 @@ export function loadCandidateDocuments(signal?: AbortSignal): Promise<readonly C
   });
 }
 
-export function uploadCandidateDocument(file: File): Promise<CandidateDocument> {
+export function uploadCandidateDocument(file: File, signal?: AbortSignal): Promise<CandidateDocument> {
   const formData = new FormData();
   formData.append("file", file);
   return apiRequest<CandidateDocument>("/api/candidate/documents/", {
     method: "POST",
     body: formData,
+    signal,
   });
 }
 

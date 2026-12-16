@@ -5,15 +5,29 @@ environment: dev            # used in labels and as the OTEL/Grafana environment
 
 image:
   repository: ghcr.io/abdulgazieva1310-netizen/project-intern/api
-  tag: main                 # CI pushes <date>-<sha>; pin that tag per release
+  tag: main                 # CI pushes immutable sha-<commit> and <date>-<sha> tags too
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
 # Host names. The API answers on apiHost; probes send it as the Host header so
-# Django's ALLOWED_HOSTS and HTTPS redirect behave as for real traffic.
-apiHost: api.dev.internradar.example
+# Django's ALLOWED_HOSTS and HTTPS redirect behave as for real traffic. The web
+# hosts serve the React app and pass /api/ to the API on the same origin, so
+# they are also allowed hosts and CSRF origins.
+apiHost: api.dev.internradar.kz
+webHosts: [dev.internradar.kz]
 extraAllowedHosts: []
-csrfTrustedOrigins: []      # e.g. ["https://dev.internradar.example"]
+csrfTrustedOrigins: []      # added to https://<each web host>
+
+# The React app (#68), built by frontend/Dockerfile.
+web:
+  enabled: true
+  image:
+    repository: ghcr.io/abdulgazieva1310-netizen/project-intern/web
+    tag: main
+  replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 16Mi }
+    limits: { cpu: 200m, memory: 64Mi }
 
 # Non-secret settings, rendered into a ConfigMap.
 config:
@@ -26,13 +40,16 @@ config:
   OPENAI_MODEL: gpt-4o-mini
   S3_REGION: us-east-1
   VACANCY_REMINDER_DAYS: "7,1"
+  JOOBLE_SEARCH_ENABLED: "0"  # opt-in Jooble Kazakhstan discovery (#60); keep off until approved
 
 # Name of a Secret created outside this chart (Sealed Secrets or External
 # Secrets). It must hold DJANGO_SECRET_KEY, DB_HOST, DB_NAME, DB_USER,
 # DB_PASSWORD, CELERY_BROKER_URL, CELERY_RESULT_BACKEND, REDIS_CACHE_URL,
-# S3_*, RESEND_API_KEY, OPENAI_API_KEY and the calendar OAuth values. The backup
-# CronJob also reads BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID
-# and BACKUP_S3_SECRET_ACCESS_KEY from it.
+# S3_*, RESEND_API_KEY, OPENAI_API_KEY, optional JOOBLE_API_KEY (#60), and the
+# calendar OAuth values. The backup CronJob also reads BACKUP_S3_ENDPOINT,
+# BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY
+# from it. When oncallResponder.enabled, also provide ONCALL_WEBHOOK_TOKEN,
+# TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, and ONCALL_GITHUB_TOKEN.
 secrets:
   existingSecret: internradar-secrets
 
@@ -54,7 +71,9 @@ api:
   port: 8000
   workers: 3                # gunicorn workers per pod (WEB_CONCURRENCY)
   resources:
-    requests: { cpu: 250m, memory: 256Mi }
+    # Idle gunicorn uses ~250Mi (kubectl top, 15 Dec): the request sits above it
+    # so the 80% memory target does not keep the HPA at its maximum.
+    requests: { cpu: 250m, memory: 384Mi }
     limits: { cpu: "1", memory: 512Mi }
   autoscaling:
     enabled: true
@@ -93,18 +112,27 @@ migrations:
   enabled: true
   backoffLimit: 1
   activeDeadlineSeconds: 600
+  # A short Job: a small CPU request lets it schedule on a full single node
+  # (it ran Pending for 10 min on 15 Dec); the limit still lets it burst.
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
+    requests: { cpu: 10m, memory: 256Mi }
     limits: { cpu: 500m, memory: 512Mi }
 
 ingress:
-  enabled: false            # turned on per environment once the ingress controller exists (#68)
-  className: nginx
+  enabled: false            # on in values-dev/prod; needs infra/cluster/ applied first (#68)
+  className: traefik        # k3s ships Traefik; the middlewares below are Traefik CRDs
   annotations: {}
   tls:
     enabled: true
-    secretName: ""          # default: <release>-api-tls (cert-manager fills it)
+    secretName: ""          # default: <release>-tls (cert-manager fills it)
     clusterIssuer: letsencrypt-prod
+  middlewares:
+    hstsSeconds: 31536000   # one year
+    hstsPreload: false      # only after every subdomain is HTTPS for good
+    rateLimit:
+      average: 20           # requests per second per client IP
+      burst: 60
+    maxRequestBodyBytes: 12582912   # 12 MiB: a 10 MiB CV plus form overhead
 
 rollout:
   maxUnavailable: 0
@@ -158,3 +186,19 @@ backup:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { cpu: 500m, memory: 512Mi }
+
+# Read-only Grafana alert diagnostics (#128). Disabled in dev unless explicitly
+# enabled; production enables it in values-prod.yaml. Telemetry endpoints must
+# be reachable from the pod and the same webhook URL/token must be configured
+# in Grafana's oncall-diagnostic contact point.
+oncallResponder:
+  enabled: false
+  port: 8090
+  aiModel: gpt-4o-mini
+  prometheusURL: ""
+  lokiURL: ""
+  tempoURL: ""
+  githubRepository: abdulgazieva1310-netizen/project-intern
+  resources:
+    requests: { cpu: 50m, memory: 96Mi }
+    limits: { cpu: 500m, memory: 256Mi }

@@ -1,0 +1,42 @@
+id,source_url,locator,paraphrased_complaint,primary_theme
+P01,https://www.reddit.com/r/csMajors/comments/1ihdg3w/,Original post,Few replies or interviews after months of applying; worries about graduating without experience.,low_response
+P02,https://www.reddit.com/r/csMajors/comments/1nzx3l9/,Original post,Around 200 applications and no follow-up after some assessments; lacks prior experience.,low_response
+P03,https://www.reddit.com/r/csMajors/comments/1pztyho/,Original post,Online applications produced no progress; a tailored application took over an hour and was rejected.,application_effort
+P04,https://www.reddit.com/r/csMajors/comments/1pztyho/comment/nwsw484/,Comment,"Over 300 applications, two first-round interviews and no internship lined up.",low_response
+P05,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mghhcp7/,Comment,Over 300 applications yielded one interview.,low_response
+P06,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgnuknf/,Comment,Over 450 applications yielded one offer after applying since September.,application_volume
+P07,https://www.reddit.com/r/internships/comments/1j5j53f/comment/ntf7cvh/,Comment,Tailoring cover letters and researching companies takes substantial time.,application_effort
+P08,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgqedy1/,Comment,Reported needing hundreds of applications to obtain internship offers.,application_volume
+P09,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrdhyl/,Comment,Nine months of applying and outreach yielded one interview.,low_response
+P10,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrljcz/,Comment,Over 400 applications yielded three interviews.,low_response
+P11,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjh7py/,Comment,Needed over 500 internship applications across several months.,application_volume
+P12,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhf6ht/,Comment,No recruiting progress despite prior big-tech internship experience.,low_response
+P13,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfh1feh/,Comment,"Reported applying to 1,000 roles to get a first internship.",application_volume
+P14,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhe88j/,Comment,Over 400 applications with no interviews.,low_response
+P15,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjnefi/,Comment,No interviews despite multiple previous internships.,low_response
+P16,https://www.reddit.com/r/cscareerquestions/comments/1xpilo3/,Original post,Repeated summer internship applications led to ghosting or rejection without an interview.,low_response
+P17,https://www.reddit.com/r/cscareeradvice/comments/1s0zbtq/,Original post,A student reported more than 500 internship applications without success despite outreach.,low_response
+P19,https://www.reddit.com/r/cscareerquestionsOCE/comments/1de3rl7/,Original post,Hours of applications and assessments yielded two interviews; one rejected and one had not responded.,low_response
+P21,https://www.reddit.com/r/cscareerquestions/comments/wd23lu/,Original post,Hundreds of internship applications were rejected or unanswered despite prior internship experience.,low_response
+P22,https://www.reddit.com/r/internships/comments/1xy4x2q/,Original post,Over 100 internships yielded three first-round interviews and no offer despite referrals.,low_response
+P23,https://www.reddit.com/r/internships/comments/1yhzsbu/,Original post,More than 200 applications and recruiter outreach led to repeated rejection or silence after interviews.,low_response
+P24,https://www.reddit.com/r/careerguidance/comments/1sck5hu/,Original post,Internship applications were ghosted or rejected after multiple interview rounds.,low_response
+P25,https://www.reddit.com/r/internships/comments/1hghc5a/,Original post,Reported over 350 internship applications and an almost complete rejection rate.,low_response
+P26,https://www.reddit.com/r/internships/comments/1tvdgvm/,Original post,Reported over 1500 internship applications and no offer; some desired roles required citizenship.,low_response
+P27,https://www.reddit.com/r/internships/comments/1rdub5h/,Original post,Over 150 internship and fellowship applications produced about three unsuccessful interviews.,low_response
+P29,https://www.reddit.com/r/csMajors/comments/1gi1ajm/,Original post,A junior reported 500 applications with a few video screenings and no offers.,low_response
+P31,https://www.reddit.com/r/csMajors/comments/12d3wl7/,Original post,An eight-month internship search involved 392 applications before one interview led to an offer.,application_volume
+P32,https://www.reddit.com/r/csMajors/comments/1qc8gy3/,Original post,About 200 internship applications initially produced only one recruiter call that went nowhere; later applications yielded offers.,low_response
+P34,https://www.reddit.com/r/EngineeringStudents/comments/1qoi57p/,Original post,Five months and 180 internship applications produced no offers; some employers stopped responding after screens.,low_response
+P35,https://www.reddit.com/r/csMajors/comments/1ih110q/,Original post,Months of near-daily internship applications produced one interview and no response afterward; later the applicant received offers.,low_response
+P36,https://www.reddit.com/r/csMajors/comments/1wezcd3/,Original post,A student described a rapid internship rejection and silence from recruiters despite tailoring and prior internships.,low_response
+P37,https://www.reddit.com/r/internships/comments/1d5vjwz/,Original post,"Over 200 internship applications involved rejections and silence, including after five interviews and a case study.",low_response
+P38,https://www.reddit.com/r/csMajors/comments/1hssb1g/,Original post,Over 430 applications for a summer internship yielded one interview and no follow-up.,low_response
+P39,https://www.reddit.com/r/csMajors/comments/1gzqivg/,Original post,Over 100 internship applications yielded little feedback and many remained marked as received.,low_response
+P40,https://www.reddit.com/r/csMajors/comments/1pgq5xq/,Original post,The applicant described 300 internship applications and silence after interview rounds.,low_response
+P41,https://www.reddit.com/r/csMajors/comments/1nmyond/,Original post,Over 400 internship applications produced assessments but no interviews.,low_response
+P42,https://www.reddit.com/r/internships/comments/1sxn23u/,Original post,A student had applied since September without securing an internship.,low_response
+P43,https://www.reddit.com/r/internships/comments/1y2bdr4/,Original post,Over 100 accounting internship applications led to two interviews and no offers.,low_response
+P44,https://www.reddit.com/r/csMajors/comments/1iczhf6/,Original post,Over 400 internship applications led to three interviews and no offer at the time of posting.,low_response
+P45,https://www.reddit.com/r/internships/comments/1gkctkd/,Original post,An applicant described a dozen internship applications each week without responses.,low_response
+P46,https://www.reddit.com/r/csMajors/comments/1rfj14s/,Original post,A sophomore described five unsuccessful internship interview processes and discouragement.,low_response

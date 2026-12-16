@@ -12,6 +12,32 @@ export type VacancySourceAttribution = {
   readonly "application_delivery_verified"?: boolean;
 };
 
+export type SkillGapResponse = {
+  readonly "assessment_status": "complete" | "insufficient_evidence";
+  readonly "uncertainty": string;
+  readonly "cv_notes"?: readonly (string)[];
+  readonly "active_vacancy_count"?: number;
+  readonly "missing_skills": readonly ({
+  readonly "skill": string;
+  readonly "active_vacancies_unlocked": number;
+  readonly "resources": readonly ({
+  readonly "title": string;
+  readonly "url": string;
+  readonly "free": true;
+})[];
+})[];
+  readonly "ranked_vacancies"?: readonly ({
+  readonly "id": number;
+  readonly "title": string;
+  readonly "match_percent": number;
+  readonly "requirements": readonly ({
+  readonly "skill": string;
+  readonly "status": "matched" | "gap" | "uncertain";
+  readonly "cv_quote": string | null;
+})[];
+})[];
+};
+
 export type SecuritySchemeName = "sessionCookie" | "csrfCookie";
 
 export const USER_ROLE_VALUES = ["candidate","employer","administrator"] as const;
@@ -101,6 +127,16 @@ export interface PublicVacancyQueryParams {
   readonly english_requirement?: EnglishRequirement;
 }
 
+export interface JoobleVacancy {
+  readonly id: string;
+  readonly title: string;
+  readonly company: string;
+  readonly location: string;
+  readonly opportunity_type: "internship" | "trainee" | "graduate" | "junior";
+  readonly source: "Jooble";
+  readonly source_url: string;
+}
+
 export type CandidateVacancyMatchRequest = Record<string, never> | {
   readonly "cv_document_id": number;
   readonly "consent": true;
@@ -143,9 +179,11 @@ export interface OpenApiPathMethods {
   readonly "/api/companies/": "GET";
   readonly "/api/companies/{company_id}/": "GET";
   readonly "/api/vacancies/": "GET";
+  readonly "/api/vacancies/jooble/": "GET";
   readonly "/api/vacancies/{vacancy_id}/": "GET";
   readonly "/api/candidate/profile/": "GET" | "PATCH";
   readonly "/api/candidate/vacancies/{vacancy_id}/match/": "POST";
+  readonly "/api/candidate/skill-gaps/": "POST";
   readonly "/api/candidate/applications/": "GET" | "POST";
   readonly "/api/candidate/applications/{application_id}/": "GET";
   readonly "/api/candidate/documents/": "GET" | "POST";

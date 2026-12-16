@@ -1,12 +1,46 @@
-# prod: namespace "prod", host api.<domain>. Promoted from dev after approval.
+# prod: namespace "prod". internradar.kz and app.internradar.kz (app),
+# api.internradar.kz (API). Promoted from dev after approval.
 environment: prod
-apiHost: api.internradar.example
-csrfTrustedOrigins: ["https://internradar.example", "https://app.internradar.example"]
+apiHost: api.internradar.kz
+webHosts: [internradar.kz, www.internradar.kz, app.internradar.kz]
+ingress:
+  enabled: true
+web:
+  replicas: 2
+# One k3s node for now (#66): HPA ceilings sized to it; raise them with more nodes.
+# CPU requests at the HPA maximum, whole node (2 vCPU = 2000m):
+#   k3s + Traefik ~300m, Postgres + Redis 150m, Grafana 200m, dev 210m,
+#   prod api 3x250m + worker 2x100m + pgbouncer 2x50m + web 2x10m = 1070m -> 1930m.
+# The first bootstrap had api max 4 / worker min 2 and left pods Pending.
+oncallResponder:
+  enabled: true
+  prometheusURL: http://lgtm.observability:9090
+  lokiURL: http://lgtm.observability:3100
+  tempoURL: http://lgtm.observability:3200
 api:
   replicas: 2
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
   pdb: { enabled: true, minAvailable: 1 }
 worker:
-  replicas: 2
-  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 75 }
+  replicas: 1
+  autoscaling: { enabled: true, minReplicas: 1, maxReplicas: 2, targetCPUUtilizationPercentage: 75 }
   pdb: { enabled: true, minAvailable: 1 }
+# In-cluster Postgres (infra/cluster/data.yaml): plain TCP inside the cluster,
+# max_connections 100 shared by dev and prod, CONNECTION LIMIT 45 per app role.
+database:
+  maxConnections: 45
+  reservedConnections: 2
+  caSecret: { name: "" }
+backup:
+  sslmode: disable
+pgbouncer:
+  serverTlsSslmode: disable
+config:
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm.observability:4318
+# One node with ~no spare CPU (#66): a surge pod cannot schedule, so a rolling
+# update with maxSurge 1 / maxUnavailable 0 never finishes (bootstrap 4 on
+# 15 Dec: "Progress deadline exceeded"). Replace one api pod at a time
+# instead; the HPA keeps >= 2 replicas and the PDB keeps >= 1 serving.
+rollout:
+  maxUnavailable: 1
+  maxSurge: 0

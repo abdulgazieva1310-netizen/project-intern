@@ -2,10 +2,10 @@ name: Helm chart
 
 on:
   pull_request:
-    paths: ["infra/helm/**", ".github/workflows/helm.yml"]
+    paths: ["infra/helm/**", "infra/cluster/**", ".github/workflows/helm.yml"]
   push:
     branches: [main]
-    paths: ["infra/helm/**", ".github/workflows/helm.yml"]
+    paths: ["infra/helm/**", "infra/cluster/**", ".github/workflows/helm.yml"]
 
 permissions:
   contents: read
@@ -31,5 +31,21 @@ jobs:
           for env in dev prod; do
             helm lint --strict "$chart" -f "$chart/values-$env.yaml"
             helm template "internradar-$env" "$chart" -n "$env" -f "$chart/values-$env.yaml" --set ingress.enabled=true \
-              | kubeconform -strict -summary -kubernetes-version 1.31.0
+              | kubeconform -strict -summary -kubernetes-version 1.31.0 \
+                  -schema-location default \
+                  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           done
+          # Cluster add-ons applied by infra/cluster/bootstrap.sh
+          kubeconform -strict -summary -kubernetes-version 1.31.0 \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            infra/cluster/data.yaml infra/cluster/observability.yaml infra/cluster/cluster-issuers.yaml
+          # Traefik values against the pinned chart's values.schema.json, the
+          # same check helm runs during bootstrap (#68)
+          traefik_version=$(sed -n 's/^TRAEFIK_CHART_VERSION=\([^ ]*\).*/\1/p' infra/cluster/bootstrap.sh)
+          helm repo add traefik https://traefik.github.io/charts > /dev/null
+          helm template traefik traefik/traefik --version "$traefik_version" -n traefik \
+            --kube-version 1.31.0 -f infra/cluster/traefik-values.yaml \
+            | kubeconform -strict -summary -kubernetes-version 1.31.0 \
+                -schema-location default \
+                -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'

@@ -121,6 +121,14 @@ Access rules (**Implemented (Backend API)**):
 ## 7. Vacancy supply, verification, and expiration
 
 ### Hybrid MVP vacancy sources (reconciled with #40 and #60)
+
+The Jooble Kazakhstan pilot adds an on-demand **Search Jooble** action to public vacancy search. It shows title, employer, location, and Jooble attribution for Kazakhstan IT internships, trainee, graduate and junior roles from a bounded result page. The original Jooble listing is the destination. This discovery flow does not create InternRadar vacancies or accept applications.
+
+- [ ] Verify the Kazakhstan key, sustained eligible supply, and provider limits before setting `JOOBLE_SEARCH_ENABLED=1`.
+- [ ] Verify that Jooble results respect supported keyword, location and level filters, show the original Jooble link, and remain separate from InternRadar results through empty and unavailable states.
+- [ ] Confirm the discovery path retains no provider listings or descriptions, does not send content to AI, and never accepts CVs or applications.
+
+The Jooble pilot does not satisfy the separate #60 requirements for permitted ATS snapshots, an onboarded employer, or verified application delivery under R1.
 1. **Direct employer submissions** — **Implemented (Backend API)**. Verified, approved employers author and submit vacancies for administrator review.
 2. **Administrator curation** — **Planned (MVP)** (supported via admin/company workflows for seed curation where permitted).
 3. **Permitted ATS vacancy aggregation** — **[Fixture-tested, live permission pending](./ATS.md) (#60)**. Approved by the owner in CEO Review (#40) to mitigate vacancy cold start: fetch permitted public ATS APIs (e.g., Greenhouse, Lever, Workable) and career pages via Celery, filter to entry-level IT roles, extract structured fields, deduplicate by source URL, respect `robots.txt`, and surface original source links.

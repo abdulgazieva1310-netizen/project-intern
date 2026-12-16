@@ -1,16 +1,20 @@
 id,source_url,locator,paraphrased_complaint,primary_theme
-P01,https://www.reddit.com/r/csMajors/comments/1ihdg3w/,Original post,Few replies or interviews after months of applying; worries about graduating without experience.,low_response
-P02,https://www.reddit.com/r/csMajors/comments/1nzx3l9/,Original post,Around 200 applications and no follow-up after some assessments; lacks prior experience.,low_response
-P03,https://www.reddit.com/r/csMajors/comments/1pztyho/,Original post,Online applications produced no progress; a tailored application took over an hour and was rejected.,application_effort
-P04,https://www.reddit.com/r/csMajors/comments/1pztyho/comment/nwsw484/,Comment,"Over 300 applications, two first-round interviews and no internship lined up.",low_response
-P05,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mghhcp7/,Comment,Over 300 applications yielded one interview.,low_response
-P06,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgnuknf/,Comment,Over 450 applications yielded one offer after applying since September.,application_volume
-P07,https://www.reddit.com/r/internships/comments/1j5j53f/comment/ntf7cvh/,Comment,Tailoring cover letters and researching companies takes substantial time.,application_effort
-P08,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgqedy1/,Comment,Reported needing hundreds of applications to obtain internship offers.,application_volume
-P09,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrdhyl/,Comment,Nine months of applying and outreach yielded one interview.,low_response
-P10,https://www.reddit.com/r/internships/comments/1j5j53f/comment/mgrljcz/,Comment,Over 400 applications yielded three interviews.,low_response
-P11,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjh7py/,Comment,Needed over 500 internship applications across several months.,application_volume
-P12,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhf6ht/,Comment,No recruiting progress despite prior big-tech internship experience.,low_response
-P13,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfh1feh/,Comment,"Reported applying to 1,000 roles to get a first internship.",application_volume
-P14,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfhe88j/,Comment,Over 400 applications with no interviews.,low_response
-P15,https://www.reddit.com/r/csMajors/comments/1nmyond/comment/nfjnefi/,Comment,No interviews despite multiple previous internships.,low_response
+P18,https://www.reddit.com/r/internships/comments/1otz3id/,"Original post, barrenground",Over 300 internship applications ended in rejection or silence and the search felt exhausting.,low_response
+P20,https://www.reddit.com/r/csMajors/comments/1938iuf/,"Original post, IBUCKM",Several one-way internship interviews received no response; most recruiter messages were ignored.,low_response
+P28,https://www.reddit.com/r/EngineeringStudents/comments/1wpve3v/,"Original post, ReadyKnowledge",A junior reported roughly 100 internship applications and only rejections so far despite prior experience.,low_response
+P30,https://www.reddit.com/r/csMajors/comments/16zwcbv/,"Original post, WhaleOnRice",A junior reported around 120 software internship applications without an interview.,low_response
+P33,https://www.reddit.com/r/csMajors/comments/1v9l36n/,"Original post, SignatureVisible4299",A student initially received no responses to internship applications despite a prior major-tech internship; later reported three interviews.,low_response
+P47,https://qna.habr.com/q/897699,"Question and author comments, @george_izot",An applicant could not find a suitable training placement and reported no feedback after two application exercises.,low_response
+P48,https://qna.habr.com/q/1195056,"Question, @sovadeveloper",An applicant found some internships were absent from job boards and difficult to monitor.,discovery
+P49,https://qna.habr.com/q/406686,"Question, @YungSherman",A Moscow student found few Android internships on job boards and reported silence from some employers.,discovery
+P50,https://habr.com/ru/articles/726420/comments/,"Comment by george20211, 3 April 2023 12:41",A candidate described a month of selection exercises for an unpaid internship without guaranteed placement.,application_effort
+P51,https://www.reddit.com/r/developersIndia/comments/1v5c2pf/need_resume_feedback_applied_to_150_internships/,"Original post, Spirited_Guy_9780",A student reported no replies or interviews after applying to over 150 internships.,low_response
+P52,https://www.reddit.com/r/developersIndia/comments/1xuid8m/just_entered_3rd_year_built_projects_learned/,"Original post, MrBengaliHacker",A student seeking remote internships reported that most applications received no response.,low_response
+P53,https://www.reddit.com/r/developersIndia/comments/1veltoo/how_do_people_find_internships_do_i_just_walk/,"Original post, KitchenCommercial396",A student could not find another internship despite applications and outreach through several channels.,low_response
+P54,https://www.reddit.com/r/developersIndia/comments/1swk191/student_aiming_for_summer_internship_in_machine/,"Original post, freggy-8",An applicant reported no response after completing internship assignments.,low_response
+P55,https://www.reddit.com/r/developersIndia/comments/1vn5ti6/not_getting_a_single_reply_from_any_companies_for/,"Original post, Ok_House_1114",An applicant reported no replies after applying to more than 40 companies for internships.,low_response
+P56,https://qna.habr.com/q/412487,"Question, @polysladki",A Belarus-based applicant could not find a suitable local or remote opportunity to gain practical development experience.,discovery
+P57,https://qna.habr.com/q/420195,"Question, @HellWalk",A career changer found internship advertisements aimed at students and worried about spending time applying while ineligible.,eligibility
+P58,https://qna.habr.com/q/1412854,"Question, @VsevKokhan",A student in Saint Petersburg found few suitable entry-level network engineering internships on job boards.,discovery
+P59,https://qna.habr.com/q/1374356,"Question and author comment, @good_dweller",An applicant described concern about competition and age when seeking internships.,eligibility
+P60,https://www.trustpilot.com/review/www.internshala.com,"Review by kamal sekhar, 19 November 2026",An internship-platform reviewer reported unanswered applications and questioned the legitimacy of some listings.,low_response
