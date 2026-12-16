@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), or status (read-only: pods, HPA, certificates, live HTTPS checks)"
+        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), status (read-only: pods, HPA, certificates, live HTTPS checks), or backup (run the db-backup CronJob once in dev and prod and show its logs)"
         type: choice
-        options: [plan, apply, bootstrap, status]
+        options: [plan, apply, bootstrap, status, backup]
         default: plan
 
 permissions:
@@ -140,7 +140,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status","backup"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -194,6 +194,29 @@ jobs:
               --wait --timeout 15m
           done
           kubectl get pods,ingress,certificate -A
+
+      - name: Run the database backup now
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
+        run: |
+          set -euo pipefail
+          rc=0
+          for env in dev prod; do
+            job="manual-backup-$(date +%s)"
+            kubectl -n "$env" create job "$job" --from="cronjob/internradar-$env-db-backup"
+            # Stop on Complete or Failed, whichever comes first (max 15 min).
+            result=timeout
+            for i in $(seq 1 90); do
+              c="$(kubectl -n "$env" get "job/$job" -o jsonpath='{range .status.conditions[?(@.status=="True")]}{.type} {end}')"
+              case "$c" in *Complete*) result=OK; break;; *Failed*) result=FAILED; break;; esac
+              sleep 10
+            done
+            echo "### $env backup: $result" >> "$GITHUB_STEP_SUMMARY"
+            echo "== $env backup: $result"
+            [ "$result" = OK ] || rc=1
+            kubectl -n "$env" get pods -l "job-name=$job" -o wide || true
+            kubectl -n "$env" logs "job/$job" --all-containers --tail=60 || true
+          done
+          exit "$rc"
 
       - name: Cluster state
         if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
