@@ -282,8 +282,7 @@ a:hover {
 
   .desktop-nav {
     display: flex;
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 0 auto;
   }
 
   .desktop-actions {
@@ -296,7 +295,7 @@ a:hover {
   }
 }
 
-@media (min-width: 920px) and (max-width: 1119px) {
+@media (min-width: 920px) and (max-width: 1139px) {
   .site-header .container {
     padding-inline: var(--space-4);
   }
@@ -305,13 +304,32 @@ a:hover {
     gap: var(--space-2);
   }
 
+  .brand-link {
+    gap: var(--space-2);
+    font-size: 1rem;
+    padding-inline: 0;
+  }
+
   .nav-list {
     gap: 2px;
   }
 
   .desktop-nav .nav-link {
-    padding-inline: var(--space-2);
+    padding-inline: 7px;
     font-size: 0.8125rem;
+  }
+
+  .desktop-actions {
+    gap: 6px;
+  }
+
+  .desktop-actions .btn-sm {
+    padding-inline: 10px;
+    font-size: 0.8125rem;
+  }
+
+  .desktop-actions .btn-ghost {
+    min-inline-size: 40px;
   }
 
   .desktop-actions .theme-toggle-label {
@@ -319,11 +337,17 @@ a:hover {
   }
 
   .desktop-auth-slot {
-    min-inline-size: 206px;
+    gap: 6px;
+    min-inline-size: 192px;
+  }
+
+  .header-auth-placeholder {
+    inline-size: 140px;
   }
 
   .user-pill {
-    max-width: 116px;
+    max-width: 100px;
+    padding-inline: 10px;
   }
 }
 
