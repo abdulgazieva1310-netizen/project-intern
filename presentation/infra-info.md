@@ -4,26 +4,33 @@ Owner: sabinasuleimenn-ss (Platform, SRE & Load). For grading, not for the 7-min
 
 ## Map
 
+Live since 15 Dec 2026: https://internradar.kz (prod), https://dev.internradar.kz (dev),
+https://api.internradar.kz, https://obs.internradar.kz (Grafana).
+
 ```mermaid
 flowchart TB
-  U[Users] --> CF[".kz domain, Cloudflare WAF/DNS (#64, #68)"]
-  CF --> ING["Ingress + cert-manager TLS"]
-  subgraph K8s["Managed Kubernetes, Helm chart infra/helm/internradar, dev and prod namespaces"]
-    ING --> API["API pods 2-10 (HPA, PDB, probes, non-root, read-only FS)"]
-    API --> PGB["PgBouncer x2 (transaction pooling)"]
-    API --> RQ[Redis]
-    W["Celery workers (HPA)"] --> RQ
-    W --> PGB
-    MJ["Migrate job (pre-upgrade hook)"]
-    BK["Backup CronJob (daily pg_dump)"]
+  U[Users] --> DNS["internradar.kz, A records at PS.kz (#64)"]
+  DNS --> TR["Traefik ingress + cert-manager, Let's Encrypt, HSTS, rate limit (#68)"]
+  subgraph YC["Yandex Cloud Kazakhstan, one VM, k3s (Terraform #67)"]
+    subgraph K8s["Helm chart infra/helm/internradar, dev and prod namespaces (#66)"]
+      TR --> WEB["web (nginx, React build)"]
+      TR --> API["API pods, prod HPA 2-3, PDB, probes, non-root, read-only FS"]
+      API --> PGB["PgBouncer x2 (transaction pooling)"]
+      API --> RQ[Redis]
+      W["Celery workers (HPA 1-2)"] --> RQ
+      W --> PGB
+      MJ["Migrate job (pre-upgrade hook)"]
+      BK["Backup CronJob (nightly pg_dump)"]
+    end
+    PG[(PostgreSQL 16 StatefulSet, namespace data)]
   end
-  PGB --> PG[(Managed PostgreSQL 16)]
+  PGB --> PG
   MJ --> PG
   BK --> PG
-  BK --> S3[(Object storage: CVs, dumps)]
+  BK --> S3[(Yandex Object Storage: CVs, dumps, Terraform state)]
   API -. OTLP .-> G["Grafana LGTM: traces, metrics, logs"]
-  G -- 4 alerts --> TG[Telegram]
-  GH["GitHub Actions: tests, gitleaks, Trivy, Helm lint"] --> GHCR[GHCR image] --> K8s
+  G -- alerts --> TG[Telegram]
+  GH["GitHub Actions: tests, gitleaks, Trivy, Helm lint, terraform plan/apply"] --> GHCR[GHCR image] --> K8s
 ```
 
 ## What is done and where the proof is
@@ -31,7 +38,7 @@ flowchart TB
 | Requirement | Status | Evidence |
 |---|---|---|
 | Hardened container, Trivy in CI | done (#65) | `Dockerfile`, `.github/workflows/image.yml`: uid 10001, pinned base, fails on fixable CRITICAL |
-| Kubernetes manifests, HPA, probes, zero-downtime | done as Helm chart (#66) | `infra/helm/`; `helm upgrade --atomic`, `maxUnavailable: 0`, migrations as a hook |
+| Kubernetes manifests, HPA, probes, zero-downtime | done, live (#66) | `infra/helm/`; migrations as a pre-upgrade hook; prod replaces one api pod at a time (one node, no room for a surge pod, #136); `kubectl get hpa,pdb -A` in the Terraform `status` run |
 | OTel traces, metrics, logs | done (#69) | `config/telemetry.py`, JSON logs with `trace_id`, dashboard `infra/observability/` |
 | Phone alerts in under 2 minutes | done (#69, #72) | API down: 82 s; AI provider degraded: 75 s (`docs/infra/chaos-game-day.md`) |
 | 1K to 100K load simulation | done (#70) | `load-testing/k6`, `docs/load-testing/REPORT.md` |
@@ -39,9 +46,9 @@ flowchart TB
 | DB pooling, backups, restore drill | done (#71) | PgBouncer: 0% errors at 25K on 5 DB connections; restore of 200K rows in 1.5 s (`docs/infra/backup-restore-drill.md`) |
 | Chaos game day, postmortem, runbooks | done (#72) | 4 scenarios, `postmortem-01.md`, 6 runbooks in `RUNBOOKS.md` |
 | FinOps | done (#72) | `docs/infra/finops.md`: about $95/month idle, under $1 per 100K test |
-| `.kz` domain, TLS A/A+, WAF | pending (#64, #68) | |
-| Live cluster, Terraform (zero ClickOps) | pending (#66, #67) | the chart and the drills are ready to run against it |
-| Browser users (LCP/FCP) under load | script ready | `load-testing/k6/browser.js`; frontend landed in #89, run with the cluster |
+| `.kz` domain, TLS A/A+ | done (#64, #68) | SSL Labs **A+** on internradar.kz, app, api, dev, obs (`docs/infra/tls-proof.png`); Traefik rate limit and security headers; WAF: see #125 |
+| Live cluster, Terraform (zero ClickOps) | done (#66, #67) | `infra/terraform/` (Yandex Cloud KZ, remote state in Object Storage), `.github/workflows/terraform.yml`: plan on PR, apply/bootstrap/status/backup by hand; GitHub OIDC login instead of a stored key (#124) |
+| Browser users (LCP/FCP) under load | done locally (#131) | `load-testing/k6/browser.js`; rerun on internradar.kz in #122 |
 
 ## Load results (one API pod, 3 workers)
 
@@ -64,5 +71,8 @@ RPS = λ x 9 requests per visit. 100K -> 27.8 visits/s, 3,333 users at once, 250
 ## Honest limits
 
 The load tests, game day and restore drill ran on one machine with the same images and
-scripts the cluster will use, because the cloud account and domain are not ready yet. Each
-document says so and lists the cluster rerun as the next step.
+scripts the cluster uses, before the cluster existed (each document says so). Reruns on
+the live cluster: load #122, game day #123. The cluster is one 2-vCPU VM on the free
+Yandex Cloud grant, so prod and dev share 2,000m CPU; a node failure takes the site down
+until the VM is back (Terraform recreates it). The nightly backup failed on the cluster
+until #142: a new pod is blocked by the NetworkPolicy for its first ~3 s.
