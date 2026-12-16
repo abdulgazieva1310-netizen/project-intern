@@ -8,7 +8,7 @@ import unittest
 
 from .engine import AgentReply, CodexCLI, Orchestrator, OrchestratorError, Usage, _codex_events
 from .graph import TRANSITIONS, next_node
-from .models import RunState, RunStore, utc_now
+from .models import NodeLog, RunState, RunStore, utc_now
 
 
 class GraphTests(unittest.TestCase):
@@ -45,8 +45,27 @@ class StateStoreTests(unittest.TestCase):
             )
             store.save(state)
             loaded = store.load(state.run_id)
-            self.assertEqual(loaded.to_dict(), state.to_dict())
+            self.assertEqual(loaded.run_id, state.run_id)
+            self.assertEqual(loaded.status, state.status)
+            self.assertEqual(loaded.summaries, {})
             self.assertEqual(list(Path(directory).glob("*.tmp")), [])
+
+    def test_run_trace_drops_untrusted_issue_text(self) -> None:
+        with TemporaryDirectory() as directory:
+            state = RunState(
+                run_id="53-private", issue_number=53, issue_title="test", issue_url="https://example/53",
+                issue_body_sha256="abc", branch="agent/53", base_ref="origin/main", status="escalated",
+                current_node="escalate", created_at=utc_now(), updated_at=utc_now(), max_qa_retries=3,
+                max_tokens=1000, max_usd=1.0, summaries={"pm": "PRIVATE_CANDIDATE_DATA"},
+                escalation_reason="PRIVATE_CANDIDATE_DATA", node_logs=[NodeLog(
+                    node="pm", attempt=1, started_at=utc_now(), ended_at=utc_now(), status="fail",
+                    summary="PRIVATE_CANDIDATE_DATA", error="PRIVATE_CANDIDATE_DATA",
+                )],
+            )
+            path = RunStore(Path(directory)).save(state)
+            raw = path.read_text(encoding="utf-8")
+            self.assertNotIn("PRIVATE_CANDIDATE_DATA", raw)
+            self.assertIn("[content omitted from persisted trace]", raw)
 
 
 class ConfigurationTests(unittest.TestCase):

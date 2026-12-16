@@ -89,8 +89,19 @@ class RunStore:
         target = self.path_for(state.run_id)
         fd, temporary = tempfile.mkstemp(prefix=f".{state.run_id}.", suffix=".tmp", dir=self.runs_dir)
         try:
+            persisted = state.to_dict()
+            # Keep substantive agent/issue text in memory for subsequent nodes,
+            # but never write it to trace files that may be committed.
+            persisted["summaries"] = {key: "[content omitted from persisted trace]" for key in state.summaries}
+            persisted["issue_title"] = "[title omitted from persisted trace]"
+            if state.escalation_reason:
+                persisted["escalation_reason"] = "[details omitted from persisted trace]"
+            for log in persisted["node_logs"]:
+                log["summary"] = "Agent stage completed." if log["status"] == "pass" else "Agent stage did not pass."
+                if log["error"]:
+                    log["error"] = "Agent stage failed; details omitted from persisted trace."
             with os.fdopen(fd, "w", encoding="utf-8") as output:
-                json.dump(state.to_dict(), output, indent=2, sort_keys=True)
+                json.dump(persisted, output, indent=2, sort_keys=True)
                 output.write("\n")
                 output.flush()
                 os.fsync(output.fileno())
