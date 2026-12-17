@@ -150,11 +150,15 @@ export function VacancySearchPage() {
   };
 
   const applyRemoteInternships = () => {
-    setDraftFilters((current) => ({ ...current, work_format: "remote", opportunity_type: "internship" }));
-    setSearchParams(buildPublicVacancySearchParams({
+    const isActive = appliedFilters.work_format === "remote" && appliedFilters.opportunity_type === "internship";
+    const nextFilters = {
       ...appliedFilters,
-      work_format: "remote",
-      opportunity_type: "internship",
+      work_format: isActive ? "" : "remote",
+      opportunity_type: isActive ? "" : "internship",
+    };
+    setDraftFilters(nextFilters);
+    setSearchParams(buildPublicVacancySearchParams({
+      ...nextFilters,
     }, 1));
   };
 
