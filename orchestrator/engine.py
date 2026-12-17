@@ -783,6 +783,20 @@ class Orchestrator:
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired, OrchestratorError):
             return "failed", "Dev-only deployment workflow could not be completed.", None
 
+    @staticmethod
+    def _dev_url_from_output(output: str) -> str | None:
+        """Accept only credential-free HTTPS dev or preview URLs from deployment output."""
+        from urllib.parse import urlsplit
+
+        for candidate in re.findall(r"https://[^\s<>()\[\]{}]+", output):
+            parsed = urlsplit(candidate.rstrip(".,;"))
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme == "https" and parsed.username is None and parsed.password is None and (
+                host.startswith("dev.") or ".dev." in host or host.startswith("preview.")
+            ):
+                return f"https://{parsed.netloc}"
+        return None
+
     def intake_node(self, state: RunState, worktree: Path) -> str:
         summary = self._agent_node(state, "intake", worktree)
         match = re.search(r"INTAKE:\s*(ACCEPT|CLARIFY|REJECT)(?:\s*:\s*(.*))?", summary, re.IGNORECASE)
