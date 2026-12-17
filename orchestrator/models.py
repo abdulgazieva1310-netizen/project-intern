@@ -117,7 +117,13 @@ class RunStore:
                     else "[details omitted from persisted trace]"
                 )
             for log in persisted["node_logs"]:
-                log["summary"] = "Agent stage completed." if log["status"] == "pass" else "Agent stage did not pass."
+                if log["node"] == "eng_review" and log["decision"] == "BLOCK" and log["status"] == "fail":
+                    log["summary"] = _safe_eng_review_block_summary(log["summary"])
+                else:
+                    log["summary"] = (
+                        "Agent stage completed." if log["status"] == "pass"
+                        else "Agent stage did not pass."
+                    )
                 category = log["failure_category"] if _is_safe_failure_category(log["failure_category"]) else None
                 if log["error"]:
                     log["error"] = category or "Agent stage failed; details omitted from persisted trace."
@@ -151,3 +157,42 @@ def _is_safe_failure_category(value: str | None) -> bool:
         r"run budget exceeded)",
         value,
     ))
+
+
+def _safe_eng_review_block_summary(value: str | None) -> str:
+    """Keep only a brief, redacted summary of engineering BLOCK findings."""
+    if not value:
+        return "No safe reviewer finding summary was available."
+    decision_marker = re.search(r"DECISION:\s*BLOCK\b", value, re.IGNORECASE)
+    text = value[decision_marker.end():] if decision_marker else value
+    text = re.sub(
+        r"(?is)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+        "[REDACTED_KEY]", value,
+    )
+    text = re.sub(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[REDACTED]", text)
+    text = re.sub(
+        r"(?i)\b(password|secret|token|api[\s_-]?key|credential|authorization|cookie)\s*[:=]\s*\S+",
+        r"\1=[REDACTED]", text,
+    )
+    text = re.sub(r"\bAKIA[0-9A-Z]{16}\b", "[REDACTED_CREDENTIAL]", text)
+    text = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,})\b", "[REDACTED_CREDENTIAL]", text)
+    text = re.sub(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", "[REDACTED_EMAIL]", text)
+    text = re.sub(r"(?<!\w)\+?\d[\d .()/-]{8,}\d(?!\w)", "[REDACTED_PHONE]", text)
+    text = re.sub(r"https?://\S+", "[URL_OMITTED]", text)
+    text = re.sub(r"(?<!\w)/(?:home|Users|tmp)/\S+", "[LOCAL_PATH]", text)
+    text = re.sub(r"\b[A-Za-z0-9_+/=-]{40,}\b", "[REDACTED_LONG_VALUE]", text)
+
+    lines = []
+    for line in text.splitlines():
+        line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip()
+        if (
+            not line
+            or re.fullmatch(r"DECISION:\s*BLOCK", line, re.IGNORECASE)
+            or re.fullmatch(r"findings?:?", line, re.IGNORECASE)
+        ):
+            continue
+        lines.append(line)
+        if len(lines) == 3:
+            break
+    summary = " ".join(" ".join(lines).split())[:500]
+    return summary or "No safe reviewer finding summary was available."
