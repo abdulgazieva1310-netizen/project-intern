@@ -27,14 +27,17 @@ test("Jooble discovery stays separate from local vacancies and uses its original
       },
     });
   });
-  await page.goto("/vacancies?q=QA");
+  await page.goto("/vacancies");
+  await page.getByPlaceholder("Job title, company or skill").fill("QA");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/q=QA/);
   const section = page.getByRole("region", { name: "Jooble Kazakhstan" });
   const search = section.getByRole("button", { name: "Search Jooble" });
   await expect(search).toBeVisible();
   expect(calls).toBe(0);
   await search.click();
   await expect(section.getByRole("alert")).toContainText("Jooble search unavailable");
-  await expect(page.getByRole("heading", { name: "Results", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "InternRadar vacancies", exact: true })).toBeVisible();
   await search.click();
   const card = section.getByRole("article");
   await expect(card.getByRole("heading", { name: "QA Intern" })).toBeVisible();
