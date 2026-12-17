@@ -133,6 +133,11 @@ spec:
                     exit 1
                   fi
                   mc ls "$dest/"
+              resources:
+                {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - { name: backup, mountPath: /backup, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
           volumes:
             - name: backup
               emptyDir:
