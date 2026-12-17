@@ -255,7 +255,7 @@ class Orchestrator:
         *,
         max_qa_retries: int = 3,
         max_tokens: int = 100_000,
-        max_node_tokens: int = 50_000,
+        max_node_tokens: int = 150_000,
         max_usd: float = 5.0,
         qa_command: list[str] | None = None,
         claude: ClaudeCode | None = None,

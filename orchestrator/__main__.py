@@ -27,7 +27,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("issue", type=int)
     run.add_argument("--max-qa-retries", type=int, default=3)
     run.add_argument("--max-tokens", type=int, default=100_000)
-    run.add_argument("--max-node-tokens", type=int, default=50_000)
+    run.add_argument("--max-node-tokens", type=int, default=150_000)
     run.add_argument("--max-usd", type=float, default=5.0)
     run.add_argument("--base-ref", default="origin/main")
 
@@ -37,7 +37,7 @@ def parser() -> argparse.ArgumentParser:
     create.add_argument("--label", default="ai-agent")
     create.add_argument("--max-qa-retries", type=int, default=3)
     create.add_argument("--max-tokens", type=int, default=100_000)
-    create.add_argument("--max-node-tokens", type=int, default=50_000)
+    create.add_argument("--max-node-tokens", type=int, default=150_000)
     create.add_argument("--max-usd", type=float, default=5.0)
     create.add_argument("--base-ref", default="origin/main")
 
