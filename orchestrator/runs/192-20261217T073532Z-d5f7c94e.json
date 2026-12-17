@@ -1,0 +1,453 @@
+{
+  "actual_subscription_charge_usd": null,
+  "base_ref": "origin/main",
+  "branch": "agent/192",
+  "cleaned_at": null,
+  "cost_basis": "estimated_api_equivalent",
+  "created_at": "2026-12-17T07:35:32+00:00",
+  "current_node": "awaiting_human",
+  "dev_deploy_status": "blocked",
+  "dev_url": null,
+  "escalation_reason": null,
+  "issue_body_sha256": "6ecc75a024b70025aca256aff82a44145a398598d1406ccf983ea9d9e48bb391",
+  "issue_number": 192,
+  "issue_title": "[title omitted from persisted trace]",
+  "issue_url": "https://github.com/abdulgazieva1310-netizen/project-intern/issues/192",
+  "max_node_tokens": 200000,
+  "max_qa_retries": 3,
+  "max_tokens": 300000,
+  "max_usd": 5.0,
+  "node_logs": [
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.010272,
+      "decision": null,
+      "ended_at": "2026-12-17T07:35:40+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 13761,
+      "node": "intake",
+      "node_token_limit": 200000,
+      "output_tokens": 36,
+      "started_at": "2026-12-17T07:35:33+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.017557,
+      "decision": null,
+      "ended_at": "2026-12-17T07:35:55+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 13884,
+      "node": "pm",
+      "node_token_limit": 200000,
+      "output_tokens": 541,
+      "started_at": "2026-12-17T07:35:40+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.011597,
+      "decision": "PASS",
+      "ended_at": "2026-12-17T07:36:01+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 14342,
+      "node": "eng_review",
+      "node_token_limit": 200000,
+      "output_tokens": 58,
+      "started_at": "2026-12-17T07:35:55+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.044166,
+      "decision": "PASS",
+      "ended_at": "2026-12-17T07:36:24+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "failed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "file_change",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 92684,
+      "node": "dev",
+      "node_token_limit": 200000,
+      "output_tokens": 733,
+      "started_at": "2026-12-17T07:36:01+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.025736,
+      "decision": "PASS",
+      "ended_at": "2026-12-17T07:37:48+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 49601,
+      "node": "qa",
+      "node_token_limit": 200000,
+      "output_tokens": 242,
+      "started_at": "2026-12-17T07:37:36+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.020277,
+      "decision": "PASS",
+      "ended_at": "2026-12-17T07:37:59+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 31374,
+      "node": "qa_security",
+      "node_token_limit": 200000,
+      "output_tokens": 247,
+      "started_at": "2026-12-17T07:37:49+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.031651,
+      "decision": "BLOCK",
+      "ended_at": "2026-12-17T07:38:12+00:00",
+      "error": "deploy_dev BLOCK",
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "type": "item.started"
+        },
+        {
+          "item_type": "command_execution",
+          "status": "completed",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "tool_call",
+          "type": "item.completed"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": "deploy_dev BLOCK",
+      "input_tokens": 53505,
+      "node": "deploy_dev",
+      "node_token_limit": 200000,
+      "output_tokens": 326,
+      "started_at": "2026-12-17T07:37:59+00:00",
+      "status": "blocked",
+      "summary": "Agent stage did not pass."
+    },
+    {
+      "actual_charge_usd": null,
+      "attempt": 1,
+      "cost_basis": "estimated_api_equivalent",
+      "cost_usd": 0.013527,
+      "decision": null,
+      "ended_at": "2026-12-17T07:38:22+00:00",
+      "error": null,
+      "execution_trace": [
+        {
+          "type": "thread.started"
+        },
+        {
+          "type": "turn.started"
+        },
+        {
+          "item_type": "agent_message",
+          "type": "item.completed"
+        },
+        {
+          "status": "completed",
+          "type": "turn.completed"
+        }
+      ],
+      "failure_category": null,
+      "input_tokens": 14829,
+      "node": "human_gate",
+      "node_token_limit": 200000,
+      "output_tokens": 135,
+      "started_at": "2026-12-17T07:38:12+00:00",
+      "status": "pass",
+      "summary": "Agent stage completed."
+    }
+  ],
+  "pr_url": "https://github.com/abdulgazieva1310-netizen/project-intern/pull/193",
+  "preservation_status": null,
+  "preserve_until": null,
+  "preserved_at": null,
+  "preserved_branch": null,
+  "preserved_worktree_path": null,
+  "qa_retries": 0,
+  "run_id": "192-20261217T073532Z-d5f7c94e",
+  "status": "awaiting_human",
+  "summaries": {
+    "deploy_dev": "[content omitted from persisted trace]",
+    "dev": "[content omitted from persisted trace]",
+    "eng_review": "[content omitted from persisted trace]",
+    "human_gate": "[content omitted from persisted trace]",
+    "intake": "[content omitted from persisted trace]",
+    "pm": "[content omitted from persisted trace]",
+    "qa": "[content omitted from persisted trace]",
+    "qa_security": "[content omitted from persisted trace]",
+    "qa_test_summary": "[content omitted from persisted trace]"
+  },
+  "updated_at": "2026-12-17T07:38:29+00:00",
+  "used_input_tokens": 283980,
+  "used_output_tokens": 2318,
+  "used_usd": 0.1747837
+}
