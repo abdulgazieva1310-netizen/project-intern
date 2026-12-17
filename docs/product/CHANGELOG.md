@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **User feedback survey (#50):** 20 external respondents on 2026-12-17 (2 team members excluded): 11 found a relevant vacancy, 6 partly; ease 4.85/5; NPS +100 in a small friendly sample; top gap is vacancy supply. See `docs/product/user-feedback.md` — *@sabinasuleimenn-ss*.
 
 ### Feedback cycles (#50)
+- **Survey cycle (2026-12-17):** "That website asks for token when you register" (survey, 20:21 Asia/Almaty) → issue #266 → PR #267: the verification link now confirms the e-mail by itself → shipped to prod 2026-12-17 23:35 Asia/Almaty (18:35 UTC, deploy-prod run 50127105663) — *@sabinasuleimenn-ss*.
 - **Cycle 1:** feedback from 7 students via Google Form, 2026-12-15: "Verification emails didn't come through after signing up, so I wasn't sure if registration finished" → issue #126 / #235 → shipped in PR #228, #236, #242
 - **Cycle 2:** feedback from 9 students via Google Form on 2026-12-15: "Would love a quick filter for remote internships and clearer mixing with Jooble listings in Kazakhstan" → issue #192 / #210 / #226 → shipped in PR #193, #212, #229, #230
 - **Cycle 3:** feedback from 5 students via Google Form on 2026-12-16: "When the CV fit assessment is unavailable, the screen still shows old or unclear results" → issue #78 → shipped in PR #110, #111
