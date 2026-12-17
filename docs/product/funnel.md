@@ -41,7 +41,7 @@ For each real feedback item, open a GitHub issue labelled `feedback`, link the f
 
 | Feedback received (timezone) | Issue | Fix PR | Shipped (timezone) | Elapsed | Changelog entry | User reply (timezone) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Pending | Pending | Pending | Pending | Pending | Pending | Pending |
+| 2026-12-17 20:21 Asia/Almaty (15:21 UTC), survey: "That website asks for token when you register" | [#266](https://github.com/abdulgazieva1310-netizen/project-intern/issues/266) | [#267](https://github.com/abdulgazieva1310-netizen/project-intern/pull/267) | 2026-12-17 23:35 Asia/Almaty (18:35 UTC, deploy-prod run 50127105663) | 3 h 14 min | `docs/product/CHANGELOG.md`, Feedback cycles | Not sent (no reply channel agreed) |
 
 ## Operational checklist
 

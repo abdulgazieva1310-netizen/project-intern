@@ -48,8 +48,8 @@ One excluded team-member response also named "lack of vacancies".
 ## What this changes
 
 1. **Vacancy supply is the main gap**, and it matches the found-a-vacancy answers: 11 of 20 said Yes, 6 Partly and 3 No. Jooble Kazakhstan listings went live on prod earlier on 17 December (#226, PR #229 and #230). The survey does not tell us whether respondents saw them.
-2. **Registration friction.** "Asks for token when you register" points at the e-mail verification step. Verification e-mails only started arriving on prod on 17 December (#126, #235). This needs a follow-up issue before we call it fixed.
+2. **Registration friction.** "Asks for token when you register" pointed at the e-mail verification step: the link opened a page with a token field and a Confirm button. Fixed in #266 / PR #267 (the link now confirms by itself) and shipped to prod 2026-12-17 23:35 Asia/Almaty (18:35 UTC, deploy-prod run 50127105663), 3 h 14 min after the feedback.
 3. **Search.** A "Data" keyword search returned nothing for one respondent. This needs a reproduction on prod data before we change search.
 4. **Willingness to pay:** 9 of 20 said Yes to premium features and 8 said Maybe. This is stated intent from a friendly sample, not revenue.
 
-These are survey results only. No feedback-to-ship cycle has been completed from this survey yet. Each item above needs its own `feedback` issue and fix PR, recorded in [funnel.md](funnel.md), before it counts toward #50.
+These are survey results only. One feedback-to-ship cycle from this survey is complete (item 2). Each other item above needs its own `feedback` issue and fix PR, recorded in [funnel.md](funnel.md), before it counts toward #50.
