@@ -318,6 +318,9 @@ jobs:
         env:
           TIERS: ${{ github.event.inputs.tiers }}
           MODE: ${{ github.event.inputs.load_mode }}
+          # Ubuntu runners block Chromium's user-namespace sandbox ("aborted (core
+          # dumped)" on 17 Dec); the browsers only visit our own site.
+          K6_BROWSER_ARGS: no-sandbox
         run: |
           set -euo pipefail
           ns=dev; api="deploy/internradar-dev-api"; mw="internradar-dev-rate-limit"
