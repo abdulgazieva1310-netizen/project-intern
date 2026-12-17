@@ -592,6 +592,29 @@ jobs:
           ' 2>&1 | tail -20 || true
           kubectl -n prod logs -l app.kubernetes.io/component=worker --tail=300 --prefix 2>/dev/null \
             | grep -iE "email|resend|send_email" | grep -viE "@[a-z0-9.-]+\.[a-z]+" | tail -20 || true
+          echo "== AI provider from the prod api pod (#247; prints status and error text, never the key)"
+          kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+          import json, urllib.request, urllib.error
+          from django.conf import settings
+          print("base:", settings.OPENAI_BASE_URL, "| model:", settings.OPENAI_MODEL, "| key set:", bool(settings.OPENAI_API_KEY))
+          def call(label, body, agent=None):
+              headers = {"Authorization": "Bearer " + settings.OPENAI_API_KEY, "Content-Type": "application/json"}
+              if agent:
+                  headers["User-Agent"] = agent
+              req = urllib.request.Request(settings.OPENAI_BASE_URL.rstrip("/") + "/responses", data=json.dumps(body).encode(), headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      print(label, r.status, "ok")
+              except urllib.error.HTTPError as e:
+                  print(label, e.code, e.read()[:300].decode("utf-8", "replace").replace(settings.OPENAI_API_KEY or "-", "***"))
+              except Exception as e:
+                  print(label, "error", type(e).__name__, str(e)[:200])
+          if settings.OPENAI_API_KEY:
+              body = {"model": settings.OPENAI_MODEL, "input": "Reply with: ok", "max_output_tokens": 64}
+              call("as the app sends it (store=false, urllib agent):", dict(body, store=False))
+              call("without store:", body)
+              call("without store, with a User-Agent:", body, "InternRadar/1.0 (+https://internradar.kz)")
+          ' 2>&1 | tail -8 || true
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do
