@@ -79,9 +79,18 @@ kubectl -n observability create secret generic grafana-admin --from-literal=pass
   --from-literal=oncall_webhook_token="${ONCALL_WEBHOOK_TOKEN:-unset}" --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n observability create configmap grafana-dashboards \
   --from-file=../observability/grafana/dashboards/ --dry-run=client -o yaml | kubectl apply -f -
+# Grafana expands $TELEGRAM_CHAT_ID and then reads a numeric id like -100123 as a number,
+# so the Telegram contact point fails validation and Grafana stops (#238). Write the chat id
+# into the file as a quoted YAML string instead. It is an id, not a secret.
+chat_id="${TELEGRAM_CHAT_ID:-unset}"
+[[ "$chat_id" =~ ^(-?[0-9]+|@[A-Za-z0-9_]+)$ ]] || chat_id="unset"
+alerting_file="$(mktemp)"
+sed "s|chatid: \$TELEGRAM_CHAT_ID|chatid: \"$chat_id\"|" \
+  ../observability/grafana/provisioning/alerting/internradar.yaml > "$alerting_file"
+grep -q "chatid: \"$chat_id\"" "$alerting_file" || { echo "Could not render the Telegram chat id" >&2; exit 1; }
 kubectl -n observability create configmap grafana-provisioning \
   --from-file=dashboards.yaml=../observability/grafana/provisioning/dashboards/internradar.yaml \
-  --from-file=alerting.yaml=../observability/grafana/provisioning/alerting/internradar.yaml \
+  --from-file=alerting.yaml="$alerting_file" \
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl -n observability rollout restart deployment/lgtm > /dev/null
 

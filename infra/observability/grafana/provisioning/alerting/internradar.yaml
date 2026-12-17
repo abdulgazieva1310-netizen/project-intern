@@ -10,6 +10,7 @@ contactPoints:
         type: telegram
         settings:
           bottoken: $TELEGRAM_BOT_TOKEN
+          # infra/cluster/bootstrap.sh replaces this with the quoted chat id (#238).
           chatid: $TELEGRAM_CHAT_ID
           message: |
             {{ range .Alerts }}{{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} {{ .Labels.alertname }} ({{ .Labels.severity }})
