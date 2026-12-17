@@ -1,22 +1,22 @@
 # Agent FinOps
 
-Generated from `7 orchestrator/runs/*.json` record(s) at 2026-12-17 10:44 UTC.
+Generated from `7 orchestrator/runs/*.json` record(s) at 2026-12-17 10:30 UTC.
 
 ## Totals
 
 | Metric | Value |
 | --- | ---: |
 | Runs | 7 |
-| Input tokens | 1,251,231 |
-| Output tokens | 12,735 |
-| Total tokens | 1,263,966 |
+| Input tokens | 1,291,910 |
+| Output tokens | 13,590 |
+| Total tokens | 1,305,500 |
 | QA retries | 0 |
 | Failed runs | 4 |
-| Failed node attempts | 5 |
-| Estimated API-equivalent total | $0.814022 |
+| Failed node attempts | 4 |
+| Estimated API-equivalent total | $0.843251 |
 | Measured API cost total | $0.000000 |
 | Actual subscription charges reported | Not reported |
-| Average recorded amount per run (mixed basis) | $0.116289 |
+| Average recorded amount per run (mixed basis) | $0.120464 |
 | Merged features with linked run records | 2 |
 | Average cost per merged feature | $0.168791 |
 
@@ -26,7 +26,7 @@ Generated from `7 orchestrator/runs/*.json` record(s) at 2026-12-17 10:44 UTC.
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 176-20261216T190147Z-a110e8f3 — [title omitted from persisted trace] | [#176](https://github.com/abdulgazieva1310-netizen/project-intern/issues/176) | awaiting_human | 285,601 | 1,789 | 0 | 0 | $0.162798 | estimated_api_equivalent | merged |
 | 192-20261217T073532Z-d5f7c94e — [title omitted from persisted trace] | [#192](https://github.com/abdulgazieva1310-netizen/project-intern/issues/192) | awaiting_human | 283,980 | 2,318 | 0 | 0 | $0.174784 | estimated_api_equivalent | merged |
-| 214-20261217T103349Z-8f14ba17 — [title omitted from persisted trace] | [#214](https://github.com/abdulgazieva1310-netizen/project-intern/issues/214) | awaiting_human | 231,716 | 1,547 | 0 | 1 | $0.123956 | estimated_api_equivalent | not merged |
+| 210-20261217T102817Z-ca9a4bcb — [title omitted from persisted trace] | [#210](https://github.com/abdulgazieva1310-netizen/project-intern/issues/210) | awaiting_human | 272,395 | 2,402 | 0 | 0 | $0.153185 | estimated_api_equivalent | not merged |
 | 53-20261214T173334Z-21613a6f — Build the multi-agent orchestrator (state graph) | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 0 | 0 | 0 | 1 | $0.000000 | actual | unknown / no PR |
 | 53-20261216T162410Z-f445238d — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 151,848 | 2,121 | 0 | 1 | $0.107452 | estimated_api_equivalent | unknown / no PR |
 | 53-20261216T162546Z-eb01edaf — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 148,509 | 2,596 | 0 | 1 | $0.122719 | estimated_api_equivalent | unknown / no PR |

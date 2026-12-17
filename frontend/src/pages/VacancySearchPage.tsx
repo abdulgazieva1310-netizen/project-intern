@@ -149,17 +149,6 @@ export function VacancySearchPage() {
     setSearchParams(buildPublicVacancySearchParams(next, 1));
   };
 
-  const applyRemoteInternships = () => {
-    const isActive = appliedFilters.work_format === "remote" && appliedFilters.opportunity_type === "internship";
-    const nextFilters: BasicVacancyFilters = {
-      ...appliedFilters,
-      work_format: isActive ? "" : "remote",
-      opportunity_type: isActive ? "" : "internship",
-    };
-    setDraftFilters(nextFilters);
-    setSearchParams(buildPublicVacancySearchParams(nextFilters, 1));
-  };
-
   const goToPage = (nextPage: number) => {
     setSearchParams(buildPublicVacancySearchParams(appliedFilters, nextPage));
     window.scrollTo({ top: 0, behavior: "auto" });
