@@ -16,10 +16,10 @@ InternRadar is a responsive web platform connecting university students and rece
 
 **Core value proposition:** One platform for discovering suitable entry-level IT opportunities, understanding candidate–vacancy fit with traceable evidence, and managing the journey from application to interview.
 
-**Current delivery posture (per #40):**
+**Current delivery posture (per #40 and subsequent #60 decision):**
 - InternRadar is **pre-launch**. The repository contains the tested Django + Django REST Framework backend API, the in-repo React + TypeScript + Vite browser client (`frontend/`, without Lovable, #58/#27), the reconciled OpenAPI 3.1 contract (`config/api_schema.py` / `openapi.yaml`, #79/#58), and the Playwright E2E suite (`e2e/`, #63).
 - The team will deliver a **single functional MVP** rather than a separate pilot application, with lightweight manual validation (candidate interviews and manual fit assessments) informing rollout.
-- Launch readiness remains **conditional** on resolving permitted live ATS source onboarding and R1 employer application delivery (#60), production TLS/Ingress (#68), and deployment verification. The #78 assessment implementation is merged; independent human review of its synthetic evaluation packet remains pending.
+- Launch readiness remains **conditional** on production TLS/Ingress (#68) and deployment verification. Direct ATS integration and its R1 employer application delivery path were moved to Post-MVP by the Product owner in #60 on 17 December 2026; they are not MVP launch gates. The #78 assessment implementation is merged; independent human review of its synthetic evaluation packet remains pending.
 
 ## 2. Target users, opportunity types, and geography
 
@@ -66,7 +66,7 @@ Access rules (**Implemented (Backend API)**):
 | **Vacancy Discovery** | Saved favorites & saved search criteria | **Implemented (MVP — Favorites)** · **Partial historical saved-search implementation** · **Post-MVP (#37 full client workflow)** | The API supports saved-search CRUD and the client lists/deletes saved searches; create/edit/reapply controls in the full #37 client workflow are deferred. |
 | **Vacancy Discovery** | Customizable job alerts & side-by-side vacancy comparison | **Post-MVP (Deferred)** | `EmailDelivery.EventType.JOB_ALERT` reserved; alert subscriptions not built |
 | **Vacancy Supply** | Direct employer vacancy authoring, submission, admin moderation, scheduled expiry & deadline reminders | **Implemented (MVP)** | `domain/vacancy_api.py`, `domain/vacancy_moderation_api.py`, `domain/tasks.py`, `frontend/src/pages/EmployerWorkspacePage.tsx`, `AdminDashboardPage.tsx` |
-| **Vacancy Supply** | Permitted ATS vacancy aggregation (e.g., Greenhouse/Lever/Workable/career pages) | **Fixture-tested, live onboarding pending** | Approved in CEO Review (#40); tracked in #60 (`ATS_IMPORT_ENABLED=0`). Synthetic browser attribution and blocked direct-apply coverage in `e2e/`. **Blocker (R1):** verified employer application delivery for imported vacancies |
+| **Vacancy Supply** | Direct ATS vacancy aggregation (e.g., Greenhouse/Lever/Workable/career pages) | **Fixture-tested, Post-MVP (Deferred)** | CEO Review (#40) originally retained ATS aggregation in the MVP. The Product owner later moved direct ATS integration to Post-MVP in #60 (17 Dec 2026). `ATS_IMPORT_ENABLED=0`; no participating employer permissions or verified application-delivery path are available. Existing fixtures and guards remain; they do not establish live permission or delivery. |
 | **Vacancy Supply** | Broad web scraping & source marketplace | **Post-MVP (Deferred)** | Out of MVP scope |
 | **AI Assessment** | Baseline advisory skill-label matching (OpenAI + deterministic rule-based fallback) | **Implemented (MVP)** | `domain/matching_api.py`, `domain/skills_matching.py`, `frontend/src/components/FitAssessmentPanel.tsx` (reconciled in #79; synthetic golden-set replay eval in CI via #55) |
 | **AI Assessment** | Evidence-backed CV & vacancy assessment with consent, citations, and uncertainty (#78) | **Implemented (MVP)** | `domain/cv_assessment.py`, `frontend/src/components/FitAssessmentPanel.tsx`; synthetic tests and E2E are in #110/#111; independent human review of the synthetic evaluation packet remains pending. |
@@ -118,19 +118,21 @@ Access rules (**Implemented (Backend API)**):
 
 ## 7. Vacancy supply, verification, and expiration
 
-### Hybrid MVP vacancy sources (reconciled with #40 and #60)
+### MVP vacancy sources and Jooble discovery (reconciled with #40, #60, and #226)
 
-The Jooble Kazakhstan pilot adds an on-demand **Search Jooble** action to public vacancy search. It shows title, employer, location, and Jooble attribution for Kazakhstan IT internships, trainee, graduate and junior roles from a bounded result page. The original Jooble listing is the destination. This discovery flow does not create InternRadar vacancies or accept applications.
+The Jooble Kazakhstan pilot adds an on-demand **Search Jooble** action to public vacancy search. It shows title, employer, location, and Jooble attribution for Kazakhstan IT internships, trainee, graduate and junior roles from a bounded result page. The original Jooble listing is the destination. This discovery flow does not create InternRadar vacancies or accept applications. The discovery feature is enabled in PROD; remaining activation/security acceptance for #226 is tracked in that issue.
 
-- [ ] Verify the Kazakhstan key, sustained eligible supply, and provider limits before setting `JOOBLE_SEARCH_ENABLED=1`.
 - [ ] Verify that Jooble results respect supported keyword, location and level filters, show the original Jooble link, and remain separate from InternRadar results through empty and unavailable states.
 - [ ] Confirm the discovery path retains no provider listings or descriptions, does not send content to AI, and never accepts CVs or applications.
 
-The Jooble pilot does not satisfy the separate #60 requirements for permitted ATS snapshots, an onboarded employer, or verified application delivery under R1.
+Jooble is an active, on-demand MVP discovery channel. It is separate from direct ATS ingestion: it does not create InternRadar vacancies, retain imported listings, or accept applications. It does not implement the direct ATS integration deferred under #60.
 1. **Direct employer submissions** — **Implemented (Backend API)**. Verified, approved employers author and submit vacancies for administrator review.
 2. **Administrator curation** — **Planned (MVP)** (supported via admin/company workflows for seed curation where permitted).
-3. **Permitted ATS vacancy aggregation** — **[Fixture-tested, live permission pending](./ATS.md) (#60)**. Approved by the owner in CEO Review (#40) to mitigate vacancy cold start: fetch permitted public ATS APIs (e.g., Greenhouse, Lever, Workable) and career pages via Celery, filter to entry-level IT roles, extract structured fields, deduplicate by source URL, respect `robots.txt`, and surface original source links.
-   - **Open demonstration blocker (Engineering Review R1):** The existing internal application flow delivers applications to active InternRadar company members. For ATS-imported vacancies, the owner selected Option C — deferring the delivery mechanism choice until a specific permitted ATS provider and participating employer are confirmed (#60). InternRadar must **not** claim employer application delivery for imported vacancies until a real delivery path is selected and verified.
+3. **Jooble external discovery** — **Implemented (MVP, on-demand)**. Candidates can manually search eligible Kazakhstan listings and follow original Jooble links; results are not imported or directly applied to through InternRadar (#226).
+
+### Post-MVP direct ATS integration (#60)
+
+The Product owner approved moving direct ATS integration from MVP to Post-MVP on 17 December 2026 (recorded in issue #60). CEO Review (#40) had earlier approved ATS aggregation as MVP scope; that decision is retained as history and superseded by the later scope change. Greenhouse/Lever parsing and synchronization remain fixture-tested only. Live imports stay disabled (`ATS_IMPORT_ENABLED=0`) because no participating employer has granted confirmed source permissions and no external application-delivery path has been verified. Reconsider direct ingestion after a permitted provider and participating employer are confirmed. Until then, do not claim ATS-imported listings or employer application delivery.
 
 ### Moderation and expiration
 - **Implemented (Backend API):** Submitted employer vacancies enter `pending_review`; administrators approve or reject with an immutable `VacancyModerationDecision` record (`action`, `actor`, `reason`, `decided_at`). Only `approved`, non-expired vacancies belonging to verified and approved companies appear in public search. Expired vacancies are marked `expired` automatically without deleting applications.
@@ -166,7 +168,7 @@ Per the owner-approved [Design Review](../product/design-review.md) (#40), the i
 
 ## 11. MVP acceptance criteria
 
-The InternRadar MVP is complete when all of the following are verified end to end (coordinating #31, #32, #58, #60, #63, #78, #79):
+The InternRadar MVP is complete when all of the following are verified end to end (coordinating #31, #32, #58, #63, #78, #79):
 
 ### Candidate journey
 - [ ] A public visitor can browse and search approved, non-expired vacancies using basic filters (`q`, `country`, `city`, `work_format`, `opportunity_type`, `experience_required`) and view vacancy details without signing in.
@@ -182,14 +184,13 @@ The InternRadar MVP is complete when all of the following are verified end to en
 - [ ] An administrator can approve or reject employer verifications and pending vacancies with an immutable audit trail, and view read-only dashboard summaries without accessing private candidate CVs or profile details.
 
 ### Hybrid vacancy supply and platform integrity
-- [ ] Permitted ATS vacancy ingestion (#60) fetches, filters, deduplicates, and surfaces attributed entry-level IT listings with source links, handling source failures gracefully; **no claim of employer application delivery for imported vacancies is made until the R1 delivery path is selected and verified**.
 - [x] The OpenAPI contract (`config/api_schema.py` / `openapi.yaml`) matches implemented Django behavior across all routed API endpoints, including profile `PATCH`, `on_site` work format, matching, favorites, notifications, employer, and admin routes (#79, #58).
 - [ ] Backend test suite passes on PostgreSQL + Redis, migrations, OpenAPI drift, and frontend generated-type checks pass, and desktop/mobile browser E2E and accessibility checks pass against the in-repo `frontend/` bundle (#58, #63 — verified in CI; issue #58/#63 closure coordinated with team review).
 
 ## 12. Product boundaries, assumptions, and evolution log
 
-- **Boundaries:** InternRadar focuses exclusively on entry-level IT opportunities and is not a general-purpose job board or social network. Monetization, third-party developer APIs, real-time chat, company reviews, advanced filter UI, and external Google/Outlook calendar synchronization are **Post-MVP (Deferred)**.
+- **Boundaries:** InternRadar focuses exclusively on entry-level IT opportunities and is not a general-purpose job board or social network. Direct ATS ingestion, monetization, third-party developer APIs, real-time chat, company reviews, advanced filter UI, and external Google/Outlook calendar synchronization are **Post-MVP (Deferred)**. On-demand Jooble external discovery remains a separate MVP capability.
 - **Historical reconciliation (#40):**
   - Initial `_docs/plan.md` placed ATS aggregation in later releases, AI CV analysis/improvement in later releases, and Google/Outlook calendar sync in the MVP.
-  - Owner-approved CEO Review ([`docs/product/ceo-review.md`](../product/ceo-review.md)) retained **ATS aggregation** (#60) and **AI-assisted CV & vacancy analysis** (#78) in the MVP alongside basic filters and internal interview scheduling, while deferring **advanced filter UI** (#38) and **Google/Outlook calendar synchronization** to post-MVP.
+  - Owner-approved CEO Review ([`docs/product/ceo-review.md`](../product/ceo-review.md)) originally retained **ATS aggregation** (#60) and **AI-assisted CV & vacancy analysis** (#78) in the MVP alongside basic filters and internal interview scheduling, while deferring **advanced filter UI** (#38) and **Google/Outlook calendar synchronization** to post-MVP. The later Product-owner decision in #60 (17 Dec 2026) moved **direct ATS integration** to Post-MVP; it did not remove the historical CEO Review decision or change the separate MVP Jooble discovery channel.
   - Existing backend implementations for advanced vacancy query filters and Google/Microsoft calendar OAuth/sync (#24, #25) are preserved as historical work in the codebase and are not deleted by this scope reconciliation.
