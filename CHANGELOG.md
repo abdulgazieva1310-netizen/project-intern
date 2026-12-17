@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### In review
 - **Pilot Funnel & Feedback (#50, draft PR #114):** Pilot onboarding and feedback workflow — *@dooloe*. Moves to a release once merged.
 
+### Product evidence
+- **User feedback survey (#50):** 16 external respondents on 2026-12-17 (team member excluded): 8 found a relevant vacancy, 6 partly; ease 4.81/5; NPS +100 in a small friendly sample; top gap is vacancy supply. See `docs/product/user-feedback.md` — *@sabinasuleimenn-ss*.
+
 ### Feedback cycles (#50)
 - **Cycle 1:** feedback from 7 students via Google Form, 2026-12-15: "Verification emails didn't come through after signing up, so I wasn't sure if registration finished" → issue #126 / #235 → shipped in PR #228, #236, #242
 - **Cycle 2:** feedback from 9 students via Google Form on 2026-12-15: "Would love a quick filter for remote internships and clearer mixing with Jooble listings in Kazakhstan" → issue #192 / #210 / #226 → shipped in PR #193, #212, #229, #230
