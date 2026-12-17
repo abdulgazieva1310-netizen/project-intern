@@ -9,7 +9,7 @@ from urllib.parse import quote, urlsplit
 from urllib.request import Request
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
 from opentelemetry.instrumentation.utils import suppress_http_instrumentation
 
 from domain.ats import _open
@@ -42,6 +42,7 @@ CITY_ALIASES = {
 }
 KZ_LOCATIONS = COUNTRIES | CITY_ALIASES.keys()
 URL_PATH = re.compile(r"/jdp/-?[0-9]+/?")
+cache = caches["jooble"]
 DAILY_ATTEMPT_LIMIT = 90
 
 

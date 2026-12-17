@@ -47,8 +47,8 @@ jobs:
                 || { echo "dev must enable JOOBLE_SEARCH_ENABLED=1 under config"; exit 1; }
             fi
             if [ "$env" = prod ]; then
-              printf '%s\n' "$out" | grep -qx '  JOOBLE_SEARCH_ENABLED: "0"' \
-                || { echo "prod must keep JOOBLE_SEARCH_ENABLED=0 until sign-off"; exit 1; }
+              printf '%s\n' "$out" | grep -qx '  JOOBLE_SEARCH_ENABLED: "1"' \
+                || { echo "prod must keep JOOBLE_SEARCH_ENABLED=1 after sign-off"; exit 1; }
             fi
             if printf '%s\n' "$out" | grep -Eq 'JOOBLE_API_KEY|REDIS_CACHE_URL'; then
               echo "$env: secrets must not be rendered into manifests"; exit 1
