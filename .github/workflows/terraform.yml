@@ -223,11 +223,16 @@ jobs:
           JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
         run: |
           set -euo pipefail
+          umask 077
           # Sync optional JOOBLE_API_KEY into dev/internradar-secrets without printing values or touching prod (#215).
           if [ -n "$JOOBLE_API_KEY" ]; then
+            patch_file="$(mktemp)"
+            trap 'rm -f "$patch_file"' EXIT
             printf '%s' "$JOOBLE_API_KEY" \
-              | jq -nR '{stringData:{JOOBLE_API_KEY:inputs}}' \
-              | kubectl -n dev patch secret internradar-secrets --type merge --patch - >/dev/null
+              | jq -nR '{stringData:{JOOBLE_API_KEY:inputs}}' > "$patch_file"
+            kubectl -n dev patch secret internradar-secrets --type merge --patch-file "$patch_file" >/dev/null
+            rm -f "$patch_file"
+            trap - EXIT
             echo "Synced JOOBLE_API_KEY into dev/internradar-secrets (value redacted)."
           fi
           helm upgrade --install internradar-dev infra/helm/internradar -n dev \
