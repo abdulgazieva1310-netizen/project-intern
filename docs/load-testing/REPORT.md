@@ -75,6 +75,33 @@ What it says:
   node or bigger nodes. That costs about 27,800 KZT a month per extra 2-vCPU/8 GB node
   (`docs/infra/finops.md`).
 
+## Live hybrid run with a real browser, 17 Dec 2026 (#122)
+
+[Run 50056671237](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50056671237)
+(`load` action, `load_mode=hybrid`): k6 protocol personas plus headless Chromium
+(`k6/browser`) against `https://dev.internradar.kz`, one API pod, from a GitHub runner in the US
+(about 230 ms to Kazakhstan, which is inside every TTFB below). 5 minutes per tier. The seeded
+load-test data was removed at the end, so dev holds only its own vacancies again.
+
+| Tier | HTTP requests | Errors | p50 / p95 (protocol) | LCP p75 | FCP p75 | CLS p75 | INP p75 | TTFB p75 |
+|---|---|---|---|---|---|---|---|---|
+| 1K | 514 | 0% | 247 / 328 ms | 2.20 s | 1.95 s | 0.136 | 24 ms | 917 ms |
+| 5K | 2,493 | 0% | 250 / 366 ms | 2.18 s | 1.95 s | 0.137 | 24 ms | 902 ms |
+| 10K | 5,042 | 0% | 270 / 1,420 ms | 2.25 s | 2.01 s | 0.148 | 24 ms | 915 ms |
+
+What it says:
+
+- **LCP stays under the 2.5 s "good" line at every tier**, and it barely moves with load
+  (2.18-2.25 s): the browser waits on the network, not on the server.
+- **INP 24 ms** is far below the 200 ms limit.
+- **FCP p75 ≈ 1.95 s** misses the 1.8 s target by about 150 ms, and most of that is the
+  ~0.9 s TTFB from the US runner. From Almaty the TTFB is roughly 230 ms shorter.
+- **CLS p75 0.14** is above 0.1. Something on the search page shifts after the first paint
+  (most likely the results list or the Jooble block arriving after the skeleton). Reserving
+  their height is the fix (Full-Stack follow-up).
+- At 10K the protocol p95 rises to 1.4 s while errors stay at 0%. That matches the earlier
+  live run: one dev pod with one CPU is near its limit there. Prod runs 3 API pods.
+
 ## Results after the fixes
 
 | Tier | Concurrent users (Little) | Max VUs (protocol + browser) | Target RPS | Achieved RPS | p50 ms | p95 ms | p99 ms | Errors % | LCP / FCP | DB connections: max open / new | Busy CPU cores (whole box) | Replicas (local / planned HPA) | Cost estimate / month |
@@ -187,7 +214,7 @@ a free gunicorn worker, which is why k6's p95 in the tables is much higher once 
 
 ## Still to do
 
-- Rerun all 7 tiers (`1K`–`100K`) on the live cluster (`https://internradar.kz`) in hybrid mode (`MODE=hybrid load-testing/run-tiers.sh` or `protocol.js` + `npm --prefix e2e run load:browser`) under **#122**; fill `LCP / FCP` for every tier and record HPA replicas, Grafana screenshots, and managed-database CPU.
+- Live LCP/FCP are measured for 1K-10K (above). 25K-100K on the live cluster need more than one dev pod (more nodes), so they stay measured locally only.
 - Investigate and fix the authenticated landing-page CLS (`0.5813` in Playwright / `0.5935` in `k6/browser` v2.4.0) and monitor guest cold-load FCP (`1121 ms` p75 under 2 concurrent cold local contexts) under real cluster latency before locking final cluster thresholds.
 - Next candidate bottleneck: `COUNT(*)` for the feed's total (about 13 ms on 20,000
   vacancies, the largest remaining query). Cache the count for 30 s or switch the feed to

@@ -224,7 +224,7 @@ th { color: #666; font-weight: 600; font-size: 14px; text-transform: uppercase; 
         <tr><td>100K</td><td>31,624 ms</td><td>11,737 ms*</td></tr>
       </table>
       <p style="font-size:16px; margin-top:14px">* above 50K one pod saturates: that is where the HPA adds pods (5 at 100K).</p>
-      <p style="font-size:15px; margin-top:10px"><b>Live, 17 Dec</b> (dev.internradar.kz, 1 pod, 1 CPU, runner in the US +230 ms): 0% errors through 5K, p95 1.6 s; the pod tops out near 10 good RPS, so 100K needs ~25 pods, more nodes.</p>
+      <p style="font-size:15px; margin-top:10px"><b>Live, 17 Dec</b> (dev.internradar.kz, 1 pod, 1 CPU, runner in the US +230 ms): 0% errors through 5K, p95 1.6 s; the pod tops out near 10 good RPS, so 100K needs ~25 pods, more nodes. Real Chromium: LCP p75 2.2 s, INP 24 ms, 0% errors to 10K.</p>
     </div>
   </div>
   <div class="foot"><span>docs/load-testing/REPORT.md · load-testing/k6</span><span>8</span></div>
