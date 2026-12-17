@@ -225,14 +225,20 @@ jobs:
           actual="$(kubectl -n dev get deployment internradar-dev-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
           [[ "$actual" == *":sha-$TARGET_SHA" ]] || { echo "Web deployment image mismatch: $actual" >&2; exit 1; }
           page="$(curl -fsS https://dev.internradar.kz/)"
-          bundle_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
-          [ -n "$bundle_path" ] || { echo "Could not find the dev JavaScript bundle." >&2; exit 1; }
-          curl -fsS "https://dev.internradar.kz$bundle_path" | grep -Fq 'Remote internships' || {
+          entry_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
+          [ -n "$entry_path" ] || { echo "Could not find the dev JavaScript entry bundle." >&2; exit 1; }
+          entry_bundle="$RUNNER_TEMP/dev-entry.js"
+          curl -fsS "https://dev.internradar.kz$entry_path" -o "$entry_bundle"
+          # Vite lazy-loads the vacancy search page into its own hashed chunk;
+          # the entry bundle references the chunk but does not contain its text.
+          vacancy_chunk="$(grep -oE 'VacancySearchPage-[A-Za-z0-9_-]+\.js' "$entry_bundle" | head -1)"
+          [ -n "$vacancy_chunk" ] || { echo "Could not find the lazy-loaded vacancy search bundle." >&2; exit 1; }
+          curl -fsS "https://dev.internradar.kz/assets/$vacancy_chunk" | grep -Fq 'Remote internships' || {
             echo "The deployed bundle does not contain the Remote internships button text." >&2; exit 1;
           }
           {
             echo "Dev release internradar-dev is running image tag \`sha-$TARGET_SHA\`."
-            echo "Verified Remote internships in https://dev.internradar.kz$bundle_path."
+            echo "Verified Remote internships in https://dev.internradar.kz/assets/$vacancy_chunk."
             echo "Only namespace \`dev\` / release \`internradar-dev\` was upgraded."
           } >> "$GITHUB_STEP_SUMMARY"
 
