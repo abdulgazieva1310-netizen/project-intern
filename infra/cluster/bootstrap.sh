@@ -20,15 +20,23 @@ need kubectl; need helm; need openssl
 [ -f .secrets.env ] || { echo "copy secrets.env.example to .secrets.env and fill it" >&2; exit 1; }
 set -a; . ./.secrets.env; set +a
 
-for required_secret in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_WEBHOOK_TOKEN ONCALL_GITHUB_TOKEN; do
-  [ -n "${!required_secret:-}" ] || { echo "set $required_secret in .secrets.env before bootstrap" >&2; exit 1; }
-done
-[ "${#ONCALL_WEBHOOK_TOKEN}" -ge 32 ] || { echo "ONCALL_WEBHOOK_TOKEN must contain at least 32 characters" >&2; exit 1; }
-
 rand() { openssl rand -hex 24; }
 # Keep an existing value so re-runs do not rotate passwords under running pods.
 existing() { kubectl -n "$1" get secret "$2" -o "jsonpath={.data.$3}" 2>/dev/null | base64 -d || true; }
 keep_or_new() { local v; v="$(existing "$1" "$2" "$3")"; echo "${v:-$(rand)}"; }
+
+# Keys for the AI on-call responder (#128). An empty value keeps what the
+# cluster already has, so a re-run never wipes a key (#206). The webhook token
+# is ours to make. Whatever is still missing turns the responder off for this
+# deploy (the workflow reads it from the Secret) instead of failing everything.
+for k in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_GITHUB_TOKEN; do
+  [ -n "${!k:-}" ] || printf -v "$k" '%s' "$(existing prod internradar-secrets "$k")"
+done
+[ -n "${ONCALL_WEBHOOK_TOKEN:-}" ] || ONCALL_WEBHOOK_TOKEN="$(keep_or_new prod internradar-secrets ONCALL_WEBHOOK_TOKEN)"
+[ "${#ONCALL_WEBHOOK_TOKEN}" -ge 32 ] || { echo "ONCALL_WEBHOOK_TOKEN must contain at least 32 characters" >&2; exit 1; }
+for k in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_GITHUB_TOKEN; do
+  [ -n "${!k:-}" ] || echo "WARNING: $k is not set: AI matching falls back to rules, Telegram alerts and the on-call responder stay off" >&2
+done
 
 echo "== Traefik"
 helm repo add traefik https://traefik.github.io/charts > /dev/null
@@ -100,6 +108,8 @@ for env in dev prod; do
     --from-literal=BACKUP_S3_ACCESS_KEY_ID="$S3_ACCESS_KEY_ID" \
     --from-literal=BACKUP_S3_SECRET_ACCESS_KEY="$S3_SECRET_ACCESS_KEY" \
     --from-literal=OPENAI_API_KEY="${OPENAI_API_KEY:-}" \
+    --from-literal=TELEGRAM_BOT_TOKEN="${TELEGRAM_BOT_TOKEN:-}" \
+    --from-literal=TELEGRAM_CHAT_ID="${TELEGRAM_CHAT_ID:-}" \
     --from-literal=ONCALL_WEBHOOK_TOKEN="${ONCALL_WEBHOOK_TOKEN:-}" \
     --from-literal=ONCALL_GITHUB_TOKEN="${ONCALL_GITHUB_TOKEN:-}" \
     --from-literal=RESEND_API_KEY="${RESEND_API_KEY:-}" \
