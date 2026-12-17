@@ -109,9 +109,26 @@ Grafana's alert states were polled through a port-forward. Times are UTC.
   never failed, and Redis came back in 9 s from its StatefulSet volume.
 - Both blips were short, so the error-rate and latency rules went Pending and returned to
   Normal without paging. That is the intended behaviour: a 10-second blip should not wake anyone.
-- Not done yet: the Telegram screenshot (the cluster has no `TELEGRAM_BOT_TOKEN` yet; Grafana
-  routes to the same contact point once the secret is set and `bootstrap` runs) and the on-call
-  packet (needs `OPENAI_API_KEY` and `ONCALL_GITHUB_TOKEN`).
+- The on-call packet still needs `OPENAI_API_KEY` and `ONCALL_GITHUB_TOKEN`; it is tracked with
+  the responder drill below (#128).
+
+### Telegram delivery check, 17 Dec 2026
+
+After `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` were set and bootstrap 78 deployed them, the
+`alert-test` action of the Terraform workflow
+([run 50071488189](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50071488189))
+sent a test alert through Grafana's provisioned `team-telegram` contact point (Grafana's
+receiver test API, with the stored bot token). Grafana answered `ok` at 14:07:57 UTC and the
+message was on the phone at 19:08 Almaty (14:08 UTC), within a minute:
+
+![Telegram: test alert from Grafana](img/telegram-alert-test.png)
+
+What this proves and what it does not: it is the same contact point and notification template
+that the real alert rules route to, so the phone path works end to end. It is not a fresh
+outage on prod: the time from failure to *Alerting* is the 82 s (API down) and 75 s (AI
+degraded) measured in the 14 Dec drill above, and the 12:10 blips here never reached Alerting.
+So "failure to phone" is about 82 s + under 1 min of delivery, under the 2-minute target, but
+it was not measured as one live run.
 
 Backups on the same day ([run 50048642725](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50048642725)):
 dev 877 KiB and prod 116 KiB `pg_dump` files plus their manifests uploaded to
