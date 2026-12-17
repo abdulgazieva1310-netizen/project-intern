@@ -1,5 +1,5 @@
 # dev: namespace "dev". dev.internradar.kz (app) and api.dev.internradar.kz.
-# Small and cheap; deployed automatically.
+# Small and cheap; deploy manually with the workflow's deploy-dev action.
 environment: dev
 apiHost: api.dev.internradar.kz
 webHosts: [dev.internradar.kz]

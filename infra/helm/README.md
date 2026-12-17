@@ -43,6 +43,24 @@ kubectl get deploy,hpa,pdb,pods -n prod
 
 CI runs the first two on every PR (`.github/workflows/helm.yml`).
 
+## Dev-only immutable deployment
+
+To deploy a commit to dev without changing prod, run the **Terraform (Yandex
+Cloud KZ)** workflow on the `main` branch and select `deploy-dev`. Set
+`image_sha` to the short or full commit SHA (for example, `c760cb0`). The
+workflow verifies that the commit is on `main` and that both `api` and `web`
+GHCR images tagged `sha-<full-commit-sha>` exist, then upgrades only the
+`internradar-dev` release in namespace `dev`. It waits for the web rollout and
+checks that the live dev bundle contains the requested Remote internships
+button. The `bootstrap` action has a separate purpose and deploys both dev and
+prod; do not select it for a dev-only release.
+
+Equivalent CLI trigger:
+
+```sh
+gh workflow run terraform.yml --ref main -f action=deploy-dev -f image_sha=c760cb0
+```
+
 ## Read-only on-call responder (#128)
 
 `values-prod.yaml` enables a small ClusterIP responder service. Before rollout,

@@ -1,8 +1,9 @@
 name: Terraform (Yandex Cloud KZ)
 
 # Infrastructure as code for #67: fmt and validate on every PR, plan when the
-# cloud key is configured, apply and cluster bootstrap only by hand (Actions ->
-# Terraform -> Run workflow). Nothing is created by clicking in the console.
+# cloud key is configured, apply, bootstrap and the isolated dev deploy only by
+# hand (Actions -> Terraform -> Run workflow). Nothing is created by clicking
+# in the console.
 #
 # Cloud login (#124), first match wins:
 #   - repository variable (or secret) YC_SA_ID: keyless. The GitHub OIDC token is traded
@@ -19,10 +20,14 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
+        description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, status, backup, load]
+        options: [plan, apply, bootstrap, deploy-dev, status, backup, load]
         default: plan
+      image_sha:
+        description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
+        type: string
+        default: ""
       tiers:
         description: "load only: tiers to run, e.g. 1k 5k 10k 25k 50k 75k 100k"
         default: "1k 5k 10k 25k 50k 75k 100k"
@@ -35,6 +40,7 @@ on:
 permissions:
   contents: read
   id-token: write   # GitHub OIDC token for the keyless cloud login (#124)
+  packages: read    # Verify the immutable GHCR API and web images before deployment
 
 concurrency:
   group: terraform
@@ -53,6 +59,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.17.3
@@ -156,7 +164,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","status","backup","load"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -173,6 +181,60 @@ jobs:
           ssh "${ssh_opts[@]}" -f -N -L 16443:127.0.0.1:6443 "$target"
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
           KUBECONFIG="$RUNNER_TEMP/kubeconfig" kubectl wait --for=condition=Ready node --all --timeout=300s
+
+      - name: Validate dev deployment target
+        id: deploy_target
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy-dev'
+        env:
+          IMAGE_SHA_INPUT: ${{ github.event.inputs.image_sha }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "Run deploy-dev from the main branch only." >&2; exit 1; }
+          [[ "$IMAGE_SHA_INPUT" =~ ^[0-9a-fA-F]{7,40}$ ]] || { echo "image_sha must be a 7-40 character hexadecimal commit SHA." >&2; exit 1; }
+          git fetch --no-tags origin main
+          target_sha="$(git rev-parse --verify "$IMAGE_SHA_INPUT^{commit}")"
+          git merge-base --is-ancestor "$target_sha" origin/main || { echo "Requested commit is not on origin/main." >&2; exit 1; }
+          echo "sha=$target_sha" >> "$GITHUB_OUTPUT"
+          echo "Deploying dev only from commit $target_sha" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Login to GHCR and verify immutable images
+        if: steps.deploy_target.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ steps.deploy_target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in api web; do
+            docker manifest inspect "ghcr.io/${GITHUB_REPOSITORY,,}/$image:sha-$TARGET_SHA" >/dev/null
+            echo "Verified ghcr.io/${GITHUB_REPOSITORY,,}/$image:sha-$TARGET_SHA"
+          done
+
+      - name: Upgrade only the dev Helm release
+        if: steps.deploy_target.outputs.sha != ''
+        env:
+          TARGET_SHA: ${{ steps.deploy_target.outputs.sha }}
+        run: |
+          set -euo pipefail
+          helm upgrade --install internradar-dev infra/helm/internradar -n dev \
+            -f infra/helm/internradar/values-dev.yaml \
+            --set-string "image.tag=sha-$TARGET_SHA" \
+            --set-string "web.image.tag=sha-$TARGET_SHA" \
+            --atomic --wait --timeout 15m
+          kubectl -n dev rollout status deployment/internradar-dev-web --timeout=5m
+          actual="$(kubectl -n dev get deployment internradar-dev-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          [[ "$actual" == *":sha-$TARGET_SHA" ]] || { echo "Web deployment image mismatch: $actual" >&2; exit 1; }
+          page="$(curl -fsS https://dev.internradar.kz/)"
+          bundle_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
+          [ -n "$bundle_path" ] || { echo "Could not find the dev JavaScript bundle." >&2; exit 1; }
+          curl -fsS "https://dev.internradar.kz$bundle_path" | grep -Fq 'Remote internships' || {
+            echo "The deployed bundle does not contain the Remote internships button text." >&2; exit 1;
+          }
+          {
+            echo "Dev release internradar-dev is running image tag \`sha-$TARGET_SHA\`."
+            echo "Verified Remote internships in https://dev.internradar.kz$bundle_path."
+            echo "Only namespace \`dev\` / release \`internradar-dev\` was upgraded."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Cluster bootstrap and first deploy
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'bootstrap'
