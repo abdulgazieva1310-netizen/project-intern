@@ -277,11 +277,20 @@ jobs:
           } > ../cluster/.secrets.env
           cd ../..
           infra/cluster/bootstrap.sh
+          # The on-call responder needs all of its keys (#128); without them prod
+          # is deployed with it off rather than not at all (#206).
+          oncall=()
+          for k in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_GITHUB_TOKEN; do
+            if [ -z "$(kubectl -n prod get secret internradar-secrets -o "jsonpath={.data.$k}")" ]; then
+              echo "::warning::$k is not set: on-call responder disabled in prod"; oncall=(--set oncallResponder.enabled=false)
+            fi
+          done
           for env in dev prod; do
+            extra=(); [ "$env" = prod ] && extra=("${oncall[@]}")
             helm upgrade --install "internradar-$env" infra/helm/internradar -n "$env" \
               -f "infra/helm/internradar/values-$env.yaml" \
               --set-string "image.tag=sha-$GITHUB_SHA" --set-string "web.image.tag=sha-$GITHUB_SHA" \
-              --wait --timeout 15m
+              "${extra[@]}" --wait --timeout 15m
           done
           kubectl get pods,ingress,certificate -A
 
