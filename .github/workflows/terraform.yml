@@ -24,7 +24,7 @@ on:
       action:
         description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, deploy-dev, status, backup, load]
+        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday]
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
@@ -170,7 +170,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -327,6 +327,9 @@ jobs:
         env:
           TIERS: ${{ github.event.inputs.tiers }}
           MODE: ${{ github.event.inputs.load_mode }}
+          # Ubuntu runners block Chromium's user-namespace sandbox ("aborted (core
+          # dumped)" on 17 Dec); the browsers only visit our own site.
+          K6_BROWSER_ARGS: no-sandbox
         run: |
           set -euo pipefail
           ns=dev; api="deploy/internradar-dev-api"; mw="internradar-dev-rate-limit"
@@ -373,6 +376,63 @@ jobs:
             done
           } | tee -a "$GITHUB_STEP_SUMMARY"
           for f in load-results/*.json; do echo "== $f"; jq -c '.metrics | with_entries(select(.key|test("http_req_duration|http_req_failed|http_reqs|browser_web_vital|iterations|checks")))' "$f"; done
+
+      # Game day on the live cluster (#123): break one thing at a time in prod and
+      # record what a user sees (a probe every second from the internet) and what
+      # Grafana's alert rules do. Read the timeline in the job summary.
+      - name: Game day on prod
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'gameday'
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          pw="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d)"
+          echo "::add-mask::$pw"
+          kubectl -n observability port-forward svc/lgtm 13000:3000 19090:9090 > /dev/null 2>&1 &
+          sleep 5
+          ts() { date -u +%H:%M:%S; }
+          probe() {  # one line a second: time, health code+ms, search code+ms
+            while true; do
+              h="$(curl -s -o /dev/null -m 5 -w '%{http_code} %{time_total}' https://internradar.kz/api/health/ || echo '000 5')"
+              v="$(curl -s -o /dev/null -m 5 -w '%{http_code} %{time_total}' 'https://internradar.kz/api/vacancies/?search=python' || echo '000 5')"
+              echo "$(ts) $h $v"; sleep 1
+            done
+          }
+          alerts() {  # firing/pending Grafana alerts every 5 s
+            while true; do
+              curl -s -u "admin:$pw" http://127.0.0.1:13000/api/prometheus/grafana/api/v1/alerts \
+                | jq -r --arg t "$(ts)" '.data.alerts[]? | "\($t) \(.state) \(.labels.alertname)"'
+              sleep 5
+            done
+          }
+          probe > probe.txt & p1=$!
+          alerts > alerts.txt & p2=$!
+          trap 'kill $p1 $p2 2>/dev/null || true' EXIT
+          echo "== labels the API-down rule can use"
+          curl -s 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=count by (job, deployment_environment, service_name) (process_memory_usage_bytes)' | jq -c '.data.result[] | .metric'
+          mark() { echo "$(ts) >>> $*" | tee -a events.txt; }
+          mark "baseline 60 s"; sleep 60
+          # Scenario 1: lose one of the prod API pods (HPA keeps 2-3, PDB keeps >= 1).
+          pod="$(kubectl -n prod get pods -l app.kubernetes.io/component=api -o jsonpath='{.items[0].metadata.name}')"
+          mark "scenario 1: delete prod api pod $pod"
+          kubectl -n prod delete pod "$pod" --wait=false
+          kubectl -n prod rollout status deploy/internradar-prod-api --timeout=10m
+          mark "scenario 1: api deployment back to full strength"; sleep 60
+          # Scenario 2: Redis (cache, Celery broker) goes away and comes back.
+          mark "scenario 2: delete redis-0"
+          kubectl -n data delete pod redis-0 --wait=false
+          sleep 5
+          kubectl -n data rollout status statefulset/redis --timeout=10m
+          mark "scenario 2: redis ready"; sleep 90
+          mark "end"
+          kill $p1 $p2 || true
+          {
+            echo "### Game day on prod ($(date -u +%F))"
+            echo '```'; cat events.txt; echo '```'
+            echo "Probe: $(wc -l < probe.txt) seconds; health non-200: $(awk '$2!=200' probe.txt | wc -l); search non-200: $(awk '$4!=200' probe.txt | wc -l); slowest health $(sort -k3 -rn probe.txt | head -1 | awk '{print $3}') s; slowest search $(sort -k5 -rn probe.txt | head -1 | awk '{print $5}') s"
+            echo; echo "Alerts seen (pending/firing):"; echo '```'; awk '!seen[$2" "$3]++' alerts.txt | head -40; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "== probe, only seconds that were not 200/200"; awk '$2!=200 || $4!=200' probe.txt | head -100
+          echo "== full alert log"; cat alerts.txt | head -200
 
       - name: Cluster state
         if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
