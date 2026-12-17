@@ -21,8 +21,8 @@ Kazakhstan instead: `.kz` rules require servers in Kazakhstan, and a starter gra
 | Boot disk 40 GB network-ssd, Object Storage (CVs, dumps, Terraform state) | size-capped buckets: 5 + 5 + 10 GiB | not on the pages above | check in the console bill |
 | **Compute + IP** | | **38.06** | **about 27,800** |
 
-One node runs dev, prod, Postgres, Redis and Grafana, which is why it costs about half the
-DigitalOcean plan above ($95): no managed control plane, database or cache. The price is a
+One node runs dev, prod, Postgres, Redis and Grafana, which is why it costs less than the
+DigitalOcean plan below ($95): no managed control plane, database or cache. The price is a
 single point of failure (see `presentation/infra-info.md`, "Honest limits"). Load tests cost
 nothing extra: they run from a GitHub runner against the same node (`terraform.yml`, action
 `load`).
