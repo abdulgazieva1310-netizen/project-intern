@@ -201,9 +201,7 @@ export async function registerVerifyAndSignInViaUi(
   const parsed = new URL(verificationUrl);
   await page.goto(`${parsed.pathname}${parsed.search}`);
   await expect(page.getByRole("heading", { level: 1, name: /verify your email/i })).toBeVisible();
-  await expect(page.getByLabel(/one-time verification token/i)).not.toHaveValue("");
-
-  await page.getByRole("button", { name: "Confirm email" }).click();
+  // The link confirms the e-mail without a button press (#266).
   await expect(page.getByText(/email verified/i)).toBeVisible();
 
   await signInViaUi(page, options.email, options.password);

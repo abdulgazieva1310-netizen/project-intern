@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { BrandLogo } from "../components/BrandLogo.tsx";
@@ -403,13 +403,12 @@ export function VerifyEmailPage() {
     }
   };
 
-  const handleConfirm = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const confirmToken = async (value: string) => {
     setBusy(true);
     setError(null);
     setStatusMessage(null);
     try {
-      const response = await verifyEmail(token.trim());
+      const response = await verifyEmail(value.trim());
       setStatusMessage(response.detail);
       setToken("");
       clearTokenFromUrl();
@@ -420,6 +419,22 @@ export function VerifyEmailPage() {
       setBusy(false);
     }
   };
+
+  const handleConfirm = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void confirmToken(token);
+  };
+
+  // A link from the verification e-mail carries the token: confirm it right away
+  // instead of asking the user to press a button next to a token field (#266).
+  const autoConfirmed = useRef(false);
+  useEffect(() => {
+    const linkToken = searchParams.get("token");
+    if (autoConfirmed.current || !linkToken) return;
+    autoConfirmed.current = true;
+    void confirmToken(linkToken);
+    // Runs once, for the token the page was opened with.
+  }, []);
 
   const handleResend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
