@@ -6,6 +6,21 @@ Each alert links here by anchor. The game day (`chaos-game-day.md`) tested the f
 Top failure modes covered: API down, 5xx errors, slow API, AI provider down, Redis down,
 database connections exhausted.
 
+## jooble-discovery
+
+**Symptom:** Jooble discovery is unavailable, returns HTTP 503, or Redis-backed quota/pause state is not working.
+
+1. Use presence-only checks; never print secret values:
+   `kubectl -n prod get secret internradar-secrets -o jsonpath='{.data.JOOBLE_API_KEY}' | wc -c`
+   and verify the equivalent key presence check for `REDIS_CACHE_URL`.
+2. Confirm PROD Redis connectivity from the API pod with a Django cache set/get ping.
+   If Redis is unavailable or cache failover is not shared across API replicas, keep Jooble disabled or leave the feature flag off.
+3. The Jooble feature is discovery-only. Check the API for Jooble metadata and external `kz.jooble.org/jdp/...` links only; it must create no vacancy, application, CV, or AI records.
+4. Disable immediately after a quota/provider incident:
+   `helm upgrade --install internradar-prod infra/helm/internradar -n prod -f infra/helm/internradar/values-prod.yaml --set config.JOOBLE_SEARCH_ENABLED=0 --atomic --wait --timeout 15m`
+   Confirm the PROD ConfigMap has `JOOBLE_SEARCH_ENABLED=0`, `/api/vacancies/jooble/` returns 404, and `/api/vacancies/` still works.
+5. Re-enable only after approval and a green PR/CI: restore the PROD flag to `"1"`, verify the PROD Secret and Redis in namespace `prod`, restart the PROD API if a Secret changed, and verify rollout.
+
 ## high-5xx-rate
 
 **Alert:** API 5xx error rate above 5% for 1 minute.
