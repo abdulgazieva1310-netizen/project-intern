@@ -52,7 +52,7 @@ class RunState:
     max_qa_retries: int
     max_tokens: int
     max_usd: float
-    max_node_tokens: int = 50_000
+    max_node_tokens: int = 150_000
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_usd: float = 0.0

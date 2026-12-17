@@ -156,7 +156,7 @@ class TelegramIntakeBot:
             "--base-ref", os.environ.get("ORCHESTRATOR_BASE_REF", "origin/main"),
             "--max-qa-retries", os.environ.get("ORCHESTRATOR_MAX_QA_RETRIES", "3"),
             "--max-tokens", os.environ.get("ORCHESTRATOR_MAX_TOKENS", "100000"),
-            "--max-node-tokens", os.environ.get("ORCHESTRATOR_MAX_NODE_TOKENS", "50000"),
+            "--max-node-tokens", os.environ.get("ORCHESTRATOR_MAX_NODE_TOKENS", "150000"),
             "--max-usd", os.environ.get("ORCHESTRATOR_MAX_USD", "5"),
         ])
         try:
