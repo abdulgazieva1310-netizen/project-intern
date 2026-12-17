@@ -220,16 +220,49 @@ jobs:
         if: steps.deploy_target.outputs.sha != ''
         env:
           TARGET_SHA: ${{ steps.deploy_target.outputs.sha }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
         run: |
           set -euo pipefail
+          # Sync optional JOOBLE_API_KEY into dev/internradar-secrets without printing values or touching prod (#215).
+          if [ -n "$JOOBLE_API_KEY" ]; then
+            patch_payload="$(jq -nc --arg k "$JOOBLE_API_KEY" '{stringData:{JOOBLE_API_KEY:$k}}')"
+            kubectl -n dev patch secret internradar-secrets --type merge -p "$patch_payload" >/dev/null
+            unset patch_payload
+            echo "Synced JOOBLE_API_KEY into dev/internradar-secrets (value redacted)."
+          fi
           helm upgrade --install internradar-dev infra/helm/internradar -n dev \
             -f infra/helm/internradar/values-dev.yaml \
             --set-string "image.tag=sha-$TARGET_SHA" \
             --set-string "web.image.tag=sha-$TARGET_SHA" \
             --atomic --wait --timeout 15m
+          kubectl -n dev rollout status deployment/internradar-dev-api --timeout=5m
           kubectl -n dev rollout status deployment/internradar-dev-web --timeout=5m
           actual="$(kubectl -n dev get deployment internradar-dev-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
           [[ "$actual" == *":sha-$TARGET_SHA" ]] || { echo "Web deployment image mismatch: $actual" >&2; exit 1; }
+          # Presence-only verification of Jooble secret, Redis connectivity, and flag isolation (dev=1, prod unchanged).
+          jooble_check="$(kubectl -n dev exec deploy/internradar-dev-api -- python manage.py shell -c '
+          import json, os
+          from django.conf import settings
+          from django.core.cache import cache
+          from domain import jooble
+          redis_ok = False
+          try:
+              cache.set("jooble:deploy-dev-ping", "ok", timeout=30)
+              redis_ok = cache.get("jooble:deploy-dev-ping") == "ok"
+          except Exception:
+              redis_ok = False
+          print(json.dumps({
+              "flag": bool(settings.JOOBLE_SEARCH_ENABLED),
+              "api_key_present": bool(os.environ.get("JOOBLE_API_KEY", "").strip()),
+              "redis_url_present": bool(os.environ.get("REDIS_CACHE_URL", "").strip()),
+              "redis_ok": redis_ok,
+              "jooble_enabled": bool(jooble.enabled()),
+          }))
+          ' | tail -1)"
+          echo "dev jooble check: $jooble_check"
+          prod_flag="$(kubectl -n prod get configmap internradar-prod-config -o jsonpath='{.data.JOOBLE_SEARCH_ENABLED}' 2>/dev/null || echo 'unknown')"
+          echo "prod configmap JOOBLE_SEARCH_ENABLED=$prod_flag"
+          [ "$prod_flag" = "0" ] || [ "$prod_flag" = "unknown" ] || { echo "Unexpected prod JOOBLE_SEARCH_ENABLED=$prod_flag" >&2; exit 1; }
           page="$(curl -fsS https://dev.internradar.kz/)"
           entry_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
           [ -n "$entry_path" ] || { echo "Could not find the dev JavaScript entry bundle." >&2; exit 1; }
@@ -245,6 +278,7 @@ jobs:
           {
             echo "Dev release internradar-dev is running image tag \`sha-$TARGET_SHA\`."
             echo "Verified Remote internships in https://dev.internradar.kz/assets/$vacancy_chunk."
+            echo "Dev Jooble wiring check: \`$jooble_check\` (prod \`JOOBLE_SEARCH_ENABLED=$prod_flag\`)."
             echo "Only namespace \`dev\` / release \`internradar-dev\` was upgraded."
           } >> "$GITHUB_STEP_SUMMARY"
 

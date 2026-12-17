@@ -42,6 +42,10 @@ jobs:
             out=$(helm template "internradar-$env" "$chart" -n "$env" -f "$chart/values-$env.yaml")
             [ "$(printf '%s\n' "$out" | grep -c '^  JOOBLE_SEARCH_ENABLED: ')" = 1 ] \
               || { echo "$env: JOOBLE_SEARCH_ENABLED missing or duplicated in ConfigMap"; exit 1; }
+            if [ "$env" = dev ]; then
+              printf '%s\n' "$out" | grep -qx '  JOOBLE_SEARCH_ENABLED: "1"' \
+                || { echo "dev must enable JOOBLE_SEARCH_ENABLED=1 under config"; exit 1; }
+            fi
             if [ "$env" = prod ]; then
               printf '%s\n' "$out" | grep -qx '  JOOBLE_SEARCH_ENABLED: "0"' \
                 || { echo "prod must keep JOOBLE_SEARCH_ENABLED=0 until sign-off"; exit 1; }
