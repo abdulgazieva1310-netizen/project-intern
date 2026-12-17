@@ -1,22 +1,22 @@
 # Agent FinOps
 
-Generated from `5 orchestrator/runs/*.json` record(s) at 2026-12-16 19:18 UTC.
+Generated from `6 orchestrator/runs/*.json` record(s) at 2026-12-17 07:38 UTC.
 
 ## Totals
 
 | Metric | Value |
 | --- | ---: |
-| Runs | 5 |
-| Input tokens | 735,535 |
-| Output tokens | 8,870 |
-| Total tokens | 744,405 |
+| Runs | 6 |
+| Input tokens | 1,019,515 |
+| Output tokens | 11,188 |
+| Total tokens | 1,030,703 |
 | QA retries | 0 |
 | Failed runs | 4 |
 | Failed node attempts | 4 |
-| Estimated API-equivalent total | $0.515283 |
+| Estimated API-equivalent total | $0.690066 |
 | Measured API cost total | $0.000000 |
 | Actual subscription charges reported | Not reported |
-| Average recorded amount per run (mixed basis) | $0.103057 |
+| Average recorded amount per run (mixed basis) | $0.115011 |
 | Merged features with linked run records | 1 |
 | Average cost per merged feature | $0.162798 |
 
@@ -25,6 +25,7 @@ Generated from `5 orchestrator/runs/*.json` record(s) at 2026-12-16 19:18 UTC.
 | Run | Issue | Status | Input tokens | Output tokens | Retries | Failed nodes | Cost | Basis | PR merge state |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | --- |
 | 176-20261216T190147Z-a110e8f3 — [title omitted from persisted trace] | [#176](https://github.com/abdulgazieva1310-netizen/project-intern/issues/176) | awaiting_human | 285,601 | 1,789 | 0 | 0 | $0.162798 | estimated_api_equivalent | merged |
+| 192-20261217T073532Z-d5f7c94e — [title omitted from persisted trace] | [#192](https://github.com/abdulgazieva1310-netizen/project-intern/issues/192) | awaiting_human | 283,980 | 2,318 | 0 | 0 | $0.174784 | estimated_api_equivalent | not merged |
 | 53-20261214T173334Z-21613a6f — Build the multi-agent orchestrator (state graph) | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 0 | 0 | 0 | 1 | $0.000000 | actual | unknown / no PR |
 | 53-20261216T162410Z-f445238d — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 151,848 | 2,121 | 0 | 1 | $0.107452 | estimated_api_equivalent | unknown / no PR |
 | 53-20261216T162546Z-eb01edaf — [title omitted from persisted trace] | [#53](https://github.com/abdulgazieva1310-netizen/project-intern/issues/53) | escalated | 148,509 | 2,596 | 0 | 1 | $0.122719 | estimated_api_equivalent | unknown / no PR |
