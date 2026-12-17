@@ -36,7 +36,7 @@ Use cumulative counts for the same signup cohort and state the reporting time an
 
 ## Feedback-to-ship cycles
 
-For each real feedback item, open a GitHub issue labelled `feedback`, link the fix PR, and add a dated entry to `CHANGELOG.md` once the change ships. Record the feedback received time and the actual ship time with timezone; calculate elapsed time between them to verify the under-24-hour target. Reply to the affected users through the original channel when authorized, and record the reply time without personal details.
+For each real feedback item, open a GitHub issue labelled `feedback`, link the fix PR, and add a dated entry to `../CHANGELOG.md` once the change ships. Record the feedback received time and the actual ship time with timezone; calculate elapsed time between them to verify the under-24-hour target. Reply to the affected users through the original channel when authorized, and record the reply time without personal details.
 
 | Feedback received (timezone) | Issue | Fix PR | Shipped (timezone) | Elapsed | Changelog entry | User reply (timezone) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ For each real feedback item, open a GitHub issue labelled `feedback`, link the f
 1. Confirm launch readiness, administrator access, and a safe way to exclude internal and test accounts. Agree who owns recruitment, feedback triage, fixes, and user replies.
 2. Create separate campaign links for approved student channels. Verify a test signup and save on an isolated test environment, and exclude that account from pilot results.
 3. After launch, share the approved link through authorized channels. Record the posting time and aggregate evidence; do not publish identities here.
-4. Review feedback promptly, create a `feedback` issue for each item, and note its received timestamp. Link each fix PR to its issue. Once shipped, add the dated issue and PR links to `CHANGELOG.md`, record the ship time, and reply to the users through an authorized channel.
+4. Review feedback promptly, create a `feedback` issue for each item, and note its received timestamp. Link each fix PR to its issue. Once shipped, add the dated issue and PR links to `../CHANGELOG.md`, record the ship time, and reply to the users through an authorized channel.
 5. Update the snapshot and cycle tables using verified evidence. Escalate missing instrumentation or delivery blockers rather than filling gaps with estimates.
 
 Completion requires evidence for 20 real external users and three completed cycles with dated changelog entries linked to their issues and PRs. Keep #50 open until the evidence is recorded.
