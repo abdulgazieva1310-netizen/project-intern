@@ -67,11 +67,11 @@ class HelmJoobleWiringTests(SimpleTestCase):
     def test_jooble_flag_is_defined_under_config_and_off_by_default(self):
         self.assertEqual(_config_value(_read(CHART / "values.yaml"), "JOOBLE_SEARCH_ENABLED"), "0")
 
-    def test_prod_keeps_jooble_off_until_signoff_and_dev_enables_it_under_config(self):
+    def test_prod_and_dev_enable_jooble_after_signoff(self):
         # Flip prod deliberately, with the sign-off recorded in docs/specs/ATS.md.
         prod = _read(CHART / "values-prod.yaml")
         dev = _read(CHART / "values-dev.yaml")
-        self.assertEqual(_config_value(prod, "JOOBLE_SEARCH_ENABLED"), "0")
+        self.assertEqual(_config_value(prod, "JOOBLE_SEARCH_ENABLED"), "1")
         self.assertEqual(_config_value(dev, "JOOBLE_SEARCH_ENABLED"), "1")
 
     def test_configmap_renders_only_values_config(self):
