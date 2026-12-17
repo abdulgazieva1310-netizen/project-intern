@@ -24,7 +24,7 @@ on:
       action:
         description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday, alert-test, make-admin]
+        options: [plan, apply, bootstrap, deploy-dev, deploy-prod, status, backup, load, gameday, alert-test, make-admin]
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
@@ -179,7 +179,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday","alert-test","make-admin"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","deploy-prod","status","backup","load","gameday","alert-test","make-admin"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -354,6 +354,38 @@ jobs:
               "${extra[@]}" --wait --timeout 15m
           done
           kubectl get pods,ingress,certificate -A
+
+      - name: Upgrade only the prod Helm release to the main commit
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy-prod'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # #249: ship merged code to prod without bootstrap. Deploys the commit this run
+          # was dispatched on (main HEAD); dev, secrets and cluster add-ons are untouched.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "Run deploy-prod from the main branch only." >&2; exit 1; }
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in api web; do
+            docker manifest inspect "ghcr.io/${GITHUB_REPOSITORY,,}/$image:sha-$GITHUB_SHA" >/dev/null \
+              || { echo "Image $image:sha-$GITHUB_SHA is not in GHCR yet: wait for the Container image run." >&2; exit 1; }
+          done
+          before="$(kubectl -n prod get deployment internradar-prod-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          oncall=()
+          for k in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_GITHUB_TOKEN; do
+            if [ -z "$(kubectl -n prod get secret internradar-secrets -o "jsonpath={.data.$k}")" ]; then
+              echo "::warning::$k is not set: on-call responder stays disabled in prod"; oncall=(--set oncallResponder.enabled=false)
+            fi
+          done
+          helm upgrade --install internradar-prod infra/helm/internradar -n prod \
+            -f infra/helm/internradar/values-prod.yaml \
+            --set-string "image.tag=sha-$GITHUB_SHA" --set-string "web.image.tag=sha-$GITHUB_SHA" \
+            "${oncall[@]}" --atomic --wait --timeout 15m
+          for d in api web worker; do kubectl -n prod rollout status "deployment/internradar-prod-$d" --timeout=10m; done
+          after="$(kubectl -n prod get deployment internradar-prod-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          [[ "$after" == *":sha-$GITHUB_SHA" ]] || { echo "Prod web image mismatch: $after" >&2; exit 1; }
+          code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' https://internradar.kz/api/health/)"
+          { echo "### deploy-prod"; echo "- before: \`${before##*:}\`"; echo "- after: \`sha-$GITHUB_SHA\`"; echo "- https://internradar.kz/api/health/ -> $code"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 200 ]
 
       - name: Run the database backup now
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
