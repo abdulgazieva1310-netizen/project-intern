@@ -105,6 +105,14 @@ one-time tokens are covered in the screenshot:
 
 ![Verification e-mails received in Gmail](img/verification-email-received.jpg)
 
+Follow-up production diagnostics in [status run 96](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50107344168)
+(2026-12-17T16:58Z, `internradar-prod` revision `17`, SHA `f448b75`) confirmed `config issue: none`,
+`from: InternRadar <notifications@internradar.kz>`, `public url: https://internradar.kz`, `key set: True`,
+and `by status: {'sent': 36, 'failed': 8}` (the 8 failures are pre-fix historical rows; the latest 10
+deliveries across `account_verification`, `application_submitted`, `application_status_changed`, and
+`interview_invitation` all succeeded on `attempts=1`). The team also manually confirmed on 2026-12-17
+that PROD registration and email verification work end to end.
+
 Still to record: Gmail "Show original" for one of them should say `SPF: PASS`, `DKIM: PASS`,
 `DMARC: PASS`.
 After a week of clean reports, raise DMARC to `p=quarantine`. The root domain sends no mail;
