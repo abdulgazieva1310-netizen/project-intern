@@ -606,6 +606,24 @@ jobs:
             | jq '{sent_at: "'"$sent_at"'", results: [.receivers[].grafana_managed_receiver_configs[] | {uid, status, error}]}' \
             | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$ACTION" = oncall-test ]; then
+            # Grafana's receiver test may not reuse the stored webhook token for a provisioned
+            # receiver (first run: 401). Also post the same Grafana-shaped payload straight to the
+            # responder with the token from its own Secret, so the AI packet path is exercised (#256).
+            tok="$(kubectl -n prod get secret internradar-secrets -o jsonpath='{.data.ONCALL_WEBHOOK_TOKEN}' | base64 -d)"
+            echo "::add-mask::$tok"
+            gtok="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.oncall_webhook_token}' | base64 -d)"
+            echo "::add-mask::$gtok"
+            [ "$tok" = "$gtok" ] && echo "webhook token: Grafana and responder match" || echo "webhook token: Grafana and responder DIFFER"
+            kubectl -n prod port-forward svc/internradar-prod-oncall-responder 18090:8090 > /dev/null 2>&1 & pf2=$!
+            sleep 4
+            jq -n --arg at "$sent_at" '{status: "firing", alerts: [{status: "firing", startsAt: $at,
+              labels: {alertname: "InternRadar on-call drill", severity: "warning", environment: "prod", route: "/api/vacancies/"},
+              annotations: {summary: ("Synthetic firing alert for the AI on-call responder at " + $at),
+                            description: "Drill for #128/#256: no real outage."}}]}' > drill.json
+            printf 'direct post to responder: '
+            curl -sS -m 120 -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' \
+              -X POST http://127.0.0.1:18090/grafana -d @drill.json | tee -a "$GITHUB_STEP_SUMMARY"; echo
+            kill $pf2 2>/dev/null || true
             sleep 60
             echo "== on-call responder log tail (no secrets are logged)" | tee -a "$GITHUB_STEP_SUMMARY"
             kubectl -n prod logs deploy/internradar-prod-oncall-responder --since=3m --tail=30 | cut -c1-300 | tee -a "$GITHUB_STEP_SUMMARY" || true
