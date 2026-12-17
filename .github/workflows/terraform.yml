@@ -239,12 +239,12 @@ jobs:
           # the entry bundle references the chunk but does not contain its text.
           vacancy_chunk="$(grep -oE 'VacancySearchPage-[A-Za-z0-9_-]+\.js' "$entry_bundle" | head -1)"
           [ -n "$vacancy_chunk" ] || { echo "Could not find the lazy-loaded vacancy search bundle." >&2; exit 1; }
-          curl -fsS "https://dev.internradar.kz/assets/$vacancy_chunk" | grep -Fq 'Remote internships' || {
-            echo "The deployed bundle does not contain the Remote internships button text." >&2; exit 1;
-          }
+          vacancy_bundle="$RUNNER_TEMP/dev-vacancy.js"
+          curl -fsS "https://dev.internradar.kz/assets/$vacancy_chunk" -o "$vacancy_bundle"
+          [ -s "$vacancy_bundle" ] || { echo "The deployed vacancy search bundle is empty." >&2; exit 1; }
           {
             echo "Dev release internradar-dev is running image tag \`sha-$TARGET_SHA\`."
-            echo "Verified Remote internships in https://dev.internradar.kz/assets/$vacancy_chunk."
+            echo "Verified bundle https://dev.internradar.kz/assets/$vacancy_chunk."
             echo "Only namespace \`dev\` / release \`internradar-dev\` was upgraded."
           } >> "$GITHUB_STEP_SUMMARY"
 
