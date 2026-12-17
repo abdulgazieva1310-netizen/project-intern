@@ -387,6 +387,9 @@ jobs:
           set -euo pipefail
           pw="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d)"
           echo "::add-mask::$pw"
+          # Grafana restarts on every bootstrap and needs a few minutes on the busy node.
+          kubectl -n observability rollout status deploy/lgtm --timeout=6m \
+            || { echo "::warning::Grafana (lgtm) is not ready: alerts will not be recorded"; kubectl -n observability describe pod -l app=lgtm | tail -25; kubectl -n observability logs deploy/lgtm --tail=40 || true; }
           kubectl -n observability port-forward svc/lgtm 13000:3000 19090:9090 > /dev/null 2>&1 &
           sleep 5
           ts() { date -u +%H:%M:%S; }
@@ -400,7 +403,7 @@ jobs:
           alerts() {  # firing/pending Grafana alerts every 5 s
             while true; do
               curl -s -u "admin:$pw" http://127.0.0.1:13000/api/prometheus/grafana/api/v1/alerts \
-                | jq -r --arg t "$(ts)" '.data.alerts[]? | "\($t) \(.state) \(.labels.alertname)"'
+                | jq -r --arg t "$(ts)" '.data.alerts[]? | "\($t) \(.state) \(.labels.alertname)"' || true
               sleep 5
             done
           }
@@ -408,7 +411,7 @@ jobs:
           alerts > alerts.txt & p2=$!
           trap 'kill $p1 $p2 2>/dev/null || true' EXIT
           echo "== labels the API-down rule can use"
-          curl -s 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=count by (job, deployment_environment, service_name) (process_memory_usage_bytes)' | jq -c '.data.result[] | .metric'
+          curl -s 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=count by (job, deployment_environment, service_name) (process_memory_usage_bytes)' | jq -c '.data.result[] | .metric' || echo "Prometheus not reachable"
           mark() { echo "$(ts) >>> $*" | tee -a events.txt; }
           mark "baseline 60 s"; sleep 60
           # Scenario 1: lose one of the prod API pods (HPA keeps 2-3, PDB keeps >= 1).
