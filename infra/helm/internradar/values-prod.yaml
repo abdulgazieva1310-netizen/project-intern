@@ -38,8 +38,8 @@ pgbouncer:
 config:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm.observability:4318
   # Must live under config: configmap.yaml renders only .Values.config (#211).
-  # Keep "0" until dev validation and sign-off (docs/specs/ATS.md).
-  JOOBLE_SEARCH_ENABLED: "0"
+  # Enabled after DEV validation and Full-Stack Lead sign-off (#226).
+  JOOBLE_SEARCH_ENABLED: "1"
 # One node with ~no spare CPU (#66): a surge pod cannot schedule, so a rolling
 # update with maxSurge 1 / maxUnavailable 0 never finishes (bootstrap 4 on
 # 15 Dec: "Progress deadline exceeded"). Replace one api pod at a time

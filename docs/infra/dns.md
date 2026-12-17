@@ -65,3 +65,26 @@ breaks resolution for .kz domains.)
 
   ![SSL Labs A+ for internradar.kz](tls-proof.png)
 - Every host in the table answers over HTTPS with a Let's Encrypt certificate.
+
+## E-mail: SPF, DKIM and DMARC (#126)
+
+Transactional mail goes through Resend (`config/emailing.py`). The domain was added to Resend
+on 17 Dec 2026 in region Tokyo (`ap-northeast-1`) with Resend Forge, which serves SPF and the
+bounce domain itself, so PS.kz only needs CNAMEs pointing at Resend instead of MX + SPF TXT.
+Records added at PS.kz next to the A records:
+
+| Type | Name (in PS.kz) | Value | Why |
+|---|---|---|---|
+| TXT | `resend._domainkey` | `p=MIGfMA0GCSqG...NGESy7wIDAQAB` (public key from Resend) | DKIM signature, `d=internradar.kz` |
+| CNAME | `send` | `send.forge.rmta.net` | sending subdomain: Resend keeps SPF and the return path |
+| CNAME | `rsend` | `rsend-apne1.forge.rmta.net` | Forge tracking/bounce host for the Tokyo region |
+| TXT | `_dmarc` | `v=DMARC1; p=none;` | DMARC: monitor first |
+
+Resend status 17 Dec, 17:12 Almaty: DNS verified; 17:13: **domain verified, Forge ready**.
+
+![Resend: internradar.kz verified](img/resend-verified.png)
+
+Next: `RESEND_API_KEY` as a GitHub secret, then `bootstrap`, then send one sign-up e-mail
+to a Gmail account; "Show original" must say `SPF: PASS`, `DKIM: PASS`, `DMARC: PASS`.
+After a week of clean reports, raise DMARC to `p=quarantine`. The root domain sends no mail;
+a `TXT @ v=spf1 -all` record would also stop others from spoofing it (optional).

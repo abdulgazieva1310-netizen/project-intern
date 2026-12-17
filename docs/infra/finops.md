@@ -5,7 +5,46 @@ DigitalOcean (managed Kubernetes, PostgreSQL, Valkey and Spaces in one account; 
 decision is still open in #66/#67). Prices were read on 13 Dec 2026 from the provider's
 pricing pages and exclude tax. Product unit economics per user are in #49.
 
-## Idle baseline (dev + prod, no load)
+## What runs today: Yandex Cloud Kazakhstan (#125)
+
+The plan below was written for DigitalOcean on 13 Dec. On 15 Dec the team chose Yandex Cloud
+Kazakhstan instead: `.kz` rules require servers in Kazakhstan, and a starter grant
+(38,400 KZT) pays for the first months. Prices were read on 17 Dec 2026 from
+[Compute Cloud pricing](https://yandex.cloud/ru-kz/docs/compute/pricing) and
+[VPC pricing](https://yandex.cloud/ru-kz/docs/vpc/pricing), in tenge with VAT.
+
+| Item | Size | KZT/hour | KZT/month (730 h) |
+|---|---|---|---|
+| k3s node, Intel Ice Lake 100% | 2 vCPU x 8.70 | 17.40 | 12,702 |
+| k3s node memory | 8 GB x 2.33 | 18.64 | 13,607 |
+| Public static IP, in use | 1 | 2.02 | 1,474 |
+| Boot disk 40 GB network-ssd, Object Storage (CVs, dumps, Terraform state) | size-capped buckets: 5 + 5 + 10 GiB | not on the pages above | check in the console bill |
+| **Compute + IP** | | **38.06** | **about 27,800** |
+
+One node runs dev, prod, Postgres, Redis and Grafana, which is why it costs less than the
+DigitalOcean plan below ($95): no managed control plane, database or cache. The price is a
+single point of failure (see `presentation/infra-info.md`, "Honest limits"). Load tests cost
+nothing extra: they run from a GitHub runner against the same node (`terraform.yml`, action
+`load`).
+
+### Guardrails on Yandex Cloud
+
+- **Budget alert:** a billing budget for the cloud with alerts at 50%, 80% and 100% of
+  30,000 KZT a month (the node alone is about 27,800), sent to the team. The budget lives on the billing account, not in the
+  folder that the `terraform` service account manages, so the account owner sets it once in
+  Billing -> Budgets. Not yet confirmed done.
+- **Hard caps in code:** Object Storage buckets have `max_size` (5 GiB per CV bucket, 10 GiB
+  for backups, 100 MiB for state); prod HPA stops at 3 api and 2 worker pods because the node
+  has no more CPU; the node size is fixed in `infra/terraform/variables.tf`.
+- **Abuse and DDoS at the edge:** Traefik limits each client IP to 20 requests/s (burst 60)
+  and the body to 12 MiB; the app adds per-IP throttles on sign-in, registration, search and
+  AI matching (`config/settings.py`). A managed WAF (Yandex Smart Web Security) only attaches
+  to an Application Load Balancer, which would cost more than the node itself, so it is a
+  documented next step, not part of this budget.
+- **No standing cloud key in CI:** GitHub Actions logs in with OIDC (#124), so a leaked
+  secret cannot start new machines.
+
+## Earlier plan: DigitalOcean, idle baseline (dev + prod, no load)
 
 | Item | Size | $/month |
 |---|---|---|

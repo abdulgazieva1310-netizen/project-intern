@@ -6,6 +6,69 @@ Each alert links here by anchor. The game day (`chaos-game-day.md`) tested the f
 Top failure modes covered: API down, 5xx errors, slow API, AI provider down, Redis down,
 database connections exhausted.
 
+## jooble-discovery
+
+After approval, merge and green CI, an authorized operator with the PROD kubecontext can use Helm directly. Use the reviewed chart at the merged SHA. Before PROD activation, verify DEV already runs the atomic cooldown update so both writers preserve longer pauses. Confirm the partner credential is exclusive to the two cluster deployments. Both use the same Redis server and Jooble ledger in DB 2 (including retries and provider pauses). Application cache DBs remain DEV 2 / PROD 5 and PostgreSQL roles/databases remain environment-specific.
+
+1. From a clean checkout of the approved merge, set the immutable target and verify both published images:
+
+   ```sh
+   set -eu
+   sha=$(git rev-parse HEAD)
+   for img in api web; do
+     docker manifest inspect "ghcr.io/abdulgazieva1310-netizen/project-intern/$img:sha-$sha" >/dev/null
+   done
+   helm status internradar-prod -n prod
+   ```
+
+2. In a shell with tracing disabled, load the authorized key into the environment from the secret store. Merge only this key into the existing PROD Secret:
+
+   ```sh
+   set +x
+   : "${JOOBLE_API_KEY:?missing partner credential}"
+   umask 077
+   patch_file=$(mktemp)
+   trap 'rm -f "$patch_file"' EXIT
+   printf '%s' "$JOOBLE_API_KEY" | jq -Rs '{stringData:{JOOBLE_API_KEY:.}}' > "$patch_file"
+   kubectl -n prod patch secret internradar-secrets --type merge --patch-file "$patch_file" >/dev/null
+   rm -f "$patch_file"
+   unset JOOBLE_API_KEY
+   trap - EXIT
+   ```
+
+3. Upgrade only the existing PROD release. Preserve its effective overrides, including any on-call override. The new API image must contain the shared quota logic.
+
+   ```sh
+   helm upgrade internradar-prod infra/helm/internradar -n prod --reuse-values \
+     --set-string image.tag="sha-$sha" --set-string web.image.tag="sha-$sha" \
+     --set-string config.JOOBLE_SEARCH_ENABLED=1 --atomic --wait --timeout 15m
+   kubectl -n prod rollout status deployment/internradar-prod-api
+   kubectl -n prod rollout status deployment/internradar-prod-web
+   kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+   from django.core.cache import caches
+   from django.conf import settings
+   from domain import jooble
+   assert settings.DATABASES["default"]["NAME"] == "internradar_prod"
+   assert settings.REDIS_CACHE_URL and jooble.enabled()
+   for alias in ("default", "jooble"):
+       c = caches[alias]
+       c.set("jooble:prod-rollout-ping", "ok", timeout=30)
+       assert c.get("jooble:prod-rollout-ping") == "ok"
+   print("PROD database, key, flag and Redis verified")'
+   ```
+
+4. On the PROD vacancies page, verify core search, then make one Jooble search and verify metadata, attribution and external navigation. Record release revision, SHA and redacted results on #226 before closing it.
+
+**Emergency disable.** Use the exact chart checkout used for the currently installed release. Confirm the two deployed image tags are immutable before proceeding. Using the same chart with the installed release values preserves both tags and every other override:
+
+```sh
+helm upgrade internradar-prod infra/helm/internradar -n prod --reuse-values \
+  --set-string config.JOOBLE_SEARCH_ENABLED=0 --atomic --wait --timeout 15m
+kubectl -n prod rollout status deployment/internradar-prod-api
+```
+
+After rollout, check that the Jooble endpoint returns 404 and core vacancy search succeeds. Keep the disable override on subsequent deployments until reactivation is approved.
+
 ## high-5xx-rate
 
 **Alert:** API 5xx error rate above 5% for 1 minute.

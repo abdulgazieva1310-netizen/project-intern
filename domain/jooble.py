@@ -4,12 +4,15 @@ from datetime import UTC, datetime
 import http.client
 import json
 import re
+from threading import Lock
+from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request
 
 from django.conf import settings
-from django.core.cache import cache
+from django.core.cache import caches
+from django.core.cache.backends.redis import RedisCache
 from opentelemetry.instrumentation.utils import suppress_http_instrumentation
 
 from domain.ats import _open
@@ -42,7 +45,28 @@ CITY_ALIASES = {
 }
 KZ_LOCATIONS = COUNTRIES | CITY_ALIASES.keys()
 URL_PATH = re.compile(r"/jdp/-?[0-9]+/?")
+cache = caches["jooble"]
 DAILY_ATTEMPT_LIMIT = 90
+PAUSE_KEY = "jooble:provider-paused"
+_local_pause_lock = Lock()
+
+
+def _extend_provider_pause(seconds):
+    if isinstance(cache, RedisCache):
+        key = cache.make_and_validate_key(PAUSE_KEY)
+        client = cache._cache.get_client(key, write=True)
+        # Redis 7: initialize once, then extend only a shorter remaining TTL.
+        # Integer 1 is readable by Django and existing pause values stay intact.
+        with client.pipeline(transaction=True) as transaction:
+            transaction.set(key, 1, ex=seconds, nx=True)
+            transaction.expire(key, seconds, gt=True)
+            transaction.execute()
+    else:
+        # The development cache is process-local.
+        with _local_pause_lock:
+            deadline = monotonic() + seconds
+            if deadline > (cache.get(PAUSE_KEY) or 0):
+                cache.set(PAUSE_KEY, deadline, timeout=seconds)
 
 
 class JoobleUnavailable(Exception):
@@ -63,7 +87,7 @@ def _reserve_attempt():
     ttl = 86400 - (now.hour * 3600 + now.minute * 60 + now.second)
     quota = f"jooble:attempts:{now.date()}"
     try:
-        if cache.get("jooble:provider-paused"):
+        if cache.get(PAUSE_KEY):
             return False
         cache.add(quota, 0, timeout=ttl)
         return cache.incr(quota) <= DAILY_ATTEMPT_LIMIT
@@ -154,7 +178,7 @@ def search(filters):
         error.close()
         if error.code in (401, 403, 429):
             try:
-                cache.set("jooble:provider-paused", True, timeout=900 if error.code != 429 else 86400)
+                _extend_provider_pause(86400 if error.code == 429 else 900)
             except Exception:
                 pass
         raise JoobleUnavailable() from None

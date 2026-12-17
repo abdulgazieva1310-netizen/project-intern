@@ -1,10 +1,17 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
+from threading import Barrier
+from time import monotonic
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from django.core.cache import cache
+from django.core.cache import caches
+
+from config.settings import jooble_cache_config
 from django.test import TestCase, override_settings
 
+from domain import jooble
+from django.core.cache.backends.redis import RedisCache
 from domain.http_resilience import HttpResponse
 
 
@@ -24,8 +31,18 @@ class JoobleSearchTests(TestCase):
     path = "/api/vacancies/jooble/"
 
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
+        self.addCleanup(caches['jooble'].clear)
+        caches['jooble'].clear()
+        caches['default'].clear()
+
+    def test_namespaces_share_existing_provider_ledger(self):
+        for db in (2, 5):
+            config = {"BACKEND": "django.core.cache.backends.redis.RedisCache",
+                      "LOCATION": f"redis://fixture.invalid/{db}", "KEY_PREFIX": "internradar"}
+            shared = jooble_cache_config(config)
+            self.assertEqual(shared["LOCATION"], "redis://fixture.invalid/2")
+            self.assertEqual(shared["KEY_PREFIX"], "internradar")
+            self.assertEqual(config["LOCATION"], f"redis://fixture.invalid/{db}")
 
     @patch("domain.jooble.resilient_urlopen")
     def test_search_projects_only_eligible_discovery_metadata(self, transport):
@@ -68,6 +85,45 @@ class JoobleSearchTests(TestCase):
         self.assertEqual(self.client.get(self.path, {"work_format": "remote"}).status_code, 400)
         transport.assert_not_called()
 
+    def remaining_pause(self):
+        cache = jooble.cache
+        if isinstance(cache, RedisCache):
+            key = cache.make_and_validate_key(jooble.PAUSE_KEY)
+            return cache._cache.get_client(key, write=True).ttl(key)
+        return cache.get(jooble.PAUSE_KEY) - monotonic()
+
+    @patch("domain.jooble.resilient_urlopen")
+    def test_overlapping_provider_responses_keep_longest_pause(self, transport):
+        for short_status in (401, 403):
+            for statuses in ((short_status, 429), (429, short_status)):
+                with self.subTest(statuses=statuses):
+                    jooble.cache.delete(jooble.PAUSE_KEY)
+                    for status in statuses:
+                        transport.side_effect = HTTPError("https://example.test", status, "", {}, None)
+                        self.assertEqual(self.client.get(self.path).status_code, 503)
+                    self.assertGreater(self.remaining_pause(), 86390)
+
+    def test_concurrent_pause_updates_keep_longest_pause(self):
+        durations = [900, 86400, 900, 900]
+        barrier = Barrier(len(durations))
+
+        def update(seconds):
+            barrier.wait(timeout=10)
+            jooble._extend_provider_pause(seconds)
+
+        with ThreadPoolExecutor(max_workers=len(durations)) as pool:
+            list(pool.map(update, durations))
+        self.assertGreater(self.remaining_pause(), 86390)
+        self.assertFalse(jooble._reserve_attempt())
+
+    @patch("domain.jooble._extend_provider_pause", side_effect=ConnectionError("Redis unavailable"))
+    @patch("domain.jooble._open")
+    def test_pause_write_failure_returns_unavailable(self, opener, extend):
+        opener.side_effect = HTTPError("https://example.test", 429, "", {}, None)
+        self.assertEqual(self.client.get(self.path).status_code, 503)
+        extend.assert_called_once_with(86400)
+        opener.assert_called_once()
+
     @patch("domain.jooble._open")
     def test_403_pauses_provider_and_does_not_expose_secret(self, opener):
         opener.side_effect = HTTPError(
@@ -109,7 +165,7 @@ class JoobleSearchTests(TestCase):
             self.assertNotContains(response, "fixture-secret-for-tests", status_code=503)
         opener.assert_called_once()
 
-        cache.clear()
+        caches['jooble'].clear()
         with patch(
             "domain.jooble.resilient_urlopen",
             return_value=HttpResponse(200, b'{"jobs": [], "debug": "fixture-secret-for-tests"}'),

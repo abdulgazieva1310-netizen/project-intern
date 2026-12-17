@@ -220,16 +220,67 @@ jobs:
         if: steps.deploy_target.outputs.sha != ''
         env:
           TARGET_SHA: ${{ steps.deploy_target.outputs.sha }}
+          JOOBLE_API_KEY: ${{ secrets.JOOBLE_API_KEY }}
         run: |
           set -euo pipefail
+          umask 077
+          read_prod_flag() {
+            kubectl -n prod get configmap internradar-prod-config -o jsonpath='{.data.JOOBLE_SEARCH_ENABLED}'
+          }
+          initial_prod_flag="$(read_prod_flag)"
+          [[ "$initial_prod_flag" =~ ^[01]$ ]] || { echo "Cannot verify initial PROD flag" >&2; exit 1; }
+          # Sync optional JOOBLE_API_KEY into dev/internradar-secrets without printing values or touching prod (#215).
+          if [ -n "$JOOBLE_API_KEY" ]; then
+            patch_file="$(mktemp)"
+            trap 'rm -f "$patch_file"' EXIT
+            printf '%s' "$JOOBLE_API_KEY" \
+              | jq -nR '{stringData:{JOOBLE_API_KEY:inputs}}' > "$patch_file"
+            kubectl -n dev patch secret internradar-secrets --type merge --patch-file "$patch_file" >/dev/null
+            rm -f "$patch_file"
+            trap - EXIT
+            echo "Synced JOOBLE_API_KEY into dev/internradar-secrets (value redacted)."
+          fi
           helm upgrade --install internradar-dev infra/helm/internradar -n dev \
             -f infra/helm/internradar/values-dev.yaml \
             --set-string "image.tag=sha-$TARGET_SHA" \
             --set-string "web.image.tag=sha-$TARGET_SHA" \
             --atomic --wait --timeout 15m
+          kubectl -n dev rollout restart deployment/internradar-dev-api
+          kubectl -n dev rollout status deployment/internradar-dev-api --timeout=5m
           kubectl -n dev rollout status deployment/internradar-dev-web --timeout=5m
           actual="$(kubectl -n dev get deployment internradar-dev-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
           [[ "$actual" == *":sha-$TARGET_SHA" ]] || { echo "Web deployment image mismatch: $actual" >&2; exit 1; }
+          # Fail closed: all Jooble wiring dependencies must be ready in dev.
+          jooble_check="$(kubectl -n dev exec deploy/internradar-dev-api -- python manage.py shell -c '
+          import json, os
+          from django.conf import settings
+          from django.core.cache import cache
+          from domain import jooble
+          redis_ok = False
+          try:
+              cache.set("jooble:deploy-dev-ping", "ok", timeout=30)
+              redis_ok = cache.get("jooble:deploy-dev-ping") == "ok"
+          except Exception:
+              redis_ok = False
+          print(json.dumps({
+              "flag": bool(settings.JOOBLE_SEARCH_ENABLED),
+              "api_key_present": bool(os.environ.get("JOOBLE_API_KEY", "").strip()),
+              "redis_url_present": bool(os.environ.get("REDIS_CACHE_URL", "").strip()),
+              "redis_ok": redis_ok,
+              "jooble_enabled": bool(jooble.enabled()),
+          }))
+          ' | tail -1)"
+          echo "dev jooble check: $jooble_check"
+          printf '%s\n' "$jooble_check" | jq -e '
+            .flag == true
+            and .api_key_present == true
+            and .redis_url_present == true
+            and .redis_ok == true
+            and .jooble_enabled == true
+          ' >/dev/null || { echo "Dev Jooble wiring verification failed." >&2; exit 1; }
+          prod_flag="$(read_prod_flag)"
+          echo "prod configmap JOOBLE_SEARCH_ENABLED=$prod_flag"
+          [ "$prod_flag" = "$initial_prod_flag" ] || { echo "Unexpected prod JOOBLE_SEARCH_ENABLED=$prod_flag" >&2; exit 1; }
           page="$(curl -fsS https://dev.internradar.kz/)"
           entry_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
           [ -n "$entry_path" ] || { echo "Could not find the dev JavaScript entry bundle." >&2; exit 1; }
@@ -245,6 +296,7 @@ jobs:
           {
             echo "Dev release internradar-dev is running image tag \`sha-$TARGET_SHA\`."
             echo "Verified bundle https://dev.internradar.kz/assets/$vacancy_chunk."
+            echo "Dev Jooble wiring check: \`$jooble_check\` (prod \`JOOBLE_SEARCH_ENABLED=$prod_flag\`)."
             echo "Only namespace \`dev\` / release \`internradar-dev\` was upgraded."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -387,6 +439,9 @@ jobs:
           set -euo pipefail
           pw="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d)"
           echo "::add-mask::$pw"
+          # Grafana restarts on every bootstrap and needs a few minutes on the busy node.
+          kubectl -n observability rollout status deploy/lgtm --timeout=6m \
+            || { echo "::warning::Grafana (lgtm) is not ready: alerts will not be recorded"; kubectl -n observability describe pod -l app=lgtm | tail -25; kubectl -n observability logs deploy/lgtm --tail=40 || true; }
           kubectl -n observability port-forward svc/lgtm 13000:3000 19090:9090 > /dev/null 2>&1 &
           sleep 5
           ts() { date -u +%H:%M:%S; }
@@ -400,7 +455,7 @@ jobs:
           alerts() {  # firing/pending Grafana alerts every 5 s
             while true; do
               curl -s -u "admin:$pw" http://127.0.0.1:13000/api/prometheus/grafana/api/v1/alerts \
-                | jq -r --arg t "$(ts)" '.data.alerts[]? | "\($t) \(.state) \(.labels.alertname)"'
+                | jq -r --arg t "$(ts)" '.data.alerts[]? | "\($t) \(.state) \(.labels.alertname)"' || true
               sleep 5
             done
           }
@@ -408,7 +463,7 @@ jobs:
           alerts > alerts.txt & p2=$!
           trap 'kill $p1 $p2 2>/dev/null || true' EXIT
           echo "== labels the API-down rule can use"
-          curl -s 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=count by (job, deployment_environment, service_name) (process_memory_usage_bytes)' | jq -c '.data.result[] | .metric'
+          curl -s 'http://127.0.0.1:19090/api/v1/query' --data-urlencode 'query=count by (job, deployment_environment, service_name) (process_memory_usage_bytes)' | jq -c '.data.result[] | .metric' || echo "Prometheus not reachable"
           mark() { echo "$(ts) >>> $*" | tee -a events.txt; }
           mark "baseline 60 s"; sleep 60
           # Scenario 1: lose one of the prod API pods (HPA keeps 2-3, PDB keeps >= 1).
@@ -449,6 +504,10 @@ jobs:
             kubectl -n "$ns" get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}' \
               | head -3 | xargs -r -I{} sh -c "echo '--- $ns/{}'; kubectl -n $ns describe pod {} | tail -20; kubectl -n $ns logs {} --all-containers --tail=40 || true"
           done
+          if [ "$(kubectl -n observability get deploy lgtm -o jsonpath='{.status.readyReplicas}')" != "1" ]; then
+            echo "== Grafana (lgtm) is not ready: last errors"
+            kubectl -n observability logs deploy/lgtm --tail=400 | grep -iE "error|fail|provision|panic" | tail -40 || true
+          fi
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do

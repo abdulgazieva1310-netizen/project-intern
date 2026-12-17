@@ -194,6 +194,16 @@ CACHES = {
         }
     ),
 }
+# Both namespaces use the existing DEV Jooble ledger (Redis DB 2). Only
+# provider quota and pause keys go through this alias. App caches stay isolated.
+def jooble_cache_config(default):
+    config = default.copy()
+    if config["BACKEND"] == "django.core.cache.backends.redis.RedisCache":
+        config["LOCATION"] = urlsplit(config["LOCATION"])._replace(path="/2").geturl()
+    return config
+
+
+CACHES["jooble"] = jooble_cache_config(CACHES["default"])
 RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6.2-astra")
