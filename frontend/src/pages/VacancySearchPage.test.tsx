@@ -45,7 +45,7 @@ describe("vacancy search Jooble eligibility", () => {
     });
 
     renderVacancySearch();
-    expect(await screen.findByText(/Use Search Jooble to explore external opportunities\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Use Search external vacancies to explore external opportunities\./)).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Country"), { target: { value: country } });
     fireEvent.change(screen.getByLabelText("City"), { target: { value: city } });
@@ -53,7 +53,7 @@ describe("vacancy search Jooble eligibility", () => {
 
     expect(await screen.findByText("No matching vacancies on InternRadar.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Discover more opportunities" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Use Search Jooble to explore external opportunities\./)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Use Search external vacancies to explore external opportunities\./)).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith("/api/vacancies/jooble/"))).toBe(false);
     fetchMock.mockRestore();
   });
@@ -75,7 +75,7 @@ describe("vacancy search Jooble eligibility", () => {
     });
 
     renderVacancySearch();
-    expect(await screen.findByText(/Use Search Jooble to explore external opportunities\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Use Search external vacancies to explore external opportunities\./)).toBeInTheDocument();
     const panel = screen.getByRole("region", { name: "Discover more opportunities" });
     expect(panel).toBeInTheDocument();
     expect(panel).toHaveTextContent("Find additional internships and junior IT vacancies through Jooble.");
