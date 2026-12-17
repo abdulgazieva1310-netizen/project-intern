@@ -24,7 +24,7 @@ on:
       action:
         description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday, alert-test]
+        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday, alert-test, make-admin]
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
@@ -42,6 +42,15 @@ on:
         type: choice
         options: [hybrid, protocol]
         default: hybrid
+      admin_email:
+        description: "make-admin only: e-mail of an existing, verified account to make an administrator (#244)"
+        type: string
+        default: ""
+      admin_env:
+        description: "make-admin only: which site the account is on"
+        type: choice
+        options: [prod, dev]
+        default: prod
 
 permissions:
   contents: read
@@ -170,7 +179,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday","alert-test"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday","alert-test","make-admin"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -488,6 +497,37 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "== probe, only seconds that were not 200/200"; awk '$2!=200 || $4!=200' probe.txt | head -100
           echo "== full alert log"; cat alerts.txt | head -200
+
+      - name: Make an existing verified account an administrator
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'make-admin'
+        env:
+          ADMIN_EMAIL: ${{ github.event.inputs.admin_email }}
+          ADMIN_ENV: ${{ github.event.inputs.admin_env }}
+        run: |
+          set -euo pipefail
+          # #244: the site cannot create administrators, so the first one is promoted here.
+          # Only an existing, e-mail-verified account without employer memberships qualifies.
+          echo "::add-mask::$ADMIN_EMAIL"
+          [[ "$ADMIN_ENV" == prod || "$ADMIN_ENV" == dev ]] || { echo "admin_env must be prod or dev" >&2; exit 1; }
+          [[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "admin_email is not an e-mail address" >&2; exit 1; }
+          kubectl -n "$ADMIN_ENV" exec -i "deploy/internradar-$ADMIN_ENV-api" -- python manage.py shell <<PY | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys
+          from domain.models import User
+          user = User.objects.filter(email__iexact="$ADMIN_EMAIL").first()
+          if user is None:
+              sys.exit("No account with that e-mail on $ADMIN_ENV. Register first.")
+          if user.role == User.Role.ADMINISTRATOR:
+              print("Already an administrator (user id %d)." % user.pk)
+              sys.exit(0)
+          if not user.is_active or not user.email_verified:
+              sys.exit("The account must be active and its e-mail verified first.")
+          if user.employer_memberships.exists():
+              sys.exit("This is an employer account; use a separate account for the administrator.")
+          old = user.role
+          user.role = User.Role.ADMINISTRATOR
+          user.save(update_fields=["role"])
+          print("User id %d: role %s -> administrator on $ADMIN_ENV. Open /admin after signing in again." % (user.pk, old))
+          PY
 
       - name: Send a test alert through Grafana's Telegram contact point
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'alert-test'
