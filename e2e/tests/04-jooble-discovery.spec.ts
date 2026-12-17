@@ -31,8 +31,11 @@ test("Jooble discovery stays separate from local vacancies and uses its original
   await page.getByPlaceholder("Job title, company or keyword").fill("QA");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=QA/);
-  const section = page.getByRole("region", { name: "Jooble Kazakhstan" });
-  const search = section.getByRole("button", { name: "Search Jooble" });
+  const section = page.getByRole("region", { name: "Discover more opportunities" });
+  const search = section.getByRole("button", { name: "Search external vacancies" });
+  await expect(section).toContainText("Find additional internships and junior IT vacancies through Jooble.");
+  await expect(section.getByText("External opportunities · Jooble")).toBeVisible();
+  await expect(search).toHaveClass(/btn-primary/);
   await expect(search).toBeVisible();
   expect(calls).toBe(0);
   await search.click();
@@ -67,7 +70,7 @@ test("empty-state guidance follows the applied Jooble location", async ({ page }
   });
 
   await page.goto("/vacancies?q=QA");
-  const search = page.getByRole("button", { name: "Search Jooble" });
+  const search = page.getByRole("button", { name: "Search external vacancies" });
   const guidance = page.getByText(/Use Search Jooble/);
   await expect(guidance).toBeVisible();
   for (const [country, city] of [["Uzbekistan", "Almaty"], ["Kazakhstan", "Tashkent"]]) {
@@ -94,5 +97,5 @@ test("the default deployment keeps Jooble disabled", async ({ page, request }) =
   expect((await request.get("/api/vacancies/jooble/")).status()).toBe(404);
   await page.goto("/vacancies");
   await expect(page.getByRole("status").filter({ hasText: "found" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Search Jooble" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Search external vacancies" })).toHaveCount(0);
 });

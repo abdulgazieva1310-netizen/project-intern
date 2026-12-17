@@ -31,14 +31,23 @@ export function JoobleSearch({ query }: { query: string }) {
   }
 
   return (
-    <section className="form-stack" aria-labelledby="jooble-results-heading" aria-busy={loading}>
-      <div className="section-header-row">
-        <div>
-          <h2 className="section-title" id="jooble-results-heading">Jooble Kazakhstan</h2>
-          <p className="muted vacancy-source-note">External opportunities</p>
+    <section
+      className="jooble-discovery-panel form-stack"
+      aria-labelledby="jooble-results-heading"
+      aria-busy={loading}
+    >
+      <div className="jooble-discovery-header">
+        <div className="jooble-discovery-copy">
+          <StatusBadge tone="accent">External opportunities · Jooble</StatusBadge>
+          <h2 className="section-title" id="jooble-results-heading">
+            Discover more opportunities
+          </h2>
+          <p className="muted jooble-discovery-description">
+            Find additional internships and junior IT vacancies through Jooble.
+          </p>
         </div>
-        <Button variant="secondary" size="sm" loading={loading} onClick={() => void search()}>
-          Search Jooble
+        <Button variant="primary" loading={loading} onClick={() => void search()}>
+          Search external vacancies
         </Button>
       </div>
       {failed && <ErrorBanner title="Jooble search unavailable" message="Try again later." />}

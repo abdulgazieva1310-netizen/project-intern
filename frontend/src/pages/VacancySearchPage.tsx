@@ -402,7 +402,7 @@ export function VacancySearchPage() {
               </h2>
               {!loading && data && (
                 <span className="text-sm muted tabular-nums" role="status" aria-live="polite">
-                  {data.count} {data.count === 1 ? "vacancy" : "vacancies"} found
+                  {data.count} InternRadar {data.count === 1 ? "listing" : "listings"} found
                 </span>
               )}
             </div>
