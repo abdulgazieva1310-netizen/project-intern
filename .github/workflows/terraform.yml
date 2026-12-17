@@ -507,6 +507,9 @@ jobs:
           if [ "$(kubectl -n observability get deploy lgtm -o jsonpath='{.status.readyReplicas}')" != "1" ]; then
             echo "== Grafana (lgtm) is not ready: last errors"
             kubectl -n observability logs deploy/lgtm --tail=400 | grep -iE "error|fail|provision|panic" | tail -40 || true
+            echo "== Grafana (lgtm): last 80 log lines, unfiltered"
+            kubectl -n observability logs deploy/lgtm --tail=80 | cut -c1-300 || true
+            kubectl -n observability describe pod -l app=lgtm | tail -25 || true
           fi
           echo "== E-mail delivery on prod (#233, read-only, no recipient addresses)"
           kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
