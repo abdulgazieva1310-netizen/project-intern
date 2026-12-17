@@ -29,10 +29,15 @@ nothing extra: they run from a GitHub runner against the same node (`terraform.y
 
 ### Guardrails on Yandex Cloud
 
-- **Budget alert:** a billing budget for the cloud with alerts at 50%, 80% and 100% of
-  30,000 KZT a month (the node alone is about 27,800), sent to the team. The budget lives on the billing account, not in the
-  folder that the `terraform` service account manages, so the account owner sets it once in
-  Billing -> Budgets. Not yet confirmed done.
+- **Budget alert:** usage notification `internradar-monthly` (id `dt058d3v2hifjh9u9r76`) on
+  the billing account: 30,000 KZT a month (the node alone is about 27,800), threshold 100%,
+  counted as usage including discounts, e-mail to the account owner. Created 17 Dec 2026 in
+  Cloud Center -> Billing -> Usage notifications; it lives on the billing account, not in the
+  folder that the `terraform` service account manages. Usage on that day: 0 KZT (the starter
+  grant covers it).
+
+  ![Yandex Cloud usage notification](img/yandex-budget.png)
+
 - **Hard caps in code:** Object Storage buckets have `max_size` (5 GiB per CV bucket, 10 GiB
   for backups, 100 MiB for state); prod HPA stops at 3 api and 2 worker pods because the node
   has no more CPU; the node size is fixed in `infra/terraform/variables.tf`.
