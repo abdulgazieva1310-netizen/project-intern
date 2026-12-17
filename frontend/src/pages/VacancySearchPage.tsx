@@ -29,6 +29,16 @@ import {
 const VALID_WORK_FORMATS = new Set<WorkFormat>(["remote", "hybrid", "on_site"]);
 const VALID_OPPORTUNITY_TYPES = new Set<OpportunityType>(["internship", "trainee", "junior"]);
 
+// The Jooble endpoint accepts these location aliases (domain/jooble.py).
+const JOOBLE_COUNTRIES = new Set(["kazakhstan", "казахстан", "қазақстан", "kz"]);
+const JOOBLE_CITIES = new Set(`
+  almaty алматы astana астана nur-sultan нур-султан shymkent шымкент
+  karaganda караганда қарағанды aktobe актобе ақтөбе aktau актау ақтау
+  atyrau атырау pavlodar павлодар kostanay костанай қостанай uralsk уральск oral орал
+  taraz тараз semey семей kyzylorda кызылорда қызылорда kokshetau кокшетау көкшетау
+  petropavl петропавловск turkistan туркестан түркістан oskemen усть-каменогорск өскемен
+`.trim().split(/\s+/));
+
 function parseFiltersFromParams(searchParams: URLSearchParams): BasicVacancyFilters {
   const wf = searchParams.get("work_format") ?? "";
   const opp = searchParams.get("opportunity_type") ?? "";
@@ -97,7 +107,12 @@ export function VacancySearchPage() {
   const hasActiveFilters = activeFilterChips.length > 0;
   const joobleQuery = buildPublicVacancySearchParams(appliedFilters).toString();
 
-  const showJooble = data?.jooble_available && !appliedFilters.work_format && !appliedFilters.experience_required;
+  const country = appliedFilters.country.trim().toLowerCase();
+  const city = appliedFilters.city.trim().toLowerCase();
+  const showJooble = data?.jooble_available
+    && !appliedFilters.work_format && !appliedFilters.experience_required
+    && (!country || JOOBLE_COUNTRIES.has(country))
+    && (!city || JOOBLE_CITIES.has(city));
 
   const fetchVacancies = useCallback(
     async (signal?: AbortSignal) => {
@@ -195,7 +210,7 @@ export function VacancySearchPage() {
             className="input"
             value={draftFilters.q}
             onChange={(event) => setDraftFilters((prev) => ({ ...prev, q: event.target.value }))}
-            placeholder="Job title, company or skill"
+            placeholder="Job title, company or keyword"
             enterKeyHint="search"
             spellCheck={false}
           />

@@ -28,7 +28,7 @@ test("Jooble discovery stays separate from local vacancies and uses its original
     });
   });
   await page.goto("/vacancies");
-  await page.getByPlaceholder("Job title, company or skill").fill("QA");
+  await page.getByPlaceholder("Job title, company or keyword").fill("QA");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=QA/);
   const section = page.getByRole("region", { name: "Jooble Kazakhstan" });
@@ -54,6 +54,40 @@ test("Jooble discovery stays separate from local vacancies and uses its original
     page.getByRole("button", { name: "Apply filters" }).click(),
   ]);
   await expect(section).toHaveCount(0);
+});
+
+test("empty-state guidance follows the applied Jooble location", async ({ page }) => {
+  await page.route(/\/api\/vacancies\/(?:\?|$)/, (route) => route.fulfill({
+    json: { results: [], count: 0, page: 1, page_size: 20, previous: null, next: null, jooble_available: true },
+  }));
+  const requests: URL[] = [];
+  await page.route(/\/api\/vacancies\/jooble\//, (route) => {
+    requests.push(new URL(route.request().url()));
+    return route.fulfill({ json: { results: [] } });
+  });
+
+  await page.goto("/vacancies?q=QA");
+  const search = page.getByRole("button", { name: "Search Jooble" });
+  const guidance = page.getByText(/Use Search Jooble/);
+  await expect(guidance).toBeVisible();
+  for (const [country, city] of [["Uzbekistan", "Almaty"], ["Kazakhstan", "Tashkent"]]) {
+    await page.getByLabel("Country", { exact: true }).fill(country);
+    await page.getByLabel("City", { exact: true }).fill(city);
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page.getByText("No matching vacancies on InternRadar.", { exact: true })).toBeVisible();
+    await expect(search).toHaveCount(0);
+    await expect(guidance).toHaveCount(0);
+  }
+  await page.getByLabel("Country", { exact: true }).fill("ҚАЗАҚСТАН");
+  await page.getByLabel("City", { exact: true }).fill("Нур-Султан");
+  await expect(search).toHaveCount(0);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(guidance).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await search.click();
+  await expect(page.getByText("No matching Jooble vacancies.")).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(Object.fromEntries(requests[0].searchParams)).toEqual({ q: "QA", country: "ҚАЗАҚСТАН", city: "Нур-Султан" });
 });
 
 test("the default deployment keeps Jooble disabled", async ({ page, request }) => {
