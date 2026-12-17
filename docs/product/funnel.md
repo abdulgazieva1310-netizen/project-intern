@@ -1,6 +1,6 @@
 # Pilot funnel and feedback log
 
-Tracking for [#50](https://github.com/abdulgazieva1310-netizen/project-intern/issues/50). The target is 20 real external users and three feedback-to-ship cycles completed within 24 hours. On 17 December 2026, 16 external people answered the feedback survey (see [user-feedback.md](user-feedback.md)); their signups and activation are not yet verified against production data, and no feedback-to-ship cycle from the survey is complete yet.
+Tracking for [#50](https://github.com/abdulgazieva1310-netizen/project-intern/issues/50). The target is 20 real external users and three feedback-to-ship cycles completed within 24 hours. On 17 December 2026, 20 external people answered the feedback survey (see [user-feedback.md](user-feedback.md)); their signups and activation are not yet verified against production data, and no feedback-to-ship cycle from the survey is complete yet.
 
 ## Before outreach
 
@@ -33,7 +33,7 @@ Use cumulative counts for the same signup cohort and state the reporting time an
 | As of (timezone) | Cohort window | Source / exclusions | Unique visits | External signups | Activated signups | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Pending | Pending | Pending | Unavailable | Unavailable | Unavailable | No verified pilot data yet |
-| 2026-12-17 21:31 (Asia/Almaty) | Survey responses 2026-12-17 20:06–21:31 | Google Form export ([user-feedback.md](user-feedback.md)); 1 team-member response excluded | Unavailable | Unavailable (16 external survey respondents, not yet matched to prod accounts) | Unavailable (8 of 16 report finding a relevant vacancy, 6 partly) | Self-reported survey, friendly sample |
+| 2026-12-17 23:17 (Asia/Almaty) | Survey responses 2026-12-17 20:06–23:17 | Google Form export ([user-feedback.md](user-feedback.md)); 2 team-member responses excluded | Unavailable | Unavailable (20 external survey respondents, not yet matched to prod accounts) | Unavailable (11 of 20 report finding a relevant vacancy, 6 partly) | Self-reported survey, friendly sample |
 
 ## Feedback-to-ship cycles
 
