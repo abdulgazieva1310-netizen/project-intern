@@ -1,9 +1,10 @@
 name: Terraform (Yandex Cloud KZ)
+run-name: Terraform ${{ github.event.inputs.action || 'plan' }} ${{ github.event.inputs.request_id || github.run_number }}
 
 # Infrastructure as code for #67: fmt and validate on every PR, plan when the
 # cloud key is configured, apply, bootstrap and the isolated dev deploy only by
-# hand (Actions -> Terraform -> Run workflow). Nothing is created by clicking
-# in the console.
+# hand (Actions -> Terraform -> Run workflow) or by the authenticated issue
+# orchestrator. Nothing is created by clicking in the console.
 #
 # Cloud login (#124), first match wins:
 #   - repository variable (or secret) YC_SA_ID: keyless. The GitHub OIDC token is traded
@@ -12,7 +13,8 @@ name: Terraform (Yandex Cloud KZ)
 #   - secret YC_SA_KEY_JSON: authorized key of that account (first setup only).
 # The "terraform" account has role admin on the folder. App secrets:
 # OPENAI_API_KEY, RESEND_API_KEY, JOOBLE_API_KEY, TELEGRAM_BOT_TOKEN,
-# TELEGRAM_CHAT_ID, ONCALL_WEBHOOK_TOKEN, ONCALL_GITHUB_TOKEN.
+# TELEGRAM_CHAT_ID, ONCALL_WEBHOOK_TOKEN, ONCALL_GITHUB_TOKEN. The bot's GH_TOKEN
+# also needs Actions write/read access to dispatch and await deploy-dev runs.
 
 on:
   pull_request:
@@ -26,6 +28,10 @@ on:
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
+        type: string
+        default: ""
+      request_id:
+        description: "Optional internal correlation ID for an orchestrator-triggered dev deployment"
         type: string
         default: ""
       tiers:

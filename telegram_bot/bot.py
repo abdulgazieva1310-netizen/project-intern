@@ -197,7 +197,7 @@ class TelegramIntakeBot:
                 return
             if status == "awaiting_human":
                 dev_url = state.get("dev_url") or "unavailable (development deployment was blocked or failed)"
-                tests = state.get("summaries", {}).get("qa_test_summary", "not available")
+                tests = self._qa_reply_summary(state)
                 pr_url = state.get("pr_url") or "not created"
                 tokens = int(state.get("used_input_tokens", 0)) + int(state.get("used_output_tokens", 0))
                 cost = float(state.get("used_usd", 0.0))
@@ -209,11 +209,12 @@ class TelegramIntakeBot:
                 self._reply(
                     chat_id,
                     f"Issue #{issue_number} reached the human review gate.\n"
-                    f"Dev: {dev_url}\nPR: {pr_url}\nQA: {tests}\n"
+                    f"Preview: {dev_url}\nPR: {pr_url}\nQA: {tests}\n"
                     f"Tokens: {tokens}\n{cost_label}",
                 )
                 return
             reason = state.get("escalation_reason") or f"workflow ended with status {status}"
+            tests = self._qa_reply_summary(state)
             tokens = int(state.get("used_input_tokens", 0)) + int(state.get("used_output_tokens", 0))
             cost = float(state.get("used_usd", 0.0))
             cost_label = (
@@ -224,7 +225,7 @@ class TelegramIntakeBot:
             self._reply(
                 chat_id,
                 f"Issue #{issue_number} stopped for human review: {reason[:500]}\n"
-                f"Tokens: {tokens}/{state.get('max_tokens', 'unknown')}\n{cost_label}",
+                f"QA: {tests}\nTokens: {tokens}/{state.get('max_tokens', 'unknown')}\n{cost_label}",
             )
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
             self.state.set_request_status(issue_number, "failed")
@@ -232,6 +233,13 @@ class TelegramIntakeBot:
             self._reply(chat_id, f"Issue #{issue_number} could not complete: {type(error).__name__}. See the GitHub issue/run record.")
         finally:
             self._pipeline_lock.release()
+
+    @staticmethod
+    def _qa_reply_summary(state: dict[str, Any]) -> str:
+        summary = state.get("qa_test_summary") or state.get("summaries", {}).get("qa_test_summary")
+        if not isinstance(summary, str) or not summary or summary == "[content omitted from persisted trace]":
+            return "Test summary unavailable in this run record."
+        return summary[:240]
 
     def _accept_request(self, message: dict[str, Any], request_text: str, request_key: str) -> None:
         chat_id = int(message["chat"]["id"])

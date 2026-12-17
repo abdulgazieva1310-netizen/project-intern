@@ -64,7 +64,7 @@ def _report(state) -> None:
         "preserve_until": state.preserve_until,
         "preservation_status": state.preservation_status,
         "dev_url": state.dev_url,
-        "qa_summary": state.summaries.get("qa_test_summary", ""),
+        "qa_summary": state.qa_test_summary or state.summaries.get("qa_test_summary", ""),
         "intake_reply": state.summaries.get("intake_reply", ""),
         "qa_retries": state.qa_retries,
         "tokens": state.used_tokens,
