@@ -17,6 +17,18 @@ The repository implementation is in `telegram_bot/`. It supports allowlisted pri
 - **Dev deployment**: `dev_deploy_status: blocked`, `dev_url: null` — `ORCHESTRATOR_DEV_DEPLOY_COMMAND` not configured by Infra.
 - **Run status**: `awaiting_human` (human review gate reached)
 
+### Follow-up evidence: remote internships shortcut (#192)
+
+- **Phone-triggered issue**: [#192](https://github.com/abdulgazieva1310-netizen/project-intern/issues/192), requesting a one-click Remote internships shortcut on vacancy search.
+- **PR**: [#193](https://github.com/abdulgazieva1310-netizen/project-intern/pull/193), merged as commit `0acc89f0e5dcd29bce1977061ca44c61c2869de7` on 2026-12-17.
+- **Run trace**: [`192-20261217T073532Z-d5f7c94e.json`](../orchestrator/runs/192-20261217T073532Z-d5f7c94e.json)
+- **CI and QA**: all 7 PR checks passed; normal QA and security QA passed with `qa_retries: 0`.
+- **Usage**: 283,980 input + 2,318 output = 286,298 tokens. Cost was `$0.1747837` estimated API-equivalent; `actual_subscription_charge_usd` is `null` (not an actual subscription charge).
+- **Dev deployment**: not completed. The trace records `dev_deploy_status: blocked`, `deploy_dev` decision `BLOCK`, and `dev_url: null`; it does not retain the specific blocking reason or deployment-command configuration.
+- **Live-site check**: `https://dev.internradar.kz/` returned HTTP 200 when checked on 2026-12-17 at 07:52 UTC, but served bundle `/assets/index-BYhnoERu.js` did not contain the `Remote internships` shortcut label. Its `Last-Modified` header was 2026-12-15 11:37:38 UTC, before PR #193 merged. The feature was therefore not present on the checked dev site.
+- **Privacy and evidence limits**: the trace omits the issue title and all stage summaries; it contains the issue-body hash, public issue URL/run metadata, node decisions/statuses, accounting, and event types. This note contains no secrets, raw prompts, personal data, or raw request text. No screenshot of this run is included.
+- **#127 status**: this run adds phone-triggered, PR, QA, and accounting evidence, but it does not meet #127's dev-deployment/preview acceptance criterion. Keep #127 open until the shortcut is deployed and verified on the dev site.
+
 
 ## Full-Stack & API contribution (#78, #129, #130)
 
