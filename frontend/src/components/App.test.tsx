@@ -577,8 +577,8 @@ describe("InternRadar Milestone 1 UI flows", () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse({ csrfToken: "csrf-ver" }))
       .mockResolvedValueOnce(jsonResponse({ detail: "Email verified." }));
+    // The e-mail link confirms on its own, with no button press (#266).
     const r2 = renderApp(["/auth/verify-email?token=abc123"]);
-    fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
     expect(await screen.findByText("Email verified.")).toBeInTheDocument();
     r2.unmount();
 
