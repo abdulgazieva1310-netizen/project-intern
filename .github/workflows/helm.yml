@@ -35,6 +35,23 @@ jobs:
                   -schema-location default \
                   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           done
+          # Jooble wiring (#211): the flag must reach the rendered ConfigMap from
+          # `config:` (prod stays "0" until sign-off), and the partner key / Redis
+          # URL must come only from the Secret, never from rendered manifests.
+          for env in dev prod; do
+            out=$(helm template "internradar-$env" "$chart" -n "$env" -f "$chart/values-$env.yaml")
+            [ "$(printf '%s\n' "$out" | grep -c '^  JOOBLE_SEARCH_ENABLED: ')" = 1 ] \
+              || { echo "$env: JOOBLE_SEARCH_ENABLED missing or duplicated in ConfigMap"; exit 1; }
+            if [ "$env" = prod ]; then
+              printf '%s\n' "$out" | grep -qx '  JOOBLE_SEARCH_ENABLED: "0"' \
+                || { echo "prod must keep JOOBLE_SEARCH_ENABLED=0 until sign-off"; exit 1; }
+            fi
+            if printf '%s\n' "$out" | grep -Eq 'JOOBLE_API_KEY|REDIS_CACHE_URL'; then
+              echo "$env: secrets must not be rendered into manifests"; exit 1
+            fi
+            [ "$(printf '%s\n' "$out" | grep -c 'secretRef:')" -ge 3 ] \
+              || { echo "$env: api, worker and migrate must load the Secret via envFrom"; exit 1; }
+          done
           # Cluster add-ons applied by infra/cluster/bootstrap.sh
           kubeconform -strict -summary -kubernetes-version 1.31.0 \
             -schema-location default \
