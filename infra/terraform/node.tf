@@ -48,4 +48,11 @@ resource "yandex_compute_instance" "k3s" {
   }
 
   allow_stopping_for_update = true
+
+  # The image data source follows the newest ubuntu-2404-lts build; a new build
+  # must not replace the only node (and the data on it) on the next apply (#201).
+  # Recreate the node on purpose with `terraform apply -replace=yandex_compute_instance.k3s`.
+  lifecycle {
+    ignore_changes = [boot_disk[0].initialize_params[0].image_id]
+  }
 }
