@@ -24,7 +24,7 @@ on:
       action:
         description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday]
+        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday, alert-test]
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
@@ -170,7 +170,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday","alert-test"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -488,6 +488,33 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "== probe, only seconds that were not 200/200"; awk '$2!=200 || $4!=200' probe.txt | head -100
           echo "== full alert log"; cat alerts.txt | head -200
+
+      - name: Send a test alert through Grafana's Telegram contact point
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'alert-test'
+        run: |
+          set -euo pipefail
+          # Same as Grafana UI -> Contact points -> team-telegram -> Test (#123). Uses the stored
+          # bot token (secureFields), so no secret passes through this job.
+          pw="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d)"
+          echo "::add-mask::$pw"
+          kubectl -n observability rollout status deploy/lgtm --timeout=5m
+          kubectl -n observability port-forward svc/lgtm 13000:3000 > /dev/null 2>&1 & pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          sleep 5
+          chat="$(curl -fsS -u "admin:$pw" http://127.0.0.1:13000/api/v1/provisioning/contact-points \
+            | jq -r '.[] | select(.uid=="team-telegram") | .settings.chatid')"
+          sent_at="$(date -u +%FT%TZ)"
+          jq -n --arg chat "$chat" --arg at "$sent_at" '{
+            receivers: [{name: "team-telegram", grafana_managed_receiver_configs: [{
+              uid: "team-telegram", name: "team-telegram", type: "telegram",
+              settings: {chatid: $chat}, secureFields: {bottoken: true}}]}],
+            alert: {labels: {alertname: "InternRadar alert test", severity: "info"},
+                    annotations: {summary: ("Test alert from the Terraform workflow at " + $at),
+                                  description: "Delivery check for #123. No action needed."}}}' > body.json
+          curl -sS -u "admin:$pw" -H 'Content-Type: application/json' -X POST \
+            http://127.0.0.1:13000/api/alertmanager/grafana/config/api/v1/receivers/test -d @body.json \
+            | jq '{sent_at: "'"$sent_at"'", results: [.receivers[].grafana_managed_receiver_configs[] | {name, status, error}]}' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Cluster state
         if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
