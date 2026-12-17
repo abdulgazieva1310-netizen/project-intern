@@ -102,6 +102,15 @@ class SkillsMatchingServiceTests(TestCase):
         self.assertEqual(result["source"], "ai")
 
 
+    @override_settings(OPENAI_API_KEY="groq-test", OPENAI_BASE_URL="https://api.groq.com/openai/v1")
+    def test_compatible_provider_gets_a_user_agent_and_no_store_field(self):
+        with patch("domain.skills_matching.urlopen", side_effect=OSError("refused")) as urlopen:
+            match_candidate_to_vacancy(["Python"], ["Python", "SQL"])
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("User-agent"), "InternRadar/1.0 (+https://internradar.kz)")
+        self.assertNotIn("store", json.loads(request.data))
+
     @override_settings(OPENAI_API_KEY="chaos-drill", OPENAI_BASE_URL="http://127.0.0.1:9500/v1/")
     def test_base_url_setting_points_the_client_at_another_endpoint(self):
         with patch("domain.skills_matching.urlopen", side_effect=OSError("refused")) as urlopen:

@@ -4,6 +4,7 @@ import http.client
 import json
 import logging
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from django.conf import settings
@@ -147,14 +148,27 @@ def _call_openai(candidate_skills, required_skills):
     return request_structured_output(payload)
 
 
+AI_USER_AGENT = "InternRadar/1.0 (+https://internradar.kz)"
+
+
+def provider_payload(payload, base_url):
+    """Drop OpenAI-only fields for OpenAI-compatible providers such as Groq (#254)."""
+    if urlparse(base_url).hostname == "api.openai.com":
+        return payload
+    return {key: value for key, value in payload.items() if key != "store"}
+
+
 def request_structured_output(payload):
     """Shared resilient OpenAI Responses transport for strict JSON schemas."""
+    payload = provider_payload(payload, settings.OPENAI_BASE_URL)
     request = Request(
         f"{settings.OPENAI_BASE_URL.rstrip('/')}/responses",
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Authorization": f"Bearer {settings.OPENAI_API_KEY}",
             "Content-Type": "application/json",
+            # Cloudflare-fronted providers reject urllib's default agent with 403/1010 (#254).
+            "User-Agent": AI_USER_AGENT,
         },
         method="POST",
     )
