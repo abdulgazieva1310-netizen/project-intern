@@ -224,6 +224,11 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          read_prod_flag() {
+            kubectl -n prod get configmap internradar-prod-config -o jsonpath='{.data.JOOBLE_SEARCH_ENABLED}'
+          }
+          initial_prod_flag="$(read_prod_flag)"
+          [[ "$initial_prod_flag" =~ ^[01]$ ]] || { echo "Cannot verify initial PROD flag" >&2; exit 1; }
           # Sync optional JOOBLE_API_KEY into dev/internradar-secrets without printing values or touching prod (#215).
           if [ -n "$JOOBLE_API_KEY" ]; then
             patch_file="$(mktemp)"
@@ -273,9 +278,9 @@ jobs:
             and .redis_ok == true
             and .jooble_enabled == true
           ' >/dev/null || { echo "Dev Jooble wiring verification failed." >&2; exit 1; }
-          prod_flag="$(kubectl -n prod get configmap internradar-prod-config -o jsonpath='{.data.JOOBLE_SEARCH_ENABLED}' 2>/dev/null || echo 'unknown')"
+          prod_flag="$(read_prod_flag)"
           echo "prod configmap JOOBLE_SEARCH_ENABLED=$prod_flag"
-          [ "$prod_flag" = "0" ] || { echo "Unexpected prod JOOBLE_SEARCH_ENABLED=$prod_flag" >&2; exit 1; }
+          [ "$prod_flag" = "$initial_prod_flag" ] || { echo "Unexpected prod JOOBLE_SEARCH_ENABLED=$prod_flag" >&2; exit 1; }
           page="$(curl -fsS https://dev.internradar.kz/)"
           entry_path="$(printf '%s' "$page" | grep -oE '/assets/[^" ]+\.js' | head -1)"
           [ -n "$entry_path" ] || { echo "Could not find the dev JavaScript entry bundle." >&2; exit 1; }

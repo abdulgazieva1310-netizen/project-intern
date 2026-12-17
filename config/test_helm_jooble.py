@@ -52,6 +52,11 @@ class HelmJoobleWiringTests(SimpleTestCase):
         self.assertNotIn("-p \"$patch_payload\"", workflow)
         self.assertIn("kubectl -n dev rollout restart deployment/internradar-dev-api", workflow)
         self.assertIn("kubectl -n dev rollout status deployment/internradar-dev-api", workflow)
+        self.assertLess(workflow.index('initial_prod_flag="$(read_prod_flag)"'),
+                        workflow.index('helm upgrade --install internradar-dev'))
+        self.assertGreater(workflow.index('[ "$prod_flag" = "$initial_prod_flag" ]'),
+                           workflow.index('kubectl -n dev rollout status'))
+        self.assertIn('[[ "$initial_prod_flag" =~ ^[01]$ ]]', workflow)
         self.assertIn(".flag == true", workflow)
         self.assertIn(".api_key_present == true", workflow)
         self.assertIn(".redis_url_present == true", workflow)

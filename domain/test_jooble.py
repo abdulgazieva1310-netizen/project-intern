@@ -2,7 +2,9 @@ import json
 from unittest.mock import patch
 from urllib.error import HTTPError
 
-from django.core.cache import cache
+from django.core.cache import caches
+
+from config.settings import jooble_cache_config
 from django.test import TestCase, override_settings
 
 from domain.http_resilience import HttpResponse
@@ -24,8 +26,18 @@ class JoobleSearchTests(TestCase):
     path = "/api/vacancies/jooble/"
 
     def setUp(self):
-        cache.clear()
-        self.addCleanup(cache.clear)
+        self.addCleanup(caches['jooble'].clear)
+        caches['jooble'].clear()
+        caches['default'].clear()
+
+    def test_namespaces_share_existing_provider_ledger(self):
+        for db in (2, 5):
+            config = {"BACKEND": "django.core.cache.backends.redis.RedisCache",
+                      "LOCATION": f"redis://fixture.invalid/{db}", "KEY_PREFIX": "internradar"}
+            shared = jooble_cache_config(config)
+            self.assertEqual(shared["LOCATION"], "redis://fixture.invalid/2")
+            self.assertEqual(shared["KEY_PREFIX"], "internradar")
+            self.assertEqual(config["LOCATION"], f"redis://fixture.invalid/{db}")
 
     @patch("domain.jooble.resilient_urlopen")
     def test_search_projects_only_eligible_discovery_metadata(self, transport):
@@ -109,7 +121,7 @@ class JoobleSearchTests(TestCase):
             self.assertNotContains(response, "fixture-secret-for-tests", status_code=503)
         opener.assert_called_once()
 
-        cache.clear()
+        caches['jooble'].clear()
         with patch(
             "domain.jooble.resilient_urlopen",
             return_value=HttpResponse(200, b'{"jobs": [], "debug": "fixture-secret-for-tests"}'),

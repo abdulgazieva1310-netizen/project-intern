@@ -131,7 +131,7 @@ Check `git diff --stat`, `git diff --check`, and `git diff`; confirm only issue,
 
 - [ ] **Step 3: Open the PR**
 
-Create a PR against `main` with title containing issue #226 and body `Closes #226`. Do not deploy, apply Terraform, or expose credentials.
+Create a PR against `main` with title containing issue #226 and body `Refs #226`. Do not deploy, apply Terraform, or expose credentials.
 
 - [ ] **Step 4: Report PR and CI state**
 
