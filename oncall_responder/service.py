@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, urlsplit, urlparse
 from urllib.request import Request, urlopen
 import hmac
 import http.client
@@ -312,10 +312,14 @@ class OnCallResponder:
             "commands; the packet's separate recovery section is generated from verified evidence. Never imply any action was "
             "executed. Keep the packet concise."
         )
-        payload = {"model": self.settings.openai_model, "instructions": instructions, "input": json.dumps(evidence, ensure_ascii=True)[:12000], "max_output_tokens": 500, "store": False}
+        payload = {"model": self.settings.openai_model, "instructions": instructions, "input": json.dumps(evidence, ensure_ascii=True)[:12000], "max_output_tokens": 500}
+        if urlparse(self.settings.openai_base_url).hostname == "api.openai.com":
+            payload["store"] = False  # OpenAI-only field; Groq rejects it (#254)
         request = Request(
             f"{self.settings.openai_base_url}/responses", data=json.dumps(payload).encode(), method="POST",
-            headers={"Authorization": f"Bearer {self.settings.openai_api_key}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {self.settings.openai_api_key}", "Content-Type": "application/json",
+                     # Cloudflare-fronted providers reject urllib's default agent with 403/1010 (#254).
+                     "User-Agent": "InternRadar/1.0 (+https://internradar.kz)"},
         )
         try:
             with self.opener(request, timeout=MODEL_TIMEOUT) as response:
