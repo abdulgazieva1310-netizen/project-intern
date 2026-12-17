@@ -222,16 +222,6 @@ export function VacancySearchPage() {
       </div>
 
       <div className="search-layout">
-        <div className="search-shortcuts">
-          <Button
-            type="button"
-            variant={appliedFilters.work_format === "remote" && appliedFilters.opportunity_type === "internship" ? "primary" : "secondary"}
-            aria-pressed={appliedFilters.work_format === "remote" && appliedFilters.opportunity_type === "internship"}
-            onClick={applyRemoteInternships}
-          >
-            Remote internships
-          </Button>
-        </div>
         <form
           id="vacancy-filters-form"
           role="search"
