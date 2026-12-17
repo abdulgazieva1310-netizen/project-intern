@@ -84,7 +84,28 @@ Resend status 17 Dec, 17:12 Almaty: DNS verified; 17:13: **domain verified, Forg
 
 ![Resend: internradar.kz verified](img/resend-verified.png)
 
-Next: `RESEND_API_KEY` as a GitHub secret, then `bootstrap`, then send one sign-up e-mail
-to a Gmail account; "Show original" must say `SPF: PASS`, `DKIM: PASS`, `DMARC: PASS`.
+### Live check on prod, 17 Dec 2026 (#233)
+
+`RESEND_API_KEY` was added as a GitHub secret and deployed by `bootstrap`. The first sends
+failed: before the key existed with `missing_api_key`, then with `resend_http_403`, because
+Cloudflare in front of the Resend API rejects urllib's default `Python-urllib` User-Agent
+(#235, fixed in #236). After bootstrap 78 the `status` action (run 50070833453, read-only,
+prints no addresses) shows the prod e-mail queue:
+
+| Created (UTC) | Event | Status | Attempts | Sent (UTC) |
+|---|---|---|---|---|
+| 14:00:54 | account_verification | sent | 1 | 14:00:56 |
+| 14:01:01 | account_verification | sent | 1 | 14:01:03 |
+| 14:01:15 | account_verification | sent | 1 | 14:01:16 |
+| 14:03:01 | account_verification | sent | 1 | 14:03:02 |
+
+Totals: 4 `sent`, 8 `failed` (all of the failures are from before the fixes). The messages
+arrived in a Gmail inbox, not spam, about 2 s after sign-up (19:00-19:01 Almaty). The
+one-time tokens are covered in the screenshot:
+
+![Verification e-mails received in Gmail](img/verification-email-received.jpg)
+
+Still to record: Gmail "Show original" for one of them should say `SPF: PASS`, `DKIM: PASS`,
+`DMARC: PASS`.
 After a week of clean reports, raise DMARC to `p=quarantine`. The root domain sends no mail;
 a `TXT @ v=spf1 -all` record would also stop others from spoofing it (optional).

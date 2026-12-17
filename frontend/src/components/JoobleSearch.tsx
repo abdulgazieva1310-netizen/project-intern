@@ -33,7 +33,10 @@ export function JoobleSearch({ query }: { query: string }) {
   return (
     <section className="form-stack" aria-labelledby="jooble-results-heading" aria-busy={loading}>
       <div className="section-header-row">
-        <h2 className="section-title" id="jooble-results-heading">Jooble Kazakhstan</h2>
+        <div>
+          <h2 className="section-title" id="jooble-results-heading">Jooble Kazakhstan</h2>
+          <p className="muted vacancy-source-note">External opportunities</p>
+        </div>
         <Button variant="secondary" size="sm" loading={loading} onClick={() => void search()}>
           Search Jooble
         </Button>

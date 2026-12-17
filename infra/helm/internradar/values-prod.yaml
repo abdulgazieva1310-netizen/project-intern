@@ -17,6 +17,7 @@ oncallResponder:
   prometheusURL: http://lgtm.observability:9090
   lokiURL: http://lgtm.observability:3100
   tempoURL: http://lgtm.observability:3200
+  aiModel: openai/gpt-oss-20b  # Groq (#247)
 api:
   replicas: 2
   autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, targetCPUUtilizationPercentage: 70, targetMemoryUtilizationPercentage: 80 }
@@ -37,6 +38,10 @@ pgbouncer:
   serverTlsSslmode: disable
 config:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm.observability:4318
+  # Free OpenAI-compatible provider (#247): the team has no paid OpenAI account. The
+  # OPENAI_API_KEY secret holds a Groq key. Voice transcription still needs OpenAI.
+  OPENAI_BASE_URL: https://api.groq.com/openai/v1
+  OPENAI_MODEL: openai/gpt-oss-20b
   # Must live under config: configmap.yaml renders only .Values.config (#211).
   # Enabled after DEV validation and Full-Stack Lead sign-off (#226).
   JOOBLE_SEARCH_ENABLED: "1"

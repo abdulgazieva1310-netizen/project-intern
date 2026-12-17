@@ -76,6 +76,8 @@ def send_with_resend(*, recipient, subject, body, idempotency_key):
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            # Resend's edge rejects urllib's default agent with 403 before the API sees it.
+            "User-Agent": "InternRadar/1.0 (+https://internradar.kz)",
             "Idempotency-Key": str(idempotency_key),
         },
     )

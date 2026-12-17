@@ -5,6 +5,10 @@ apiHost: api.dev.internradar.kz
 webHosts: [dev.internradar.kz]
 config:
   OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm.observability:4318
+  # Free OpenAI-compatible provider (#247): the team has no paid OpenAI account. The
+  # OPENAI_API_KEY secret holds a Groq key. Voice transcription still needs OpenAI.
+  OPENAI_BASE_URL: https://api.groq.com/openai/v1
+  OPENAI_MODEL: openai/gpt-oss-20b
   SECURE_HSTS_SECONDS: "3600"
   SECURE_HSTS_INCLUDE_SUBDOMAINS: "false"
   # Opt-in Jooble Kazakhstan discovery on dev only (#60, #215); prod stays "0".

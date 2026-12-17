@@ -24,7 +24,7 @@ on:
       action:
         description: "plan, apply (create/update the cloud), bootstrap (apply + install cluster add-ons and the app), deploy-dev (upgrade only dev to an immutable commit image), status (read-only: pods, HPA, certificates, live HTTPS checks), backup (run the db-backup CronJob once in dev and prod and show its logs), or load (k6 tiers against dev.internradar.kz, #154)"
         type: choice
-        options: [plan, apply, bootstrap, deploy-dev, status, backup, load, gameday]
+        options: [plan, apply, bootstrap, deploy-dev, deploy-prod, status, backup, load, gameday, alert-test, make-admin]
         default: plan
       image_sha:
         description: "deploy-dev only: commit SHA to deploy (short or full; must be on main)"
@@ -42,6 +42,15 @@ on:
         type: choice
         options: [hybrid, protocol]
         default: hybrid
+      admin_email:
+        description: "make-admin only: e-mail of an existing, verified account to make an administrator (#244)"
+        type: string
+        default: ""
+      admin_env:
+        description: "make-admin only: which site the account is on"
+        type: choice
+        options: [prod, dev]
+        default: prod
 
 permissions:
   contents: read
@@ -170,7 +179,7 @@ jobs:
           terraform output -json dns_records | jq -r 'to_entries[] | "- `\(.key)` A `\(.value)`"' >> "$GITHUB_STEP_SUMMARY"
 
       - name: SSH tunnel to the Kubernetes API
-        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","status","backup","load","gameday"]'), github.event.inputs.action)
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && contains(fromJSON('["bootstrap","deploy-dev","deploy-prod","status","backup","load","gameday","alert-test","make-admin"]'), github.event.inputs.action)
         working-directory: ${{ env.TF_DIR }}
         run: |
           set -euo pipefail
@@ -346,6 +355,38 @@ jobs:
           done
           kubectl get pods,ingress,certificate -A
 
+      - name: Upgrade only the prod Helm release to the main commit
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy-prod'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # #249: ship merged code to prod without bootstrap. Deploys the commit this run
+          # was dispatched on (main HEAD); dev, secrets and cluster add-ons are untouched.
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "Run deploy-prod from the main branch only." >&2; exit 1; }
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in api web; do
+            docker manifest inspect "ghcr.io/${GITHUB_REPOSITORY,,}/$image:sha-$GITHUB_SHA" >/dev/null \
+              || { echo "Image $image:sha-$GITHUB_SHA is not in GHCR yet: wait for the Container image run." >&2; exit 1; }
+          done
+          before="$(kubectl -n prod get deployment internradar-prod-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          oncall=()
+          for k in OPENAI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ONCALL_GITHUB_TOKEN; do
+            if [ -z "$(kubectl -n prod get secret internradar-secrets -o "jsonpath={.data.$k}")" ]; then
+              echo "::warning::$k is not set: on-call responder stays disabled in prod"; oncall=(--set oncallResponder.enabled=false)
+            fi
+          done
+          helm upgrade --install internradar-prod infra/helm/internradar -n prod \
+            -f infra/helm/internradar/values-prod.yaml \
+            --set-string "image.tag=sha-$GITHUB_SHA" --set-string "web.image.tag=sha-$GITHUB_SHA" \
+            "${oncall[@]}" --atomic --wait --timeout 15m
+          for d in api web worker; do kubectl -n prod rollout status "deployment/internradar-prod-$d" --timeout=10m; done
+          after="$(kubectl -n prod get deployment internradar-prod-web -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          [[ "$after" == *":sha-$GITHUB_SHA" ]] || { echo "Prod web image mismatch: $after" >&2; exit 1; }
+          code="$(curl -sS -o /dev/null -m 20 -w '%{http_code}' https://internradar.kz/api/health/)"
+          { echo "### deploy-prod"; echo "- before: \`${before##*:}\`"; echo "- after: \`sha-$GITHUB_SHA\`"; echo "- https://internradar.kz/api/health/ -> $code"; } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$code" = 200 ]
+
       - name: Run the database backup now
         if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'backup'
         run: |
@@ -489,6 +530,64 @@ jobs:
           echo "== probe, only seconds that were not 200/200"; awk '$2!=200 || $4!=200' probe.txt | head -100
           echo "== full alert log"; cat alerts.txt | head -200
 
+      - name: Make an existing verified account an administrator
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'make-admin'
+        env:
+          ADMIN_EMAIL: ${{ github.event.inputs.admin_email }}
+          ADMIN_ENV: ${{ github.event.inputs.admin_env }}
+        run: |
+          set -euo pipefail
+          # #244: the site cannot create administrators, so the first one is promoted here.
+          # Only an existing, e-mail-verified account without employer memberships qualifies.
+          echo "::add-mask::$ADMIN_EMAIL"
+          [[ "$ADMIN_ENV" == prod || "$ADMIN_ENV" == dev ]] || { echo "admin_env must be prod or dev" >&2; exit 1; }
+          [[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "admin_email is not an e-mail address" >&2; exit 1; }
+          kubectl -n "$ADMIN_ENV" exec -i "deploy/internradar-$ADMIN_ENV-api" -- python manage.py shell <<PY | tee -a "$GITHUB_STEP_SUMMARY"
+          import sys
+          from domain.models import User
+          user = User.objects.filter(email__iexact="$ADMIN_EMAIL").first()
+          if user is None:
+              sys.exit("No account with that e-mail on $ADMIN_ENV. Register first.")
+          if user.role == User.Role.ADMINISTRATOR:
+              print("Already an administrator (user id %d)." % user.pk)
+              sys.exit(0)
+          if not user.is_active or not user.email_verified:
+              sys.exit("The account must be active and its e-mail verified first.")
+          if user.employer_memberships.exists():
+              sys.exit("This is an employer account; use a separate account for the administrator.")
+          old = user.role
+          user.role = User.Role.ADMINISTRATOR
+          user.save(update_fields=["role"])
+          print("User id %d: role %s -> administrator on $ADMIN_ENV. Open /admin after signing in again." % (user.pk, old))
+          PY
+
+      - name: Send a test alert through Grafana's Telegram contact point
+        if: steps.creds.outputs.ok == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'alert-test'
+        run: |
+          set -euo pipefail
+          # Same as Grafana UI -> Contact points -> team-telegram -> Test (#123). Uses the stored
+          # bot token (secureFields), so no secret passes through this job.
+          pw="$(kubectl -n observability get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d)"
+          echo "::add-mask::$pw"
+          kubectl -n observability rollout status deploy/lgtm --timeout=5m
+          kubectl -n observability port-forward svc/lgtm 13000:3000 > /dev/null 2>&1 & pf=$!
+          trap 'kill $pf 2>/dev/null || true' EXIT
+          sleep 5
+          chat="$(curl -fsS -u "admin:$pw" http://127.0.0.1:13000/api/v1/provisioning/contact-points \
+            | jq -r '.[] | select(.uid=="team-telegram") | .settings.chatid')"
+          sent_at="$(date -u +%FT%TZ)"
+          jq -n --arg chat "$chat" --arg at "$sent_at" '{
+            receivers: [{name: "team-telegram", grafana_managed_receiver_configs: [{
+              uid: "team-telegram", name: "team-telegram", type: "telegram",
+              settings: {chatid: $chat}, secureFields: {bottoken: true}}]}],
+            alert: {labels: {alertname: "InternRadar alert test", severity: "info"},
+                    annotations: {summary: ("Test alert from the Terraform workflow at " + $at),
+                                  description: "Delivery check for #123. No action needed."}}}' > body.json
+          curl -sS -u "admin:$pw" -H 'Content-Type: application/json' -X POST \
+            http://127.0.0.1:13000/api/alertmanager/grafana/config/api/v1/receivers/test -d @body.json \
+            | jq '{sent_at: "'"$sent_at"'", results: [.receivers[].grafana_managed_receiver_configs[] | {name, status, error}]}' \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Cluster state
         if: always() && env.KUBECONFIG != '' && (github.event.inputs.action == 'status' || failure())
         run: |
@@ -507,7 +606,47 @@ jobs:
           if [ "$(kubectl -n observability get deploy lgtm -o jsonpath='{.status.readyReplicas}')" != "1" ]; then
             echo "== Grafana (lgtm) is not ready: last errors"
             kubectl -n observability logs deploy/lgtm --tail=400 | grep -iE "error|fail|provision|panic" | tail -40 || true
+            echo "== Grafana (lgtm): last 80 log lines, unfiltered"
+            kubectl -n observability logs deploy/lgtm --tail=80 | cut -c1-300 || true
+            kubectl -n observability describe pod -l app=lgtm | tail -25 || true
           fi
+          echo "== E-mail delivery on prod (#233, read-only, no recipient addresses)"
+          kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+          from collections import Counter
+          from config.emailing import email_delivery_config_issue
+          from django.conf import settings
+          from domain.models import EmailDelivery
+          print("config issue:", email_delivery_config_issue() or "none")
+          print("from:", settings.DEFAULT_FROM_EMAIL, "| public url:", settings.PUBLIC_APP_URL, "| key set:", bool(settings.RESEND_API_KEY))
+          print("by status:", dict(Counter(EmailDelivery.objects.values_list("status", flat=True))))
+          for d in EmailDelivery.objects.all()[:10]:
+              print(d.created_at.isoformat(timespec="seconds"), d.event_type, d.status, "attempts=%d" % d.attempt_count, "error=" + (d.last_error_code or "-"), "sent=" + (d.sent_at.isoformat(timespec="seconds") if d.sent_at else "-"))
+          ' 2>&1 | tail -20 || true
+          kubectl -n prod logs -l app.kubernetes.io/component=worker --tail=300 --prefix 2>/dev/null \
+            | grep -iE "email|resend|send_email" | grep -viE "@[a-z0-9.-]+\.[a-z]+" | tail -20 || true
+          echo "== AI provider from the prod api pod (#247; prints status and error text, never the key)"
+          kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+          import json, urllib.request, urllib.error
+          from django.conf import settings
+          print("base:", settings.OPENAI_BASE_URL, "| model:", settings.OPENAI_MODEL, "| key set:", bool(settings.OPENAI_API_KEY))
+          def call(label, body, agent=None):
+              headers = {"Authorization": "Bearer " + settings.OPENAI_API_KEY, "Content-Type": "application/json"}
+              if agent:
+                  headers["User-Agent"] = agent
+              req = urllib.request.Request(settings.OPENAI_BASE_URL.rstrip("/") + "/responses", data=json.dumps(body).encode(), headers=headers, method="POST")
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      print(label, r.status, "ok")
+              except urllib.error.HTTPError as e:
+                  print(label, e.code, e.read()[:300].decode("utf-8", "replace").replace(settings.OPENAI_API_KEY or "-", "***"))
+              except Exception as e:
+                  print(label, "error", type(e).__name__, str(e)[:200])
+          if settings.OPENAI_API_KEY:
+              body = {"model": settings.OPENAI_MODEL, "input": "Reply with: ok", "max_output_tokens": 64}
+              call("as the app sends it (store=false, urllib agent):", dict(body, store=False))
+              call("without store:", body)
+              call("without store, with a User-Agent:", body, "InternRadar/1.0 (+https://internradar.kz)")
+          ' 2>&1 | tail -8 || true
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do
