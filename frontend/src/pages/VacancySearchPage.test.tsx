@@ -52,14 +52,14 @@ describe("vacancy search Jooble eligibility", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
     expect(await screen.findByText("No matching vacancies on InternRadar.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Jooble Kazakhstan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Discover more opportunities" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Use Search Jooble to explore external opportunities\./)).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith("/api/vacancies/jooble/"))).toBe(false);
     fetchMock.mockRestore();
   });
 
   it("keeps Jooble guidance for a supported Kazakhstan country-wide search", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       if (String(input).startsWith("/api/vacancies/jooble/")) {
         return jsonResponse({ results: [] });
       }
@@ -76,6 +76,17 @@ describe("vacancy search Jooble eligibility", () => {
 
     renderVacancySearch();
     expect(await screen.findByText(/Use Search Jooble to explore external opportunities\./)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Jooble Kazakhstan" })).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "Discover more opportunities" });
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveTextContent("Find additional internships and junior IT vacancies through Jooble.");
+    const externalSearch = screen.getByRole("button", { name: "Search external vacancies" });
+    expect(externalSearch.className).toContain("btn-primary");
+    expect(screen.getByRole("status")).toHaveTextContent("InternRadar listings found");
+    expect(fetchMock.mock.calls.some(([input]) => String(input).startsWith("/api/vacancies/jooble/"))).toBe(false);
+
+    fireEvent.click(externalSearch);
+    expect(await screen.findByText("No matching Jooble vacancies.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([input]) => String(input).startsWith("/api/vacancies/jooble/"))).toHaveLength(1);
+    fetchMock.mockRestore();
   });
 });
