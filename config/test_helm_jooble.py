@@ -40,6 +40,20 @@ def _config_value(text, key):
 
 
 class HelmJoobleWiringTests(SimpleTestCase):
+    def test_dev_deploy_verifies_and_restarts_jooble_dependencies(self):
+        workflow = _read(CHART.parent.parent.parent / ".github" / "workflows" / "terraform.yml")
+        self.assertIn("kubectl -n dev patch secret internradar-secrets", workflow)
+        self.assertIn("printf '%s' \"$JOOBLE_API_KEY\"", workflow)
+        self.assertIn("--patch -", workflow)
+        self.assertNotIn("-p \"$patch_payload\"", workflow)
+        self.assertIn("kubectl -n dev rollout restart deployment/internradar-dev-api", workflow)
+        self.assertIn("kubectl -n dev rollout status deployment/internradar-dev-api", workflow)
+        self.assertIn(".flag == true", workflow)
+        self.assertIn(".api_key_present == true", workflow)
+        self.assertIn(".redis_url_present == true", workflow)
+        self.assertIn(".redis_ok == true", workflow)
+        self.assertIn(".jooble_enabled == true", workflow)
+
     def test_no_env_style_key_at_the_root_of_any_values_file(self):
         for path in sorted(CHART.glob("values*.yaml")):
             stray = [line for line in _read(path).splitlines() if ENV_KEY.match(line)]
