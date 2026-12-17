@@ -8,7 +8,7 @@ database connections exhausted.
 
 ## jooble-discovery
 
-After approval, merge and green CI, an authorized operator with the PROD kubecontext can use Helm directly. Use the reviewed chart at the merged SHA. Confirm the partner credential is exclusive to the two cluster deployments. Both use the same Redis server and Jooble ledger in DB 2 (including retries and provider pauses). Application cache DBs remain DEV 2 / PROD 5 and PostgreSQL roles/databases remain environment-specific.
+After approval, merge and green CI, an authorized operator with the PROD kubecontext can use Helm directly. Use the reviewed chart at the merged SHA. Before PROD activation, verify DEV already runs the atomic cooldown update so both writers preserve longer pauses. Confirm the partner credential is exclusive to the two cluster deployments. Both use the same Redis server and Jooble ledger in DB 2 (including retries and provider pauses). Application cache DBs remain DEV 2 / PROD 5 and PostgreSQL roles/databases remain environment-specific.
 
 1. From a clean checkout of the approved merge, set the immutable target and verify both published images:
 
