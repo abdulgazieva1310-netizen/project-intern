@@ -6,7 +6,6 @@ import { VacancyCard } from "../components/VacancyCard.tsx";
 import { JoobleSearch } from "../components/JoobleSearch.tsx";
 import {
   Button,
-  EmptyState,
   ErrorBanner,
   VacancySkeletonList,
   useDocumentTitle,
@@ -29,6 +28,16 @@ import {
 
 const VALID_WORK_FORMATS = new Set<WorkFormat>(["remote", "hybrid", "on_site"]);
 const VALID_OPPORTUNITY_TYPES = new Set<OpportunityType>(["internship", "trainee", "junior"]);
+
+// The Jooble endpoint accepts these location aliases (domain/jooble.py).
+const JOOBLE_COUNTRIES = new Set(["kazakhstan", "казахстан", "қазақстан", "kz"]);
+const JOOBLE_CITIES = new Set(`
+  almaty алматы astana астана nur-sultan нур-султан shymkent шымкент
+  karaganda караганда қарағанды aktobe актобе ақтөбе aktau актау ақтау
+  atyrau атырау pavlodar павлодар kostanay костанай қостанай uralsk уральск oral орал
+  taraz тараз semey семей kyzylorda кызылорда қызылорда kokshetau кокшетау көкшетау
+  petropavl петропавловск turkistan туркестан түркістан oskemen усть-каменогорск өскемен
+`.trim().split(/\s+/));
 
 function parseFiltersFromParams(searchParams: URLSearchParams): BasicVacancyFilters {
   const wf = searchParams.get("work_format") ?? "";
@@ -97,6 +106,13 @@ export function VacancySearchPage() {
 
   const hasActiveFilters = activeFilterChips.length > 0;
   const joobleQuery = buildPublicVacancySearchParams(appliedFilters).toString();
+
+  const country = appliedFilters.country.trim().toLowerCase();
+  const city = appliedFilters.city.trim().toLowerCase();
+  const showJooble = data?.jooble_available
+    && !appliedFilters.work_format && !appliedFilters.experience_required
+    && (!country || JOOBLE_COUNTRIES.has(country))
+    && (!city || JOOBLE_CITIES.has(city));
 
   const fetchVacancies = useCallback(
     async (signal?: AbortSignal) => {
@@ -185,6 +201,22 @@ export function VacancySearchPage() {
           </div>
         </div>
 
+        <form className="vacancy-keyword-search" role="search" aria-label="Search vacancies" onSubmit={handleSubmit}>
+          <input
+            id="filter-q"
+            name="q"
+            type="search"
+            aria-label="Keyword"
+            className="input"
+            value={draftFilters.q}
+            onChange={(event) => setDraftFilters((prev) => ({ ...prev, q: event.target.value }))}
+            placeholder="Job title, company or keyword"
+            enterKeyHint="search"
+            spellCheck={false}
+          />
+          <Button type="submit" variant="primary">Search</Button>
+        </form>
+
         {hasActiveFilters && (
           <div className="active-filters-bar" aria-label="Active filters">
             {activeFilterChips.map((chip) => (
@@ -213,7 +245,6 @@ export function VacancySearchPage() {
       <div className="search-layout">
         <form
           id="vacancy-filters-form"
-          role="search"
           className={`filter-panel${filtersOpenMobile ? " is-mobile-open" : ""}`}
           onSubmit={handleSubmit}
           action="/vacancies"
@@ -231,25 +262,6 @@ export function VacancySearchPage() {
               </button>
             )}
           </div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor="filter-q">
-                Keyword
-              </label>
-              <input
-                id="filter-q"
-                name="q"
-                type="search"
-                className="input"
-                value={draftFilters.q}
-                onChange={(event) =>
-                  setDraftFilters((prev) => ({ ...prev, q: event.target.value }))
-                }
-                placeholder="Role, company, or skill"
-                enterKeyHint="search"
-                spellCheck={false}
-              />
-            </div>
 
             <div className="filter-location-grid">
               <div className="form-field">
@@ -380,89 +392,78 @@ export function VacancySearchPage() {
             </div>
           </form>
 
-        <section aria-labelledby="results-heading" className="form-stack">
-          <div className="section-header-row">
-            <h2 id="results-heading" className="section-title">
-              Results
-            </h2>
-            {!loading && data && (
-              <span className="text-sm muted tabular-nums" role="status" aria-live="polite">
-                {data.count} {data.count === 1 ? "vacancy" : "vacancies"} found
-              </span>
-            )}
-          </div>
+        <div className="form-stack">
+          {showJooble && <JoobleSearch key={joobleQuery} query={joobleQuery} />}
 
-          {loading && <VacancySkeletonList count={3} label="Searching vacancies..." />}
-
-          {/* Approved error state: error + Retry while retaining search terms & filters */}
-          {!loading && error && (
-            <ErrorBanner
-              title="Could not load search results"
-              message={error}
-              onRetry={() => fetchVacancies()}
-            />
-          )}
-
-          {/* Approved empty state: explain no matches and provide clear filters action */}
-          {!loading && !error && data && data.results.length === 0 && (
-            <EmptyState
-              title="No matching vacancies"
-              description={
-                hasActiveFilters
-                  ? "No approved vacancies match your current filters. Clear filters to browse all open IT opportunities."
-                  : "There are no published vacancies right now. Check back soon as verified employers post new openings."
-              }
-              action={
-                hasActiveFilters ? (
-                  <Button variant="primary" onClick={handleClearFilters}>
-                    Clear filters
-                  </Button>
-                ) : undefined
-              }
-            />
-          )}
-
-          {!loading && !error && data && data.results.length > 0 && (
-            <>
-              <ul className="vacancy-feed" role="list">
-                {data.results.map((vacancy) => (
-                  <li key={vacancy.id}>
-                    <VacancyCard vacancy={vacancy} />
-                  </li>
-                ))}
-              </ul>
-
-              {(data.previous !== null || data.next !== null) && (
-                <nav className="pagination-bar" aria-label="Pagination">
-                  <span className="text-sm muted tabular-nums">
-                    Page {data.page} of {Math.max(1, Math.ceil(data.count / data.page_size))}
-                  </span>
-                  <div className="pagination-controls">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={data.previous === null}
-                      onClick={() => data.previous !== null && goToPage(data.previous)}
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={data.next === null}
-                      onClick={() => data.next !== null && goToPage(data.next)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </nav>
+          <section aria-labelledby="results-heading" className="form-stack">
+            <div className="section-header-row">
+              <h2 id="results-heading" className="section-title">
+                InternRadar vacancies
+              </h2>
+              {!loading && data && (
+                <span className="text-sm muted tabular-nums" role="status" aria-live="polite">
+                  {data.count} {data.count === 1 ? "vacancy" : "vacancies"} found
+                </span>
               )}
-            </>
-          )}
-          {data?.jooble_available && !appliedFilters.work_format && !appliedFilters.experience_required && (
-            <JoobleSearch key={joobleQuery} query={joobleQuery} />
-          )}
-        </section>
+            </div>
+
+            {loading && <VacancySkeletonList count={3} label="Searching vacancies..." />}
+
+            {/* Approved error state: error + Retry while retaining search terms & filters */}
+            {!loading && error && (
+              <ErrorBanner
+                title="Could not load search results"
+                message={error}
+                onRetry={() => fetchVacancies()}
+              />
+            )}
+
+            {!loading && !error && data && data.results.length === 0 && (
+              <p className="muted vacancy-empty-message">
+                No matching vacancies on InternRadar.
+                {showJooble && " Use Search Jooble to explore external opportunities."}
+              </p>
+            )}
+
+            {!loading && !error && data && data.results.length > 0 && (
+              <>
+                <ul className="vacancy-feed" role="list">
+                  {data.results.map((vacancy) => (
+                    <li key={vacancy.id}>
+                      <VacancyCard vacancy={vacancy} />
+                    </li>
+                  ))}
+                </ul>
+
+                {(data.previous !== null || data.next !== null) && (
+                  <nav className="pagination-bar" aria-label="Pagination">
+                    <span className="text-sm muted tabular-nums">
+                      Page {data.page} of {Math.max(1, Math.ceil(data.count / data.page_size))}
+                    </span>
+                    <div className="pagination-controls">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={data.previous === null}
+                        onClick={() => data.previous !== null && goToPage(data.previous)}
+                      >
+                        Previous
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={data.next === null}
+                        onClick={() => data.next !== null && goToPage(data.next)}
+                      >
+                        Next
+                      </Button>
+                    </div>
+                  </nav>
+                )}
+              </>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );
