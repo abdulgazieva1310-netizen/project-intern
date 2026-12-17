@@ -171,6 +171,7 @@ class EmailDeliveryTests(TestCase):
         self.assertEqual(request.full_url, "https://api.resend.com/emails")
         self.assertEqual(request.get_header("Authorization"), "Bearer server-side-test-key")
         self.assertEqual(request.get_header("Idempotency-key"), "delivery-key")
+        self.assertTrue(request.get_header("User-agent").startswith("InternRadar/"))
         self.assertEqual(json.loads(request.data)["to"], ["candidate@example.test"])
 
     @override_settings(RESEND_API_KEY="server-side-test-key")
