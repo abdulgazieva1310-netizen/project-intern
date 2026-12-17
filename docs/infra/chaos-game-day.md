@@ -83,6 +83,40 @@ curl -X POST 'http://127.0.0.1:9500/__fault?mode=503'      # scenario 2
 kubectl -n prod delete pod -l app.kubernetes.io/component=api --wait=false   # scenario 1 in the cluster
 ```
 
+## Live re-run on the k3s cluster, 17 Dec 2026 (#123)
+
+The same drill, this time against production on internradar.kz (Yandex Cloud Kazakhstan,
+k3s, 3 API replicas behind a PodDisruptionBudget). Run with the `gameday` action of the
+Terraform workflow, [run 50048960294](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50048960294).
+A GitHub runner in the US probed `https://internradar.kz/api/health/` and
+`/api/vacancies/?search=python` in a loop (86 probes, ~230 ms round trip to KZ) while
+Grafana's alert states were polled through a port-forward. Times are UTC.
+
+| Time | Step | What users saw |
+|---|---|---|
+| 12:07:53 | 60 s baseline | all 200 |
+| 12:08:54 | delete prod API pod `internradar-prod-api-699dd56dcb-2mzkc` | all 200: the 2 other replicas served |
+| 12:09:04 | Deployment back to 3/3 (10 s) | all 200 |
+| 12:10:04 | delete `redis-0` (cache, Celery broker) | health 200; 2 search requests timed out at 5 s (12:10:10, 12:10:17) |
+| 12:10:13 | Redis ready again (9 s) | all 200 from 12:10:18 |
+| 12:10:41 | "API 5xx error rate above 5%" goes **Pending**, then "p95 latency above 800 ms" | |
+| 12:11:43 | end: both rules back to Normal before their `for` period | |
+
+**Results**
+
+- Losing an API pod is invisible to users: 0 failed requests, back to full strength in 10 s.
+- Losing Redis costs about 8 s of slow search (2 of 86 probes timed out); the health endpoint
+  never failed, and Redis came back in 9 s from its StatefulSet volume.
+- Both blips were short, so the error-rate and latency rules went Pending and returned to
+  Normal without paging. That is the intended behaviour: a 10-second blip should not wake anyone.
+- Not done yet: the Telegram screenshot (the cluster has no `TELEGRAM_BOT_TOKEN` yet; Grafana
+  routes to the same contact point once the secret is set and `bootstrap` runs) and the on-call
+  packet (needs `OPENAI_API_KEY` and `ONCALL_GITHUB_TOKEN`).
+
+Backups on the same day ([run 50048642725](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50048642725)):
+dev 877 KiB and prod 116 KiB `pg_dump` files plus their manifests uploaded to
+`internradar-ao74a078-backups/db-backups/` in Object Storage.
+
 ## Read-only on-call responder drill (#128)
 
 This drill is separate from the 14 Dec 2026 run above. The current report does
