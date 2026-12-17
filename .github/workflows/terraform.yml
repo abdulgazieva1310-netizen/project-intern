@@ -508,6 +508,20 @@ jobs:
             echo "== Grafana (lgtm) is not ready: last errors"
             kubectl -n observability logs deploy/lgtm --tail=400 | grep -iE "error|fail|provision|panic" | tail -40 || true
           fi
+          echo "== E-mail delivery on prod (#233, read-only, no recipient addresses)"
+          kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+          from collections import Counter
+          from config.emailing import email_delivery_config_issue
+          from django.conf import settings
+          from domain.models import EmailDelivery
+          print("config issue:", email_delivery_config_issue() or "none")
+          print("from:", settings.DEFAULT_FROM_EMAIL, "| public url:", settings.PUBLIC_APP_URL, "| key set:", bool(settings.RESEND_API_KEY))
+          print("by status:", dict(Counter(EmailDelivery.objects.values_list("status", flat=True))))
+          for d in EmailDelivery.objects.all()[:10]:
+              print(d.created_at.isoformat(timespec="seconds"), d.event_type, d.status, "attempts=%d" % d.attempt_count, "error=" + (d.last_error_code or "-"), "sent=" + (d.sent_at.isoformat(timespec="seconds") if d.sent_at else "-"))
+          ' 2>&1 | tail -20 || true
+          kubectl -n prod logs -l app.kubernetes.io/component=worker --tail=300 --prefix 2>/dev/null \
+            | grep -iE "email|resend|send_email" | grep -viE "@[a-z0-9.-]+\.[a-z]+" | tail -20 || true
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do
