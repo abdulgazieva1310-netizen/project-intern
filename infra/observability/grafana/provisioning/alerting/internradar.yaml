@@ -9,14 +9,13 @@ contactPoints:
       - uid: team-telegram
         type: telegram
         settings:
+          bottoken: $TELEGRAM_BOT_TOKEN
           chatid: $TELEGRAM_CHAT_ID
           message: |
             {{ range .Alerts }}{{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} {{ .Labels.alertname }} ({{ .Labels.severity }})
             {{ .Annotations.summary }}
             {{ .Annotations.description }}
             {{ end }}
-        secure_settings:
-          bottoken: $TELEGRAM_BOT_TOKEN
       - uid: oncall-diagnostic
         type: webhook
         settings:
