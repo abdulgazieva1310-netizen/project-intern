@@ -71,7 +71,7 @@ test("empty-state guidance follows the applied Jooble location", async ({ page }
 
   await page.goto("/vacancies?q=QA");
   const search = page.getByRole("button", { name: "Search external vacancies" });
-  const guidance = page.getByText(/Use Search Jooble/);
+  const guidance = page.getByText(/Use Search external vacancies/);
   await expect(guidance).toBeVisible();
   for (const [country, city] of [["Uzbekistan", "Almaty"], ["Kazakhstan", "Tashkent"]]) {
     await page.getByLabel("Country", { exact: true }).fill(country);

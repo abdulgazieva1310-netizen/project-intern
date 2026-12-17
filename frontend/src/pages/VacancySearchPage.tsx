@@ -421,7 +421,7 @@ export function VacancySearchPage() {
             {!loading && !error && data && data.results.length === 0 && (
               <p className="muted vacancy-empty-message">
                 No matching vacancies on InternRadar.
-                {showJooble && " Use Search Jooble to explore external opportunities."}
+                {showJooble && " Use Search external vacancies to explore external opportunities."}
               </p>
             )}
 

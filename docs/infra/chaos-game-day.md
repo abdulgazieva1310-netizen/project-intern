@@ -109,8 +109,7 @@ Grafana's alert states were polled through a port-forward. Times are UTC.
   never failed, and Redis came back in 9 s from its StatefulSet volume.
 - Both blips were short, so the error-rate and latency rules went Pending and returned to
   Normal without paging. That is the intended behaviour: a 10-second blip should not wake anyone.
-- The on-call packet still needs `OPENAI_API_KEY` and `ONCALL_GITHUB_TOKEN`; it is tracked with
-  the responder drill below (#128).
+- The AI on-call packet is covered by the responder drill below (#128, #256).
 
 ### Telegram delivery check, 17 Dec 2026
 
@@ -133,6 +132,33 @@ it was not measured as one live run.
 Backups on the same day ([run 50048642725](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50048642725)):
 dev 877 KiB and prod 116 KiB `pg_dump` files plus their manifests uploaded to
 `internradar-ao74a078-backups/db-backups/` in Object Storage.
+
+### AI on-call responder on prod, 17 Dec 2026 (#256)
+
+The responder runs in `prod` with read-only access to Prometheus, Loki, Tempo and GitHub
+deployments. Its LLM is Groq's OpenAI-compatible API (`openai/gpt-oss-20b`, #247), since the
+team has no paid OpenAI account; AI calls needed a real User-Agent to pass Cloudflare (#254).
+
+The `oncall-test` action ([run 50111167955](https://github.com/abdulgazieva1310-netizen/project-intern/actions/runs/50111167955))
+sent one labelled synthetic firing alert, "InternRadar on-call drill" (`environment=prod`,
+`route=/api/vacancies/`), at 17:15:42 UTC. No real outage was caused.
+
+| Path | Result |
+|---|---|
+| Grafana → Telegram (`team-telegram`) | `ok` |
+| Grafana receiver *test* → responder webhook | `401`: Grafana's test API does not send the stored webhook token of a provisioned receiver; the tokens in both Secrets were checked and **match** |
+| Same Grafana-shaped payload posted straight to the responder | `{"status": "ok", "diagnostics_sent": 1}`: evidence collected, AI diagnosis built, packet sent to Telegram |
+
+The packet reached the team's Telegram at 22:15 Almaty (17:15 UTC), within the same minute as
+the alert. The model read the live evidence correctly: it called the alert a planned drill with
+high confidence, cited Prometheus (`api_5xx_rate` 0, 11 API processes), noted there were no
+trace or error logs, listed the commits between the deployed image and main, and suggested no
+action beyond an operator-approved rollback candidate:
+
+![Telegram: AI on-call diagnosis for the drill](img/oncall-ai-diagnosis.png)
+
+Not proven by this run: a real rule reaching *Alerting* and Grafana itself delivering to the
+webhook. That path uses the same token and URL, but the end-to-end timing for it is not measured.
 
 ## Read-only on-call responder drill (#128)
 
