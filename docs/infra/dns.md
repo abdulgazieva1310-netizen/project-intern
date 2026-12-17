@@ -65,3 +65,24 @@ breaks resolution for .kz domains.)
 
   ![SSL Labs A+ for internradar.kz](tls-proof.png)
 - Every host in the table answers over HTTPS with a Let's Encrypt certificate.
+
+## E-mail: SPF, DKIM and DMARC (#126)
+
+Transactional mail goes through Resend (`config/emailing.py`). Resend sends from the
+`send.internradar.kz` subdomain on Amazon SES, so the records below go into PS.kz next to the
+A records. The exact MX host and DKIM key differ per account: copy them from Resend ->
+Domains -> internradar.kz, not from this table.
+
+| Type | Name (in PS.kz) | Value | Why |
+|---|---|---|---|
+| MX | `send` | `10 feedback-smtp.<region>.amazonses.com` (from Resend) | bounces; SPF domain |
+| TXT | `send` | `v=spf1 include:amazonses.com ~all` | SPF for the sending subdomain |
+| TXT | `resend._domainkey` | `p=...` (from Resend) | DKIM signature, `d=internradar.kz` |
+| TXT | `_dmarc` | `v=DMARC1; p=none; adkim=r; aspf=r` | DMARC: monitor first |
+| TXT | `@` | `v=spf1 -all` | the root domain sends no mail, so nobody can spoof it |
+
+Order: add the records, press **Verify** in Resend, set `RESEND_API_KEY` (GitHub secret, then
+`bootstrap`) and send one sign-up e-mail to a Gmail account. "Show original" there must say
+`SPF: PASS`, `DKIM: PASS`, `DMARC: PASS`. After a week of clean reports, raise DMARC to
+`p=quarantine`. Status on 17 Dec: records not added yet. They need the Resend account and
+PS.kz access.
