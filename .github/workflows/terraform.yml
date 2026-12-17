@@ -452,6 +452,10 @@ jobs:
             kubectl -n "$ns" get pods --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}' \
               | head -3 | xargs -r -I{} sh -c "echo '--- $ns/{}'; kubectl -n $ns describe pod {} | tail -20; kubectl -n $ns logs {} --all-containers --tail=40 || true"
           done
+          if [ "$(kubectl -n observability get deploy lgtm -o jsonpath='{.status.readyReplicas}')" != "1" ]; then
+            echo "== Grafana (lgtm) is not ready: last errors"
+            kubectl -n observability logs deploy/lgtm --tail=400 | grep -iE "error|fail|provision|panic" | tail -40 || true
+          fi
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do
