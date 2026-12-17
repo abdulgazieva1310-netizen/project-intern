@@ -38,6 +38,43 @@ Cost safety: no `OPENAI_API_KEY` or `RESEND_API_KEY` in the test environment, so
 matching uses its local fallback and e-mails are recorded but never sent. Seeded users use the
 reserved `.test` domain.
 
+## Live cluster run, 17 Dec 2026 (#122)
+
+Same k6 protocol suite (`MODE=protocol`, 4 personas, RAMP 1m + 3m steady) from a GitHub runner
+in the US against **https://dev.internradar.kz** (Terraform workflow, action `load`, run
+50029348611). Dev is what a single replica looks like on the real platform: **1 API pod with 2
+gunicorn workers, CPU limit 1 core**, on the shared 2-vCPU k3s node in Yandex Cloud Kazakhstan.
+The run seeded 20,000 vacancies / 2,000 candidates into dev only (13 s) and lifted the per-IP
+limits for the test window, because every virtual user shares the runner's IP: the Traefik
+limit and the app throttles (120 searches and 10 sign-ins a minute per IP). On 16 Dec, without
+that, 31-65% of requests got 429 from 5K up (run 49817030739).
+
+| Tier | Target RPS | Sent RPS | p50 | p95 | Errors | Successful RPS |
+|---|---|---|---|---|---|---|
+| 1K | 2.5 | 1.8 | 236 ms | 1.01 s | 0% | 1.8 |
+| 5K | 12.5 | 8.9 | 270 ms | 1.61 s | 0% | 8.9 |
+| 10K | 25 | 13.4 | 2.09 s | 9.96 s | 25.9% | 9.9 |
+| 25K | 62.5 | 23.2 | 242 ms | 28.3 s | 54.0% | 10.7 |
+| 50K | 125 | 38.0 | 225 ms | 34.8 s | 82.3% | 6.7 |
+| 75K, 100K | | | | | not run | |
+
+75K and 100K did not run: the job was cancelled at 75K when another team run took the
+shared `terraform` concurrency group. LCP/FCP are still missing: Chromium crashed at launch on
+the runner (`aborted (core dumped)`, user-namespace sandbox; run 50027157784), fixed by
+`K6_BROWSER_ARGS=no-sandbox` in #204.
+
+What it says:
+- **One live replica holds about 10 successful requests/s.** Up to 5K (9 RPS) nothing fails;
+  from 10K the two workers queue, latency climbs to the 30 s timeout and errors follow. In the
+  sandbox one pod held ~130 RPS with 3 workers and a whole machine. Here it gets 2 workers and
+  shares 2 vCPUs with prod, Postgres, Redis and Grafana.
+- **~230 ms of every request is distance.** The runner is in the US; p50 at 1K is 236 ms, almost
+  all network. A Kazakhstan user gets that time back.
+- **The next step is capacity, not code.** Prod runs 2-3 API pods (HPA), which is about 2-3x
+  this. Getting to the 100K target (250 RPS) means about 25 such pods, that is, a second and third
+  node or bigger nodes. That costs about 27,800 KZT a month per extra 2-vCPU/8 GB node
+  (`docs/infra/finops.md`).
+
 ## Results after the fixes
 
 | Tier | Concurrent users (Little) | Max VUs (protocol + browser) | Target RPS | Achieved RPS | p50 ms | p95 ms | p99 ms | Errors % | LCP / FCP | DB connections: max open / new | Busy CPU cores (whole box) | Replicas (local / planned HPA) | Cost estimate / month |
