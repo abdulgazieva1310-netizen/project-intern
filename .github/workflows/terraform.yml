@@ -688,6 +688,32 @@ jobs:
               call("without store:", body)
               call("without store, with a User-Agent:", body, "InternRadar/1.0 (+https://internradar.kz)")
           ' 2>&1 | tail -8 || true
+          echo "== Jooble, database and Redis caches from the prod api pod (#226, runbook jooble-discovery step 3; no secrets printed)"
+          kubectl -n prod exec deploy/internradar-prod-api -- python manage.py shell -c '
+          from urllib.parse import urlsplit
+          from django.conf import settings
+          from django.core.cache import caches
+          from django.db import connection
+          from domain import jooble
+          db = settings.DATABASES["default"]
+          with connection.cursor() as cur:
+              cur.execute("select current_database(), current_user")
+              live_db, live_user = cur.fetchone()
+          print("settings db:", db["NAME"], "| live current_database():", live_db, "| user:", live_user)
+          assert db["NAME"] == "internradar_prod" and live_db == "internradar_prod"
+          print("jooble enabled:", jooble.enabled(), "| key set:", bool(getattr(settings, "JOOBLE_API_KEY", "")), "| redis cache url set:", bool(settings.REDIS_CACHE_URL))
+          assert settings.REDIS_CACHE_URL and jooble.enabled()
+          for alias in ("default", "jooble"):
+              cfg = settings.CACHES[alias]
+              loc = urlsplit(cfg["LOCATION"])
+              c = caches[alias]
+              c.set("jooble:prod-rollout-ping", "ok", timeout=30)
+              got = c.get("jooble:prod-rollout-ping")
+              c.delete("jooble:prod-rollout-ping")
+              print("cache %-7s backend=%s host=%s db=%s set/get=%s" % (alias, cfg["BACKEND"].rsplit(".", 1)[-1], loc.hostname, loc.path.lstrip("/") or "0", got))
+              assert got == "ok"
+          print("PROD database, key, flag and Redis verified")
+          ' 2>&1 | tail -8 || true
           echo "== HTTPS from the internet"
           for host in internradar.kz app.internradar.kz api.internradar.kz dev.internradar.kz api.dev.internradar.kz obs.internradar.kz; do
             for path in / /api/health/; do
